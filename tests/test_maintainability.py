@@ -19,6 +19,7 @@ from packaging.utils import canonicalize_name
 from pprl_kit import cli
 from pprl_kit._io import for_reading, read_text, write_text
 from pprl_kit._platforms import PLATFORMS
+from pprl_kit._shipped import shipped
 from tests import message_catalog, pins
 from tests import test_reliability as reliability
 from tests.commands import DESTROY_YES, run_text
@@ -973,6 +974,20 @@ def test_platforms_have_wheels() -> None:
             if "any" not in found and not any(_covers(t, floor) for t in found):
                 missing.append(f"{pin.name} {version} on {platform}")
     assert not missing, "No wheel for:\n" + "\n".join(missing)
+
+
+def test_package_files_ship() -> None:
+    """The wheel ships every file of pprl's package that git tracks.
+
+    pprl's code fingerprint covers only the files the wheel ships, so a file
+    pprl needs but doesn't ship would be missing from both.
+    """
+    package = SOURCE_ROOT / "src" / "pprl_kit"
+    prefix = package.relative_to(SOURCE_ROOT).as_posix() + "/"
+    tracked = [n.removeprefix(prefix) for n in _tracked_files() if n.startswith(prefix)]
+    assert tracked, "git tracks pprl's package"
+    unshipped = sorted(set(tracked) - set(shipped(package)))
+    assert not unshipped, "Not in the wheel:\n" + "\n".join(unshipped)
 
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")

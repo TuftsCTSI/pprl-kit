@@ -1357,20 +1357,27 @@ class TestCodeFingerprint:
     """The fingerprint of pprl's code, which says exactly which code ran."""
 
     def test_same_code_same_fingerprint(self, tmp_path: Path) -> None:
-        """A copy of pprl's files has its fingerprint; any change gives another.
+        """A copy of pprl's files has its fingerprint; a change to them gives another.
 
-        Compiled files in __pycache__ are left out.
+        Files that pprl doesn't ship (compiled files, an editor's backup) are
+        left out, and CRLF line endings count as LF.
         """
         package = Path(_system.__file__).parent
         copy = tmp_path / "pprl"
         shutil.copytree(package, copy, ignore=shutil.ignore_patterns("__pycache__"))
         fingerprint = _system.code_fingerprint()
         assert _system.code_fingerprint(copy) == fingerprint
+        source = copy / "_system.py"
         cache = copy / "__pycache__"
         cache.mkdir()
         write_text(cache / "extra.pyc", "compiled")
+        shutil.copy(source, copy / "_system.py~")
+        write_text(copy / "templates" / "notes.txt", "notes")
         assert _system.code_fingerprint(copy) == fingerprint
-        source = copy / "_system.py"
+        for name in ("_system.py", "process.yml", "templates/report.typ"):
+            path = copy / name
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        assert _system.code_fingerprint(copy) == fingerprint
         write_text(source, read_text(source) + "\n", replace=True)
         assert _system.code_fingerprint(copy) != fingerprint
         source.unlink()
