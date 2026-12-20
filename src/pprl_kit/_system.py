@@ -9,8 +9,8 @@ path on the computer. The only names they return are the file names that
 pprl publishes (its wheels) and host names. Besides names, they return
 hashes of pprl's code and wheels, and git commits.
 
-This module imports only the standard library and pprl's _shared module,
-which imports nothing from pprl_kit.
+This module imports only the standard library and pprl's _shared and
+_shipped modules, which import nothing from pprl_kit.
 """
 
 import hashlib
@@ -24,6 +24,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from ._shared import DISTRIBUTION
+from ._shipped import shipped
 
 # The packages whose versions affect what pprl computes or how it reads files.
 PACKAGES = ("bitarray", "numpy", "pandas", "PyYAML")
@@ -150,22 +151,19 @@ def _wheel_hash(direct: dict) -> str | None:
 
 
 def code_fingerprint(package: Path | None = None) -> str:
-    """Return the SHA-256 of pprl's own files, as installed.
+    """Return the SHA-256 of the files that pprl ships, as installed.
 
-    It covers every file in pprl's package folder (``package``) but those in
-    __pycache__ folders: each file's path in the folder and its contents, in
-    the order of their paths. The same code gives the same fingerprint
-    however it was installed, from a wheel or from source.
+    It covers each file in pprl's package folder (``package``) that the
+    wheel ships (see _shipped): its path in the folder and its contents, in
+    the order of their paths. Each CRLF line ending is read as LF, so a
+    checkout with Windows line endings gives the same fingerprint. The same
+    code gives the same fingerprint however it was installed, from a wheel
+    or from source, and other files in the folder don't change it.
     """
     package = Path(__file__).parent if package is None else Path(package)
-    files = sorted(
-        (path.relative_to(package).as_posix(), path)
-        for path in package.rglob("*")
-        if path.is_file() and "__pycache__" not in path.relative_to(package).parts
-    )
     digest = hashlib.sha256()
-    for name, path in files:
-        contents = path.read_bytes()
+    for name in shipped(package):
+        contents = (package / name).read_bytes().replace(b"\r\n", b"\n")
         digest.update(f"{name}\0{len(contents)}\0".encode())
         digest.update(contents)
     return digest.hexdigest()

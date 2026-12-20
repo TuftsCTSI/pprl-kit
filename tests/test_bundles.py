@@ -8,7 +8,6 @@ is sure the bundle is complete and meant for its release.
 """
 
 import copy
-import tomllib
 import zlib
 from importlib.metadata import version
 from typing import TYPE_CHECKING
@@ -32,7 +31,6 @@ from tests.helpers import (
     MERGE_TABLES,
     PROJECT_SETTINGS,
     SITE_TABLES,
-    SOURCE_ROOT,
     SYNTH_FIELDS,
     coordinator_key_file,
     coordinator_workspace,
@@ -918,12 +916,3 @@ tables:
         assert rc == 1, output
         assert shows(message, output), output
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
-
-    def test_templates_in_the_wheel(self) -> None:
-        """The wheel holds the guides' templates, which pprl invite needs."""
-        config = tomllib.loads(read_text(SOURCE_ROOT / "pyproject.toml"))
-        data = config["tool"]["setuptools"]["package-data"]["pprl_kit"]
-        templates = SOURCE_ROOT / "src" / "pprl_kit" / "templates"
-        for pattern in ("*.typ", "parts/*.typ", "steps/*.typ"):
-            assert f"templates/{pattern}" in data, data
-            assert list(templates.glob(pattern)), pattern

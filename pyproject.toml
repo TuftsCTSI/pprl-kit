@@ -66,23 +66,13 @@ Issues = "https://github.com/TuftsCTSI/pprl-kit/issues"
 [project.scripts]
 pprl = "pprl_kit._starting:main"
 
+# setup.py names the package's data files, from src/pprl_kit/_shipped.py.
 [tool.setuptools]
 package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["pprl_kit*"]
-
-[tool.setuptools.package-data]
-pprl_kit = [
-  "derived/*/*/LICENSE",
-  "derived/*/*/README.md",
-  "process.yml",
-  "py.typed",
-  "templates/*.typ",
-  "templates/parts/*.typ",
-  "templates/steps/*.typ",
-]
 
 [tool.pprl]
 requires = [
