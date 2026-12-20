@@ -185,6 +185,12 @@ jobs:
             *) echo "$TAG is not on main"; exit 1;;
           esac
 
+      # Notes need earlier tags and commits
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
       - name: Get wheel
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -220,23 +226,32 @@ jobs:
             gh release delete "$TAG" --yes
           fi
 
+      - name: Write notes
+        run: |
+          # The first release lists every commit
+          if PREV=$(git describe --tags --abbrev=0 "$TAG^" 2> /dev/null); then
+            RANGE="$PREV..$TAG"
+          else
+            RANGE="$TAG"
+          fi
+          {
+            git log --reverse --format='- %s (%h)' "$RANGE"
+            echo
+            if [ -n "$PREV" ]; then
+              echo "Full changelog: https://github.com/$GH_REPO/compare/$PREV...$TAG"
+              echo
+            fi
+            for WHEEL in dist/pprl_kit-*.whl; do
+              echo "SHA-256 of $(basename "$WHEEL"): \`$(sha256sum "$WHEEL" | cut -d' ' -f1)\`"
+            done
+          } > notes.md
+
       - name: Create draft
         run: |
           # $PRE may be empty, so it is unquoted
           # shellcheck disable=SC2086
           gh release create "$TAG" --draft --verify-tag --title "pprl-kit $TAG" \
-            --generate-notes $PRE dist/pprl_kit-*.whl
-
-      - name: Add SHA-256 to notes
-        run: |
-          gh release view "$TAG" --json body --jq .body > notes.md
-          {
-            echo
-            for WHEEL in dist/pprl_kit-*.whl; do
-              echo "SHA-256 of $(basename "$WHEEL"): \`$(sha256sum "$WHEEL" | cut -d' ' -f1)\`"
-            done
-          } >> notes.md
-          gh release edit "$TAG" --notes-file notes.md
+            --notes-file notes.md $PRE dist/pprl_kit-*.whl
 
   pypi:
     name: Publish to PyPI
