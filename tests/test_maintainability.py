@@ -457,23 +457,19 @@ def _collect_suite() -> list[pytest.Item]:
 
 # Marks a walkthrough block of copy commands, run from build/walkthrough.
 TRANSFER = "<transfer>"
-# Where a block's commands run, when it is not a workspace.
-_RUN_FROM = {"`build/walkthrough`": TRANSFER, "your clone": "."}
+# A walkthrough block's first line, naming the folder its commands run in:
+# build/walkthrough itself, or a workspace in it
+_RUN_IN = re.compile(r"# run in walkthrough(?:/(\w+))?")
+# The command that runs a developer tool from build/walkthrough, in the clone
+_TOOL = ["uv", "run", "--directory", "../..", "python", "-m"]
 
 
 def _walkthrough_command(line: str, where: str, root: Path) -> None:
-    """Run one command from the walkthrough, as its reader would.
+    """Run one pprl command from the walkthrough, as its reader would.
 
-    Run pprl in ``where``, typing yes when pprl destroy asks. A developer tool
-    is run with make, from the clone, on a file named from there.
+    Run pprl in ``where``, typing yes when pprl destroy asks.
     """
     words = shlex.split(line)
-    if words[0] == "make":
-        _, tool, file = words
-        name = file.removeprefix("FILE=build/walkthrough/")
-        rc, output = run_in(root, [tool, name])
-        assert rc == 0, f"{line!r} failed:\n{output}"
-        return
     assert words[0] == "pprl", line
     argv = words[1:]
     answers = DESTROY_YES if argv[0] == "destroy" else None
@@ -512,11 +508,28 @@ def _walkthrough_transfer(line: str, root: Path) -> None:
         pytest.fail(f"Only cp and mkdir in a copy block: {line!r}")
 
 
-def _walkthrough_run(line: str, where: str, root: Path) -> str:
-    """Run one line of a walkthrough block: a copy command, or pprl in ``where``.
+def _walkthrough_tool(line: str, root: Path) -> None:
+    """Run the developer tool that one walkthrough line runs from ``root``.
 
-    Return the kind of line, ``TRANSFER`` or ``"pprl"``.
+    The line runs the tool in the clone, on a file named from there.
     """
+    words = shlex.split(line)
+    assert words[: len(_TOOL)] == _TOOL, f"Not a developer tool: {line!r}"
+    module, file = words[len(_TOOL) :]
+    name = file.removeprefix("build/walkthrough/")
+    rc, output = run_in(root, [module.removeprefix("tools."), name])
+    assert rc == 0, f"{line!r} failed:\n{output}"
+
+
+def _walkthrough_run(line: str, where: str, root: Path) -> str:
+    """Run one line of a walkthrough block: a copy, a tool, or pprl in ``where``.
+
+    Copies and developer tools run from build/walkthrough. Return the kind of
+    line, ``TRANSFER``, ``"tool"`` or ``"pprl"``.
+    """
+    if where == TRANSFER and line.startswith("uv "):
+        _walkthrough_tool(line, root)
+        return "tool"
     if where == TRANSFER:
         _walkthrough_transfer(line, root)
         return TRANSFER
@@ -756,7 +769,7 @@ class TestMaintainability:
         root.mkdir()
         lines = read_text(SOURCE_ROOT / "docs" / "walkthrough.md").splitlines()
         where, to_create, block = None, None, None
-        n_run = {TRANSFER: 0, "pprl": 0}
+        n_run = {TRANSFER: 0, "tool": 0, "pprl": 0}
         for line in lines:
             if block is not None:
                 if line.startswith("```"):
@@ -764,6 +777,11 @@ class TestMaintainability:
                         write_text(root / to_create, "\n".join(block) + "\n")
                         to_create = None
                     block, where = None, None
+                elif (
+                    not block and to_create is None and (run := _RUN_IN.fullmatch(line))
+                ):
+                    where = run.group(1) or TRANSFER
+                    block.append(line)
                 elif where is not None and line.strip():
                     n_run[_walkthrough_run(line, where, root)] += 1
                 else:
@@ -773,9 +791,8 @@ class TestMaintainability:
                 block = []
             elif created := re.search(r"Create `([^`]+)`:", line):
                 to_create = created.group(1)
-            elif step := re.search(r"(In|From) (`[^`]+`|your clone), run:", line):
-                where = _RUN_FROM.get(step.group(2), step.group(2).strip("`"))
-        assert n_run["pprl"] >= 21, "The walkthrough's pprl commands were not found"
+        assert n_run["tool"] == 1, "The walkthrough's synth command was not found"
+        assert n_run["pprl"] >= 20, "The walkthrough's pprl commands were not found"
         assert n_run[TRANSFER] >= 26, "The walkthrough's copy commands were not found"
         _assert_own_receipts_alone(root)
 
