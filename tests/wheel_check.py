@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from pprl_kit import _pprl_file, _system
+from pprl_kit import _pprl_file, _shipped
 from pprl_kit._io import read_text
 from pprl_kit._shared import DISTRIBUTION, OUTBOX, PACKAGE
 from pprl_kit._workspace import MARKER_NAME
@@ -132,12 +132,12 @@ def _installed(wheel: Path, tools: Path) -> tuple[dict[str, str], str]:
         [
             python,
             "-c",
-            "from pprl_kit import _system; print(_system.code_fingerprint())",
+            "from pprl_kit import _shipped; print(_shipped.code_fingerprint())",
         ],
         tools,
         env=env,
     ).strip()
-    if fingerprint != _system.code_fingerprint(SOURCE_ROOT / "src" / "pprl_kit"):
+    if fingerprint != _shipped.code_fingerprint(SOURCE_ROOT / "src" / "pprl_kit"):
         _fail("the wheel's code has another fingerprint than the source's")
     return env, pprl
 

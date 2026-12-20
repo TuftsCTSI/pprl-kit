@@ -50,7 +50,7 @@ DEFINED = {
     ),
     "code": (
         "the SHA-256 of pprl's own files as installed, the same for the same "
-        "code however it was installed (see _system.code_fingerprint), or null"
+        "code however it was installed (see _shipped.code_fingerprint), or null"
     ),
     "packages": (
         "the version of each package that affects what pprl computes, null "

@@ -75,7 +75,6 @@ from ._shared import (
     Member,
     Role,
     UserFacingError,
-    is_other_release,
     is_text,
     ordered_roles,
 )
@@ -380,7 +379,7 @@ def _read_kind(path: Path, kind: str) -> tuple[dict, dict]:
 
 def _check_release(header: dict) -> None:
     """Raise BundleError if the file with ``header`` is for another release."""
-    if is_other_release(header["release"]):
+    if header["release"] != RELEASE:
         raise BundleError(
             msg.BUNDLE_REASONS["release"](release=header["release"], version=RELEASE)
         )

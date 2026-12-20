@@ -61,7 +61,6 @@ from ._shared import (
     RELEASE,
     Member,
     UserFacingError,
-    is_other_release,
     is_text,
     now,
 )
@@ -499,7 +498,7 @@ def read(
                 expected=msg.FILE_KINDS[kind],
             )
         )
-    if check_release and is_other_release(header["release"]):
+    if check_release and header["release"] != RELEASE:
         raise PprlFileError(
             msg.FILE_OTHER_RELEASE(
                 name=name, release=header["release"], version=RELEASE

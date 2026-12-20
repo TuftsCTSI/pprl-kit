@@ -19,7 +19,7 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from pprl_kit import _facts, _locking, _pprl_file, _report, _system, _wording
+from pprl_kit import _facts, _locking, _pprl_file, _report, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
 from pprl_kit._config import read_config
@@ -31,9 +31,10 @@ from pprl_kit._shared import (
     OUTBOX,
     PERSON_KEY,
     PROJECT_FILE,
-    RELEASE,
+    Build,
     Member,
     Role,
+    running_build,
 )
 from pprl_kit._ui import logged_runs
 from pprl_kit._workspace import MARKER_NAME
@@ -892,9 +893,9 @@ def _counted_in_receipts(flow: Flow) -> None:
         for person in flow.protocol.participants
         for facts in _receipt_facts(flow, person).values()
     ]
-    assert {(f["release"], f["code"]) for f in ran} == {
-        (RELEASE, _system.code_fingerprint())
-    }, "Every participant ran the same code, which the data line identifies"
+    assert {Build(release=f["release"], code=f["code"]) for f in ran} == {
+        running_build()
+    }, "Every participant ran the running build, which the data line identifies"
     assert all(f["install"] and f["packages"] for f in ran), ran
     _equal_in_receipts(flow)
 

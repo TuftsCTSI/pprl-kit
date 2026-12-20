@@ -33,6 +33,7 @@ from pprl_kit import (
     _link,
     _pprl_file,
     _runs,
+    _shipped,
     _starting,
     _system,
     _ui,
@@ -991,14 +992,9 @@ class TestDiagnostics:
             reason = "no such call on this computer"
             raise OSError(reason)
 
-        for name in (
-            "install_method",
-            "code_fingerprint",
-            "packages",
-            "total_memory",
-            "peak_memory",
-        ):
+        for name in ("install_method", "packages", "total_memory", "peak_memory"):
             monkeypatch.setattr(_system, name, broken)
+        monkeypatch.setattr(_ui, "running_build", broken)
         _hash_workspace(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 0, output
@@ -1362,23 +1358,23 @@ class TestCodeFingerprint:
         Files that pprl doesn't ship (compiled files, an editor's backup) are
         left out, and CRLF line endings count as LF.
         """
-        package = Path(_system.__file__).parent
+        package = Path(_shipped.__file__).parent
         copy = tmp_path / "pprl"
         shutil.copytree(package, copy, ignore=shutil.ignore_patterns("__pycache__"))
-        fingerprint = _system.code_fingerprint()
-        assert _system.code_fingerprint(copy) == fingerprint
+        fingerprint = _shipped.code_fingerprint()
+        assert _shipped.code_fingerprint(copy) == fingerprint
         source = copy / "_system.py"
         cache = copy / "__pycache__"
         cache.mkdir()
         write_text(cache / "extra.pyc", "compiled")
         shutil.copy(source, copy / "_system.py~")
         write_text(copy / "templates" / "notes.txt", "notes")
-        assert _system.code_fingerprint(copy) == fingerprint
+        assert _shipped.code_fingerprint(copy) == fingerprint
         for name in ("_system.py", "process.yml", "templates/report.typ"):
             path = copy / name
             path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
-        assert _system.code_fingerprint(copy) == fingerprint
+        assert _shipped.code_fingerprint(copy) == fingerprint
         write_text(source, read_text(source) + "\n", replace=True)
-        assert _system.code_fingerprint(copy) != fingerprint
+        assert _shipped.code_fingerprint(copy) != fingerprint
         source.unlink()
-        assert _system.code_fingerprint(copy) != fingerprint
+        assert _shipped.code_fingerprint(copy) != fingerprint

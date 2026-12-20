@@ -1,4 +1,4 @@
-"""Name the files that pprl's wheel ships, by patterns in its package folder.
+"""Name the files that pprl's wheel ships, and fingerprint them.
 
 The wheel holds every Python file in the package folder, and the data files
 that PACKAGE_DATA names. setup.py gives PACKAGE_DATA to setuptools, and
@@ -9,6 +9,7 @@ This module imports only the standard library so that setup.py can read it
 while building the wheel.
 """
 
+import hashlib
 from pathlib import Path, PurePosixPath
 
 # The files besides Python files that the wheel ships, as glob patterns in
@@ -44,3 +45,23 @@ def shipped(package: Path) -> list[str]:
         for name in names
         if any(name.full_match(pattern) for pattern in SHIPPED)
     )
+
+
+def code_fingerprint(package: Path | None = None) -> str:
+    """Return the SHA-256 of the files that pprl ships, as installed.
+
+    It covers each file in pprl's package folder (``package``, by default
+    this module's folder) that SHIPPED matches: its path in the folder and
+    its contents, in the order of their paths. Each CRLF line ending is read
+    as LF, so a checkout with Windows line endings gives the same
+    fingerprint. The same code gives the same fingerprint however it was
+    installed, from a wheel or from source, and other files in the folder
+    don't change it.
+    """
+    package = Path(__file__).parent if package is None else Path(package)
+    digest = hashlib.sha256()
+    for name in shipped(package):
+        contents = (package / name).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(f"{name}\0{len(contents)}\0".encode())
+        digest.update(contents)
+    return digest.hexdigest()
