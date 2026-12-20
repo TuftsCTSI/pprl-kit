@@ -1,19 +1,18 @@
 """Gather the facts that the log's [INFO] lines report.
 
-The facts cover how pprl was installed, a fingerprint of its code, the
-versions of the packages that affect what it computes, the computer's
-processors and memory, and the run's peak memory.
+The facts cover how pprl was installed, the versions of the packages that
+affect what it computes, the computer's processors and memory, and the run's
+peak memory. The fingerprint of pprl's code is part of the build that is
+running (see _shared.running_build).
 
 Every function returns facts only. None returns text from a data file or a
 path on the computer. The only names they return are the file names that
 pprl publishes (its wheels) and host names. Besides names, they return
-hashes of pprl's code and wheels, and git commits.
+hashes of pprl's wheels and git commits.
 
-This module imports only the standard library and pprl's _shared and
-_shipped modules, which import nothing from pprl_kit.
+This module imports only the standard library and pprl's _shared module.
 """
 
-import hashlib
 import json
 import os
 import sys
@@ -24,7 +23,6 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 from ._shared import DISTRIBUTION
-from ._shipped import shipped
 
 # The packages whose versions affect what pprl computes or how it reads files.
 PACKAGES = ("bitarray", "numpy", "pandas", "PyYAML")
@@ -148,25 +146,6 @@ def _wheel_hash(direct: dict) -> str | None:
     if isinstance(old, str) and old.startswith("sha256="):
         return old.removeprefix("sha256=")
     return None
-
-
-def code_fingerprint(package: Path | None = None) -> str:
-    """Return the SHA-256 of the files that pprl ships, as installed.
-
-    It covers each file in pprl's package folder (``package``) that the
-    wheel ships (see _shipped): its path in the folder and its contents, in
-    the order of their paths. Each CRLF line ending is read as LF, so a
-    checkout with Windows line endings gives the same fingerprint. The same
-    code gives the same fingerprint however it was installed, from a wheel
-    or from source, and other files in the folder don't change it.
-    """
-    package = Path(__file__).parent if package is None else Path(package)
-    digest = hashlib.sha256()
-    for name in shipped(package):
-        contents = (package / name).read_bytes().replace(b"\r\n", b"\n")
-        digest.update(f"{name}\0{len(contents)}\0".encode())
-        digest.update(contents)
-    return digest.hexdigest()
 
 
 def cpus() -> int:

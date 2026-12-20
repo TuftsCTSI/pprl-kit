@@ -5,21 +5,26 @@ This module holds:
 - the roles
 - the members and columns of each kind of file
 - the config keys that only pprl may set
-- this release and the current time
+- the build that is running and the current time
 - what counts as a number or as text in a config
 - the base class for errors whose text is a message for the user
 - a helper that tells whether an error is a full drive
 
-This module imports nothing from pprl, so any module can use it.
+This module imports nothing from pprl but _shipped, which imports nothing
+from pprl, so any module can use it.
 """
 
 import errno
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from functools import cache
 from importlib.metadata import version
 from typing import TYPE_CHECKING
+
+from ._shipped import code_fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -160,15 +165,42 @@ PACKAGE = "pprl_kit"
 RELEASE = version(DISTRIBUTION)
 
 
-def is_other_release(release: str) -> bool:
-    """Tell whether ``release`` differs from the running release.
+@dataclass(frozen=True)
+class Build:
+    """A build of pprl: its release and the fingerprint of its code.
 
-    ``release`` is the release that made a workspace, bundle or file.
-
-    >>> is_other_release(RELEASE), is_other_release("0.0.1")
-    (False, True)
+    Two builds of the same release differ if their code does (see
+    _shipped.code_fingerprint), as when one was installed from a changed
+    checkout.
     """
-    return release != RELEASE
+
+    release: str
+    code: str
+
+
+@cache
+def running_build() -> Build:
+    """Return the build of pprl that is running.
+
+    Its code is fingerprinted the first time it is asked for, and only then.
+    """
+    return Build(release=RELEASE, code=code_fingerprint())
+
+
+def is_other_build(build: Build) -> bool:
+    """Tell whether ``build`` differs from the running build.
+
+    ``build`` is the build that made a workspace, bundle or file. It differs
+    if its release or its code does.
+
+    >>> is_other_build(running_build())
+    False
+    >>> is_other_build(Build(release="0.0.1", code=running_build().code))
+    True
+    >>> is_other_build(Build(release=RELEASE, code="0" * 64))
+    True
+    """
+    return build != running_build()
 
 
 def now() -> datetime:

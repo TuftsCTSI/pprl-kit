@@ -46,7 +46,6 @@ from ._shared import (
     RELEASE,
     Role,
     UserFacingError,
-    is_other_release,
     is_text,
     now,
     ordered_roles,
@@ -219,7 +218,7 @@ def verify(marker: Marker) -> None:
     The workspace must have been made by this release. Raise WorkspaceError
     if it was not.
     """
-    if is_other_release(marker.release):
+    if marker.release != RELEASE:
         raise WorkspaceError(
             msg.WORKSPACE_OTHER_RELEASE(release=marker.release, version=RELEASE)
         )

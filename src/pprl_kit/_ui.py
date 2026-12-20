@@ -99,7 +99,7 @@ from colorama import Fore, Style
 from . import _facts, _system, _wording
 from . import _messages as msg
 from ._io import FileProblemsError, OutsideWorkspaceError, for_appending
-from ._shared import RELEASE, UserFacingError, is_disk_full, now
+from ._shared import RELEASE, UserFacingError, is_disk_full, now, running_build
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
@@ -563,7 +563,7 @@ def _data_line(facts: dict, started: float, exit_code: int) -> str:
         | {
             "release": RELEASE,
             "install": _safely(_system.install_method),
-            "code": _safely(_system.code_fingerprint),
+            "code": _safely(lambda: running_build().code),
             "packages": _safely(_system.packages),
             "exit_code": exit_code,
             "seconds": round(time.perf_counter() - started, 2),

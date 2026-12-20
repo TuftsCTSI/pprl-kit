@@ -65,7 +65,6 @@ from ._shared import (
     RELEASE,
     Role,
     guide_name,
-    is_other_release,
     is_text,
     outbox,
     owner_name,
@@ -268,7 +267,7 @@ def _notes(marker: Marker | None) -> list:
     """
     if marker is None:
         return [msg.DESTROY_NOTE_MARKER]
-    if is_other_release(marker.release):
+    if marker.release != RELEASE:
         return [msg.DESTROY_NOTE_RELEASE(release=marker.release, version=RELEASE)]
     return []
 
