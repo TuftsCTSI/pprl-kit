@@ -51,6 +51,7 @@ from ._locking import Compressed
 from ._merge_checks import TableFacts, check_table, check_tables
 from ._merge_rules import (
     Strategy,
+    column_rules,
     has_value,
     merged_columns,
     strategy_of,
@@ -590,15 +591,7 @@ def _merge_in_buckets(
             report.setdefault(part, PartCounts()).add(counts)
         return _sorted_by_key(result, primary_key, numeric)
 
-    if "columns" in config:
-        rules = [config["columns"]]
-    else:
-        rules = [
-            spec["columns"]
-            for value, spec in table_partitions(config).items()
-            if value in scanned.facts.values  # noqa: PD011 (a set, not pandas)
-        ]
-    columns = merged_columns(primary_key, rules)
+    columns = merged_columns(primary_key, column_rules(config))
     file = working.new()
     with _locking.compressing(file) as write:
         rows = buckets.spool(write, columns, merged)

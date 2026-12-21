@@ -37,12 +37,14 @@ if TYPE_CHECKING:
 def merged_columns(primary_key: list[str], rules: list[dict]) -> list[str]:
     """List a merged table's columns: its primary key, then the rules' columns.
 
-    The rule columns are those each rule keeps, in the rules' order.
-    ``rules`` holds the column rules for each part of the table that has
-    rows, in order. An unpartitioned table has one entry. With no entries,
-    the table has no columns.
+    ``rules`` holds the column rules of each part of the table, in order,
+    whether or not the part has rows (see column_rules). The rule columns are
+    those that any part keeps, in the order the rules first name them.
+
+    >>> merged_columns(["person_id"], [{"a": {"drop": True}, "b": {}}, {"a": {}}])
+    ['person_id', 'b', 'a']
     """
-    columns = list(primary_key) if rules else []
+    columns = list(primary_key)
     for column_config in rules:
         columns += [
             name
