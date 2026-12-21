@@ -1,11 +1,19 @@
-"""Test how the final report shows counts."""
+"""Test which receipts the final report uses, and how it shows counts."""
+
+from typing import TYPE_CHECKING
 
 import pytest
 
 from pprl_kit import _report
-from pprl_kit._messages import REPORT_NOT_HASHED
+from pprl_kit._io import write_text
+from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_UNUSED
 from pprl_kit._people import read_people
-from tests.helpers import people, with_sites
+from pprl_kit._shared import running_build
+from pprl_kit._ui import Recorded, record
+from tests.helpers import OTHER_CODE, TEST_PROJECT, people, with_sites
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.reliability
 
@@ -128,3 +136,51 @@ def test_participant_with_roles() -> None:
     assert "#missing" not in merged, merged
     summary = _report._summary(data)
     assert summary["not_received"] == 'flag("Merge agent / Recipient")', summary
+
+
+def _logged(command: str, exit_code: int = 0, build: dict | None = None) -> str:
+    """Return the record of one of site_a's runs, by ``build`` if it is given.
+
+    ``build`` holds the release or the code of another build.
+    """
+    run = Recorded({"participant": "site_a", "command": command})
+    text = record("site_a", f"pprl {command}", run, [], exit_code)
+    for key, value in (build or {}).items():
+        ours = f'"{key}": "{getattr(running_build(), key)}"'
+        assert ours in text, text
+        text = text.replace(ours, f'"{key}": "{value}"')
+    return text
+
+
+def _received(folder: Path, *runs: str) -> _report._Received:
+    """Read site_a's receipt, which holds ``runs``, as pprl report does."""
+    write_text(folder / "site_a.receipt.txt", "".join(runs))
+    saved = _report._Saved(None, {})
+    return _report._receipts(folder, ["site_a"], saved, TEST_PROJECT)
+
+
+@pytest.mark.parametrize("build", [{"release": "0.0.1"}, {"code": OTHER_CODE}])
+def test_other_build(tmp_path: Path, build: dict[str, str]) -> None:
+    """A receipt is set aside if another build did any of its work.
+
+    It is listed as such, even if the other build is of the same release.
+    """
+    received = _received(tmp_path, _logged("hash", build=build), _logged("destroy"))
+    assert received.unused == [REPORT_UNUSED["other build"](owner="site_a")]
+    assert not received.used, received.used
+    assert not received.not_received, received.not_received
+
+
+def test_other_build_refused(tmp_path: Path) -> None:
+    """A run that another build refused does not set the receipt aside.
+
+    The participant then installed the right build, which did the work.
+    """
+    received = _received(
+        tmp_path,
+        _logged("hash", 1, {"code": OTHER_CODE}),
+        _logged("hash"),
+        _logged("destroy"),
+    )
+    assert not received.unused, received.unused
+    assert "hash" in received.used["site_a"].ran, received.used
