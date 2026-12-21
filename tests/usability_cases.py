@@ -24,6 +24,7 @@ from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._merge_rules import LARGEST_NUMBER
 from pprl_kit._people import MOST_SITES
+from pprl_kit._pprl_file import MAX_JSON
 from pprl_kit._schema import MOST_FIELDS
 from tests.helpers import (
     HASHING,
@@ -979,6 +980,18 @@ INVITE = [
                 },
             ),
         )
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave more rules than a bundle can hold",
+        (msg.SETTINGS_TOO_LONG, f"at most {MAX_JSON >> 20} MiB"),
+        # One rule, repeated by reference, so that project.yml itself is small.
+        config={
+            "tables": _scores_rules(
+                keep=[{"one_of": {"score": ["5" * (MAX_JSON // 100)]}}] * 60
+            )
+        },
     ),
     Case(
         "invite",

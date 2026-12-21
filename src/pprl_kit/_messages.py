@@ -514,6 +514,12 @@ SITES_TOO_MANY = Message(
     "Remove sites from `people`, or divide them between projects.",
     kind=SETTINGS,
 )
+SETTINGS_TOO_LONG = Message(
+    "The project's settings are too long for a bundle, which holds at most {most} MiB.",
+    "Shorten `tables`: remove tables and columns that the study does not need, or "
+    "values that the rules list.",
+    kind=SETTINGS,
+)
 ROLE_MISSING = Message(
     "Nobody in `people` holds the {roles:role(s)}.",
     "Give each to one person, such as `role: link`.",
