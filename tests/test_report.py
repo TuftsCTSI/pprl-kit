@@ -1,5 +1,6 @@
 """Test which receipts the final report uses, and how it shows counts."""
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,7 +11,7 @@ from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_UNUSED
 from pprl_kit._people import read_people
 from pprl_kit._shared import running_build
 from pprl_kit._ui import Recorded, record
-from tests.helpers import OTHER_CODE, TEST_PROJECT, people, with_sites
+from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with_sites
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -141,14 +142,14 @@ def test_participant_with_roles() -> None:
 def _logged(command: str, exit_code: int = 0, build: dict | None = None) -> str:
     """Return the record of one of site_a's runs, by ``build`` if it is given.
 
-    ``build`` holds the release or the code of another build.
+    ``build`` holds the release, the code or the packages of another build.
     """
     run = Recorded({"participant": "site_a", "command": command})
     text = record("site_a", f"pprl {command}", run, [], exit_code)
     for key, value in (build or {}).items():
-        ours = f'"{key}": "{getattr(running_build(), key)}"'
+        ours = f'"{key}": {json.dumps(getattr(running_build(), key))}'
         assert ours in text, text
-        text = text.replace(ours, f'"{key}": "{value}"')
+        text = text.replace(ours, f'"{key}": {json.dumps(value)}')
     return text
 
 
@@ -169,6 +170,26 @@ def test_other_build(tmp_path: Path, build: dict[str, str]) -> None:
     assert received.unused == [REPORT_UNUSED["other build"](owner="site_a")]
     assert not received.used, received.used
     assert not received.not_received, received.not_received
+
+
+def test_other_packages(tmp_path: Path) -> None:
+    """A receipt from a build with other package versions is set aside.
+
+    The report names each package that differs once, with both versions, but
+    shows nothing that isn't a package's name or version.
+    """
+    ran = _logged("hash", build={"packages": OTHER_PACKAGES})
+    received = _received(tmp_path, ran, ran, _logged("destroy"))
+    [unused] = received.unused
+    ours = running_build().packages["numpy"]
+    assert unused == REPORT_UNUSED["other packages"](
+        owner="site_a", theirs="numpy 0.0.1", ours=f"numpy {ours}"
+    )
+    assert not received.used, received.used
+    (tmp_path / "site_a.receipt.txt").unlink()
+    odd = _logged("hash", build={"packages": {"numpy": "some other text"}})
+    received = _received(tmp_path, odd, _logged("destroy"))
+    assert received.unused == [REPORT_UNUSED["other build"](owner="site_a")]
 
 
 def test_other_build_refused(tmp_path: Path) -> None:

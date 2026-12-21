@@ -177,6 +177,7 @@ def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
     lines += [
         (labels["release"], header["release"]),
         (labels["code"], pprl_file.build.short_code),
+        (labels["packages"], msg.versions(header["packages"])),
         (labels["install"], msg.installed(header["install"])),
         (labels["created"], _wording.when(header["created"])),
     ]

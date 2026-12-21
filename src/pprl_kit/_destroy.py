@@ -267,7 +267,9 @@ def _notes(marker: Marker | None) -> list:
     if marker is None:
         return [msg.DESTROY_NOTE_MARKER]
     note = _workspace.other_build(
-        marker, release=msg.DESTROY_NOTE_RELEASE, code=msg.DESTROY_NOTE_CODE
+        marker,
+        release=msg.DESTROY_NOTE_RELEASE,
+        same_release=msg.DESTROY_NOTE_SAME_RELEASE,
     )
     return [] if note is None else [note]
 

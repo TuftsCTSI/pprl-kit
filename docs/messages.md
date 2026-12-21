@@ -67,10 +67,11 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | --- | --- |
 | This folder is not a pprl workspace. | Open a terminal in your workspace folder, or run pprl init in a new folder holding your invitation. |
 | pprl-workspace.yml in this folder is damaged. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
-| pprl-kit {release} (code {code}, installed {how}) |  |
-| pprl-kit {release} (code {code}, installed {how}, in {location}) |  |
+| pprl-kit {release} (code {code}, installed {how}{packages}) |  |
+| pprl-kit {release} (code {code}, installed {how}, in {location}{packages}) |  |
+| , with {packages} |  |
 | This workspace was made by {made_by}, but this is {running}. | Install the release your guide names. |
-| This workspace was made by {made_by}, but this is {running}: the same release with different code. | Install pprl-kit again as your guide says, then run the command again. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
+| This workspace was made by {made_by}, but this is {running}: the same release with {difference}. | Install pprl-kit again as your guide says, then run the command again. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 
 ## Creating a workspace (pprl init)
 
@@ -101,7 +102,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | --- | --- |
 | This folder, {folder}, the workspace for {owner}, holds {count:file(s)}, {size} in all: |  |
 | This workspace was made by {made_by}, but this is {running}. |  |
-| This workspace was made by {made_by}, but this is {running}: the same release with different code. |  |
+| This workspace was made by {made_by}, but this is {running}: the same release with {difference}. |  |
 | Deleted the workspace's files. |  |
 | Nothing was deleted: pprl could not write its receipt in this folder. | Check that you can create files in this folder, then run pprl destroy again. |
 | {count:file(s)} in this folder could not be deleted, and are left: | Close any program that has one of them open, then run pprl destroy again. |
@@ -260,7 +261,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} is a bundle, not the file your guide names. | Delete it from this workspace, and wherever you shared it, now. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} is a {found}, not a {expected}. | Use the file your guide names, saved under that name. |
 | {name} was written by {made_by}, but this is {running}. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
-| {name} was written by {made_by}, but this is {running}: the same release with different code. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
+| {name} was written by {made_by}, but this is {running}: the same release with {difference}. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} is from another project. | Use the file sent for this project. |
 | {name} was made with other bundles than this workspace's: an earlier set, or another project's. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} holds the records of {found}, not {site}. | Use {site}'s own file, saved under the name your guide gives. |
@@ -468,6 +469,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | inspect, a line it shows | Release: |
 | inspect, a line it shows | Code: |
 | inspect, a line it shows | Installed: |
+| inspect, a line it shows | Packages: |
 | inspect, a line it shows | Written: |
 | inspect, a line it shows | Holds: |
 | inspect, a line it shows | Bits: |

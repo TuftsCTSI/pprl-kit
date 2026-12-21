@@ -43,7 +43,7 @@ from datetime import datetime, timedelta
 from string import Template
 from typing import TYPE_CHECKING
 
-from . import _encoding, _facts, _names, _quality, _system
+from . import _builds, _encoding, _facts, _names, _quality, _system
 from . import _messages as msg
 from ._commands import FILES
 from ._destroy import REPORT
@@ -57,7 +57,7 @@ from ._pprl_file import PprlFileError, read
 from ._process import MERGED_DATASET
 from ._project import fixed_project
 from ._rules import rendered
-from ._shared import KEY_ROLES, RELEASE, Build, Role, is_other_build, now
+from ._shared import KEY_ROLES, RELEASE, Build, Role, is_other_build, is_packages, now
 from ._ui import (
     ValidationContext,
     add_work,
@@ -93,8 +93,8 @@ class _Runs:
     workspace's project and bundle set, and ``fingerprints`` the fingerprint
     of each role's key, by role, as any data line gives it, leaving out what
     it could not tell. A key that a command deleted before pprl destroy is
-    given by that command's data line. ``other_build`` tells whether any
-    successful run was of another build of pprl. Nothing else is read from
+    given by that command's data line. ``other_builds`` holds the build of
+    each successful run of another build of pprl. Nothing else is read from
     another build's runs.
     """
 
@@ -104,7 +104,7 @@ class _Runs:
     owners: set = field(default_factory=set)
     records: dict[str, set] = field(default_factory=dict)
     fingerprints: dict[str, set] = field(default_factory=dict)
-    other_build: bool = False
+    other_builds: list[Build] = field(default_factory=list)
 
 
 def _moment(value: object) -> datetime | None:
@@ -124,12 +124,42 @@ def _read_runs(texts: Iterable[str]) -> _Runs:
             facts = _facts.read(run.lines)
             if facts is None:
                 continue
-            build = Build(str(facts.get("release")), str(facts.get("code")))
+            build = _build_of(facts)
             if is_other_build(build):
-                runs.other_build |= facts.get("exit_code") == 0
+                if facts.get("exit_code") == 0:
+                    runs.other_builds.append(build)
                 continue
             _read_run(runs, facts)
     return runs
+
+
+def _build_of(facts: dict) -> Build:
+    """Return the build that a run's data line ``facts`` names.
+
+    It has no packages if the line gives none in the form that pprl writes,
+    since the report shows them.
+    """
+    packages = facts.get("packages")
+    return Build(
+        release=str(facts.get("release")),
+        code=str(facts.get("code")),
+        packages=packages if is_packages(packages) else {},
+    )
+
+
+def _other_build(owner: str, builds: list[Build]) -> str:
+    """Say that other ``builds`` wrote ``owner``'s receipt, and with which packages."""
+    compared = [_builds.other_packages(build) for build in builds if build.packages]
+    # Each once, in order, however many runs or builds had it.
+    theirs = dict.fromkeys(
+        msg.versions({n: v}) for t, _ in compared for n, v in t.items()
+    )
+    ours = {name: found for _, own in compared for name, found in own.items()}
+    if not ours:
+        return msg.REPORT_UNUSED["other build"](owner=owner)
+    return msg.REPORT_UNUSED["other packages"](
+        owner=owner, theirs=listed(theirs), ours=msg.versions(ours)
+    )
 
 
 def _read_run(runs: _Runs, facts: dict) -> None:
@@ -205,8 +235,8 @@ def _receipts(
             value is not None and runs.records.get(key, {value}) != {value}
             for key, value in expected.items()
         )
-        if runs.other_build:
-            unused.append(msg.REPORT_UNUSED["other build"](owner=owner))
+        if runs.other_builds:
+            unused.append(_other_build(owner, runs.other_builds))
         elif owner not in owners or runs.owners - {owner} or differs:
             unused.append(msg.REPORT_UNUSED["other project"](owner=owner))
         elif _other_keys(runs, saved.fingerprints.get(owner, {})):

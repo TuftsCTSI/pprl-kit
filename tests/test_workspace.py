@@ -22,6 +22,7 @@ from tests.helpers import (
     OTHER_BUILD_SHOWN,
     OTHER_CODE,
     OTHER_INSTALL,
+    OTHER_PACKAGES,
     TEST_PROJECT,
     files_in,
     has_log,
@@ -134,6 +135,10 @@ class TestMarker:
             "a site that is not a name": yaml.safe_dump(valid | {"site": "a b"}),
             "a value that is not text": yaml.safe_dump(valid | {"release": 3}),
             "no code": yaml.safe_dump({k: v for k, v in valid.items() if k != "code"}),
+            "no packages": yaml.safe_dump(valid | {"packages": {}}),
+            "a package version that is not text": yaml.safe_dump(
+                valid | {"packages": {"numpy": 2.5}}
+            ),
             "no location": yaml.safe_dump(valid | {"location": None}),
             "an install that is not a method": yaml.safe_dump(
                 valid | {"install": "uv"}
@@ -239,7 +244,7 @@ class TestWorkspaceChecks:
         assert rc == 1, output
         same_release = release == version(DISTRIBUTION)
         assert shows(
-            msg.WORKSPACE_OTHER_CODE if same_release else msg.WORKSPACE_OTHER_RELEASE,
+            msg.WORKSPACE_SAME_RELEASE if same_release else msg.WORKSPACE_OTHER_RELEASE,
             output,
         ), output
         assert ("same release with different code" in output) == same_release, output
@@ -254,6 +259,21 @@ class TestWorkspaceChecks:
         assert body == output, body
         for place in places:
             assert place not in read_text(tmp_path / "site_a.log"), place
+
+    def test_other_packages(self, tmp_path: Path) -> None:
+        """A workspace is refused once a package that affects results changes.
+
+        The message names that package, with both versions.
+        """
+        make_workspace(tmp_path)
+        rewrite_marker(tmp_path, packages=OTHER_PACKAGES)
+        rc, output = run_in(tmp_path, ["inspect", "hashes.csv"])
+        assert rc == 1, output
+        assert shows(msg.WORKSPACE_SAME_RELEASE, output), output
+        assert "the same release with different packages" in output, output
+        for found in ("0.0.1", running_build().packages["numpy"]):
+            assert f"with numpy {found})" in output, output
+        assert not style_problems(output, rejected=True), output
 
     def test_same_build_elsewhere(self, tmp_path: Path) -> None:
         """The build that made a workspace works there however it is installed."""

@@ -993,7 +993,7 @@ class TestDiagnostics:
             reason = "no such call on this computer"
             raise OSError(reason)
 
-        for name in ("install_method", "packages", "total_memory", "peak_memory"):
+        for name in ("install_method", "total_memory", "peak_memory"):
             monkeypatch.setattr(_system, name, broken)
         monkeypatch.setattr(_ui, "running_build", broken)
         _hash_workspace(tmp_path)

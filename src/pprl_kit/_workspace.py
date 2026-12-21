@@ -14,6 +14,7 @@ Role's order, and their site if they hold one:
     settings: null
     release: 3.0.0
     code: 5c1e0f6b...
+    packages: {anyascii: 0.3.3, bitarray: 3.12.3, numpy: 2.5.4, ...}
     install: {kind: uv tool, installer: uv, source: pypi}
     location: /home/user/.local/share/uv/tools/pprl-kit/.../pprl_kit
     created: '2026-11-16T09:15:02-05:00'
@@ -27,11 +28,12 @@ settings are fixed from then on, and the commands that read them refuse a
 file with another fingerprint. Every other marker has none.
 
 The marker records the build of pprl that made the workspace, as its
-``release`` and its ``code`` (see ``_shared.Build``), and no other build works
-there. ``install`` (see ``_system.install_method``) and ``location``, the
-folder that held pprl's code, only help a message say which copy it was: the
-same build may be installed another way, or elsewhere. ``install`` is null if
-it could not be found.
+``release``, its ``code`` and the versions of its ``packages`` (see
+``_shared.Build``), and no other build works there. ``install`` (see
+``_system.install_method``) and ``location``, the folder that held pprl's
+code, only help a message say which copy it was: the same build may be
+installed another way, or elsewhere. ``install`` is null if it could not be
+found.
 
 The marker names no bundle set. The workspace is made from an invitation,
 before any bundle is written, and a later set of bundles may replace the
@@ -58,6 +60,7 @@ from ._shared import (
     Build,
     Role,
     UserFacingError,
+    is_packages,
     is_text,
     now,
     ordered_roles,
@@ -93,6 +96,7 @@ class Marker:
     settings: str | None
     release: str
     code: str
+    packages: dict[str, str | None]
     install: dict | None
     location: str
     created: str
@@ -100,7 +104,7 @@ class Marker:
     @property
     def build(self) -> Build:
         """Return the build of pprl that made the workspace."""
-        return Build(release=self.release, code=self.code)
+        return Build(self.release, self.code, self.packages)
 
     @property
     def owner(self) -> str:
@@ -182,6 +186,7 @@ def create(
         settings=settings,
         release=build.release,
         code=build.code,
+        packages=dict(build.packages),
         install=_system.known_install(),
         location=str(CODE),
         created=now().isoformat(timespec="seconds"),
@@ -207,7 +212,9 @@ def _valid(contents: object) -> bool:
         return False
     if contents["install"] is not None and not _system.is_install(contents["install"]):
         return False
-    checked = ("roles", "site", "settings", "install")
+    if not is_packages(contents["packages"]):
+        return False
+    checked = ("roles", "site", "settings", "packages", "install")
     return all(is_text(v) for name, v in contents.items() if name not in checked)
 
 
@@ -238,6 +245,7 @@ def read(folder: Path) -> Marker:
         settings=contents["settings"],
         release=contents["release"],
         code=contents["code"],
+        packages=contents["packages"],
         install=contents["install"],
         location=contents["location"],
         created=contents["created"],
@@ -251,23 +259,28 @@ def verify(marker: Marker) -> None:
     WorkspaceError if it was not.
     """
     problem = other_build(
-        marker, release=msg.WORKSPACE_OTHER_RELEASE, code=msg.WORKSPACE_OTHER_CODE
+        marker,
+        release=msg.WORKSPACE_OTHER_RELEASE,
+        same_release=msg.WORKSPACE_SAME_RELEASE,
     )
     if problem is not None:
         raise WorkspaceError(problem)
 
 
-def other_build(marker: Marker, *, release: Message, code: Message) -> str | None:
+def other_build(
+    marker: Marker, *, release: Message, same_release: Message
+) -> str | None:
     """Say that another build made the workspace, or return None if this one did.
 
-    ``release`` is the message for a build of another release, and ``code``
-    the one for other code of the same release. Each names both builds, with
-    how each was installed and where.
+    ``release`` is the message for a build of another release, and
+    ``same_release`` the one for another build of the same release (see
+    ``_builds.other_build``). Each names both builds, with how each was
+    installed and where.
     """
     return _builds.other_build(
         marker.build,
         marker.install,
         release=release,
-        code=code,
+        same_release=same_release,
         location=marker.location,
     )

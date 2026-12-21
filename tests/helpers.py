@@ -60,6 +60,7 @@ from pprl_kit._shared import (
     RELEASE,
     STUDY_ID,
     Member,
+    running_build,
 )
 from pprl_kit._ui import ANSI, ValidationContext, logged_runs
 from pprl_kit._workspace import MARKER_NAME, WorkspaceError, is_workspace
@@ -233,6 +234,8 @@ def call_kwargs(tmp_path: Path, *, output_folder: Path | None = None) -> dict:
 OTHER_CODE = "0123456789ab" + "0" * 52
 OTHER_INSTALL = {"kind": "pip", "installer": "pip", "source": "pypi"}
 OTHER_BUILD_SHOWN = "(code 0123456789ab, installed with pip, from PyPI"
+# The packages of a build that has another numpy.
+OTHER_PACKAGES = running_build().packages | {"numpy": "0.0.1"}
 TEST_PROJECT = "00000000-0000-4000-8000-000000000000"
 TEST_SET = "00000000-0000-4000-8000-000000000001"
 
