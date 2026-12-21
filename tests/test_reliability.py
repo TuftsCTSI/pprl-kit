@@ -17,7 +17,10 @@ import dataclasses
 import re
 import shutil
 import signal
+import sys
+from concurrent.futures import ProcessPoolExecutor
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pandas as pd
 import pytest
@@ -587,6 +590,29 @@ class TestReliability:
         if hasattr(signal, "pthread_sigmask"):
             assert signal.SIGINT not in signal.pthread_sigmask(signal.SIG_BLOCK, ())
         assert signal.getsignal(signal.SIGINT) == before
+
+    @pytest.mark.parametrize(
+        ("platform", "requested", "opened"),
+        [("win32", 64, 61), ("win32", 4, 4), ("linux", 64, 64), ("darwin", 64, 64)],
+    )
+    def test_many_processors(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        platform: str,
+        requested: int,
+        opened: int,
+    ) -> None:
+        """A computer with many processors can open a pool of workers.
+
+        Python itself refuses a pool that is too large for Windows. No
+        worker process starts here, because the pool is given no work.
+        """
+        pool = mock.Mock(wraps=ProcessPoolExecutor)
+        monkeypatch.setattr("pprl_kit._workers.ProcessPoolExecutor", pool)
+        monkeypatch.setattr(sys, "platform", platform)
+        with worker_pool(requested):
+            pass
+        assert pool.call_args.kwargs["max_workers"] == opened
 
     def test_exact_columns(self, tmp_path: Path) -> None:
         """Every file holds exactly the columns its command writes.
