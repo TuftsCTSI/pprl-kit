@@ -360,6 +360,7 @@ class TestInterruptions:
         assert rc == 0, output
         assert shows(msg.LIBRARY_WARNING, output), output
         assert "UserWarning" in output, output
+        assert shows("the warning is in site_a.log.", output), output
         assert "SHOULD_NOT_APPEAR" not in output, output
         assert not style_problems(output, rejected=False), output
         [(_, _, body, _)] = log_sections(tmp_path)

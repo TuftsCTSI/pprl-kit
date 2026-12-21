@@ -42,6 +42,7 @@ _section = ""
 _settings_writer = (
     False  # Whether a command on the project is running (see for_settings_writer)
 )
+_log_name: str | None = None  # The open log's file name, if any (see naming_log)
 
 
 def begin_section(section: str) -> None:
@@ -54,11 +55,11 @@ def begin_section(section: str) -> None:
 
 
 # What a user should do about a problem that only the coordinator can fix, or
-# one they can't see how to fix. Every fix that escalates ends with this.
-ESCALATE = (
-    "Send your log (the .log file in this folder) to the coordinator by "
-    "encrypted email."
-)
+# one they can't see how to fix. Every fix that escalates ends with this. Every
+# message fills in {log} itself: the open log's file name, or NO_LOG.
+ESCALATE = "Send {log} to the coordinator by encrypted email."
+# What to send while no log is open, since the problem is then only on screen.
+NO_LOG = "this message"
 
 # The kinds of fix (see Message).
 ACT, ESCALATES, SETTINGS = "act", "escalate", "settings"
@@ -80,16 +81,35 @@ def for_settings_writer() -> Generator[None]:
         _settings_writer = before
 
 
+@contextlib.contextmanager
+def naming_log(name: str) -> Generator[None]:
+    """Within the block, messages that mention the log call it ``name``.
+
+    A run is logged inside this block. Outside it, there is no log to send,
+    so a message asks for itself to be sent instead (see NO_LOG).
+    """
+    global _log_name  # noqa: PLW0603 (see above)
+    before, _log_name = _log_name, name
+    try:
+        yield
+    finally:
+        _log_name = before
+
+
 @dataclass(frozen=True)
 class Message:
     """A message template. Call it with its {placeholders} to get the text to show.
+
+    The placeholder {log} is filled in with the open log's file name, unless
+    the call gives another (see ``naming_log``).
 
     Its ``kind`` says what the fix asks of the user:
 
     * ``act`` (ACT): something the user can do themselves, described in
       plain words.
-    * ``escalate`` (ESCALATES): send the log to the coordinator, after
-      first trying what ``fix`` says, if anything.
+    * ``escalate`` (ESCALATES): send the log to the coordinator, or the
+      message itself if no log is open, after first trying what ``fix``
+      says, if anything.
     * ``settings`` (SETTINGS): a problem with the project's settings, which
       only the coordinator can fix. pprl's users are asked to send the log.
       The commands on the project show ``fix`` instead, because they are run
@@ -112,6 +132,7 @@ class Message:
 
     def __call__(self, **values: object) -> str:
         fix = self.fix if self.kind == SETTINGS and _settings_writer else self.user_fix
+        values = {"log": _log_name or NO_LOG} | values
         text = _Filled(self._filled(_FORMATTER, fix, values))
         text.bold = self._filled(_BOLD_FORMATTER, fix, values)
         return text

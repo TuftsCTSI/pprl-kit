@@ -211,7 +211,9 @@ def render_markdown() -> str:
             "with the project's settings, which only the coordinator can put "
             "right, asks pprl's users to send the log, and gives the "
             "coordinator's fix in brackets, as pprl bundles and the other "
-            "commands on the project show it. Where a "
+            "commands on the project show it. In a request to send it, `{log}` "
+            "is the log's file name, such as site_a.log, or "
+            f'"{_wording.NO_LOG}" while no log is open. Where a '
             "message holds text the user supplied, such as a folder's name or "
             "an export's column names, the terminal shows it, and the log has "
             f"{_wording.WITHHELD} in its place. Technical details are written to "
