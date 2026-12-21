@@ -477,8 +477,14 @@ def _check_columns(
     """Check the column declarations, and, given ``part``, check them against the data.
 
     ``part_name`` names the table, or the table and partition, for messages.
-    A strategy may compare any of ``columns``.
+    A column of ``primary_key`` may have no rule, since merge never chooses
+    between its values. A strategy may compare any of ``columns``.
     """
+    if ruled := [c for c in column_config if c in primary_key]:
+        ctx.fail(
+            Label.TABLE(table=part_name),
+            msg.PRIMARY_KEY_RULES(table=part_name, columns=ruled),
+        )
     if part is not None:
         _check_declared(
             ctx, part_name, column_config, primary_key, part=part, id_column=id_column
@@ -506,7 +512,10 @@ def _check_declared(
     part: _PartFacts,
     id_column: str | None,
 ) -> None:
-    """Check that the data has a rule for each column, and a column for each rule."""
+    """Check that the data has a rule for each column, and a column for each rule.
+
+    The columns of ``primary_key`` are left out.
+    """
     label = Label.TABLE(table=part_name)
     internal_cols = {SITE_COLUMN, GROUP_COLUMN}
     data_cols = set(part.columns) - set(primary_key) - internal_cols
@@ -519,7 +528,7 @@ def _check_declared(
             label,
             msg.COLUMNS_UNDECLARED(table=part_name, columns=sorted(undeclared)),
         )
-    absent = declared_cols - data_cols
+    absent = declared_cols - data_cols - set(primary_key)
     if absent:
         ctx.fail(
             label,

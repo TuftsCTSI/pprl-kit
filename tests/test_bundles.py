@@ -981,6 +981,32 @@ tables:
         assert rc == 0, output
 
     @pytest.mark.parametrize(
+        ("table", "place"),
+        [
+            ({"columns": {"kind": {"drop": True}}}, "scores"),
+            (
+                {
+                    "partition_by": "kind",
+                    "partitions": {
+                        "a": {"columns": {"score": {"drop": True}}},
+                        "b": {"columns": {"kind": {"prefer": ["first_site"]}}},
+                    },
+                },
+                "scores[b]",
+            ),
+        ],
+    )
+    def test_key_rules_refused(self, tmp_path: Path, table: dict, place: str) -> None:
+        """Pprl invite refuses a merge rule for a column of the primary key."""
+        settings = {"primary_key": ["person_id", "kind"], "keep": [], **table}
+        rc, output = _invite(tmp_path, PROJECT | {"tables": {"scores": settings}})
+        assert rc == 1, output
+        assert shows(msg.PRIMARY_KEY_RULES, output), output
+        shown = " ".join(output.split())
+        assert f"{place} has rules for the column kind, " in shown, output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+    @pytest.mark.parametrize(
         ("rules", "message"),
         [
             (
