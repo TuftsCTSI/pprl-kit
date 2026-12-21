@@ -482,14 +482,23 @@ class _Loader(yaml.SafeLoader):
     An explicit tag, such as `!!int 010` or `!!str 5`, is refused, since it
     could give a value that the plain form would not. A value is made text by
     quoting it.
+
+    Anchors (`&`), aliases (`*`) and merge keys (`<<`) are refused too, so
+    that each setting is written out where it applies. A few aliases could
+    otherwise make a small file stand for far more settings than it holds,
+    all of them read before their size could be checked.
     """
 
     def compose_node(self, parent: yaml.Node | None, index: object) -> yaml.Node:
-        """Read a node, and raise a YAMLError at its tag if it has one."""
+        """Read a node, and raise a YAMLError at its tag, anchor or alias."""
         event = self.peek_event()
         if getattr(event, "tag", None) is not None:
             raise yaml.MarkedYAMLError(
                 problem="explicit tag", problem_mark=event.start_mark
+            )
+        if getattr(event, "anchor", None) is not None:
+            raise yaml.MarkedYAMLError(
+                problem="anchor or alias", problem_mark=event.start_mark
             )
         return super().compose_node(parent, index)
 
@@ -516,15 +525,18 @@ class _Loader(yaml.SafeLoader):
         """Read a mapping, and raise YamlRepeatedKeyError if it repeats a key.
 
         Keys are compared as the values they stand for, so `name` and
-        `"name"` are the same key. Keys merged in with `<<` don't count, since
-        a mapping may replace them with its own.
+        `"name"` are the same key. A merge key, `<<`, raises a YAMLError.
         """
         node = super().compose_mapping_node(anchor)
         lines = {}
         for key_node, _value in node.value:
+            if key_node.tag == _MERGE:
+                raise yaml.MarkedYAMLError(
+                    problem="merge key", problem_mark=key_node.start_mark
+                )
             key = (
                 key_node.value
-                if key_node.tag in _SPECIAL_KEYS
+                if key_node.tag == _VALUE
                 else self.construct_object(key_node)
             )
             if not isinstance(key, Hashable):
@@ -537,7 +549,7 @@ class _Loader(yaml.SafeLoader):
 
 
 # The tags of `<<` and `=`, which have no value of their own as keys.
-_SPECIAL_KEYS = ("tag:yaml.org,2002:merge", "tag:yaml.org,2002:value")
+_MERGE, _VALUE = "tag:yaml.org,2002:merge", "tag:yaml.org,2002:value"
 _Loader.add_constructor("tag:yaml.org,2002:timestamp", _Loader.construct_yaml_timestamp)
 _BOOL, _INT = "tag:yaml.org,2002:bool", "tag:yaml.org,2002:int"
 _FLOAT = "tag:yaml.org,2002:float"

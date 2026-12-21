@@ -68,6 +68,7 @@ from tests.helpers import (
     with_sites,
     write_bundle_file,
     write_yaml,
+    yaml_text,
 )
 from tests.test_usability import style_problems
 
@@ -107,7 +108,7 @@ def _invite(folder: Path, project: dict | str) -> tuple[int, str]:
     everything shown).
     """
     folder.mkdir(parents=True, exist_ok=True)
-    text = project if isinstance(project, str) else yaml.safe_dump(project)
+    text = project if isinstance(project, str) else yaml_text(project)
     write_text(folder / "project.yml", text)
     return run_in(folder, ["invite"])
 
@@ -714,7 +715,7 @@ tables:
     columns:
       score: {prefer: [{highest: score}]}
 """
-        project = yaml.safe_dump({k: v for k, v in PROJECT.items() if k != "tables"})
+        project = yaml_text({k: v for k, v in PROJECT.items() if k != "tables"})
         write_text(tmp_path / "project.yml", project + tables)
         make_workspace(tmp_path, role="coordinator")
         save_public_keys(tmp_path, SITES)
@@ -751,7 +752,7 @@ tables:
         if setting == "partitions":
             values = [f"{value}: {rules}" for value in values]
         listed = self.LISTED_VALUES[setting].replace("VALUES", ", ".join(values))
-        project = yaml.safe_dump({k: v for k, v in PROJECT.items() if k != "tables"})
+        project = yaml_text({k: v for k, v in PROJECT.items() if k != "tables"})
         table = f"  scores:\n    primary_key: [person_id, kind]{listed}"
         return f"{project}tables:\n{table}"
 
@@ -867,7 +868,30 @@ tables:
             load_yaml(path)
         assert (problem.value.line, problem.value.column) == (2, 8)
 
-    @pytest.mark.parametrize("quoted", ["'010'", '"!!int 010"'])
+    @pytest.mark.parametrize(
+        ("text", "line", "column"),
+        [
+            ("value: &rules {share: 1}\n", 2, 8),
+            ("value: *rules\n", 2, 8),
+            ("value:\n  share: 1\n  <<: {type: text}\n", 4, 3),
+        ],
+        ids=["anchor", "alias", "merge"],
+    )
+    def test_anchor_refused(
+        self, tmp_path: Path, text: str, line: int, column: int
+    ) -> None:
+        """An anchor, an alias or a merge key is refused at its place.
+
+        Each setting is written out where it applies, so that a small file
+        can never stand for far more settings than it holds.
+        """
+        path = tmp_path / "values.yml"
+        write_text(path, "name: Example\n" + text)
+        with pytest.raises(YamlParseError) as problem:
+            load_yaml(path)
+        assert (problem.value.line, problem.value.column) == (line, column)
+
+    @pytest.mark.parametrize("quoted", ["'010'", '"!!int 010"', "'&rules'", "'<<'"])
     def test_quoted_value_is_text(self, tmp_path: Path, quoted: str) -> None:
         """A quoted value is read as text, exactly as written inside the quotes."""
         path = tmp_path / "values.yml"
@@ -915,7 +939,7 @@ tables:
         a rule that leaves rows out.
         """
         own = {k: v for k, v in PROJECT.items() if k not in ("tables", "fields")}
-        text = yaml.safe_dump(own) + (
+        text = yaml_text(own) + (
             "fields:\n"
             "  name: {share: 1, type: text, required: false}\n"
             "tables:\n"
