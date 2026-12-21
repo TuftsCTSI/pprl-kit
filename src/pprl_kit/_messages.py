@@ -30,7 +30,7 @@ there.
 
 from typing import TYPE_CHECKING
 
-from ._shared import ordered_roles
+from ._shared import OWN_COLUMNS, ordered_roles
 from ._wording import ESCALATES, SETTINGS, Message, begin_section, listed, listed_and
 
 if TYPE_CHECKING:
@@ -1289,6 +1289,11 @@ _USE_ID = (
     "tables that holds the site's own id for each patient, such as "
     "`patient_id: person_id`."
 )
+# The names that no column of a project may have (see _shared.is_own_column)
+_OWN_NAMES = (
+    f"pprl keeps the names {listed(sorted(OWN_COLUMNS))}, and every name that "
+    "starts and ends with `__`, for columns of its own."
+)
 # What the name of a column must be, in every setting that names one
 _COLUMN_NAME = (
     "in text of {longest} or fewer characters, without spaces around it or "
@@ -1300,8 +1305,8 @@ ID_COLUMN_INVALID = Message(
     kind=SETTINGS,
 )
 ID_COLUMN_RESERVED = Message(
-    "`patient_id` is {value}, a name pprl gives a column of its own.",
-    _USE_ID,
+    "`patient_id` is {value}, a name that pprl keeps for a column of its own.",
+    f"{_USE_ID} {_OWN_NAMES}",
     kind=SETTINGS,
 )
 ID_COLUMN_IS_FIELD = Message(
@@ -1319,8 +1324,9 @@ FIELD_NAMES_INVALID = Message(
     kind=SETTINGS,
 )
 FIELD_RESERVED = Message(
-    "`fields` has a field named {field}, a name pprl gives a column of its own.",
-    "Rename it in `fields` and in every site's patient file.",
+    "`fields` has a field named {field}, a name that pprl keeps for a column of "
+    "its own.",
+    f"Rename it in `fields` and in every site's patient file. {_OWN_NAMES}",
     kind=SETTINGS,
 )
 FIELD_BAD_TYPE = Message(
@@ -1682,9 +1688,9 @@ TABLE_COLUMN_NAMES_INVALID = Message(
     kind=SETTINGS,
 )
 TABLE_COLUMNS_RESERVED = Message(
-    "The table {table} gives the {columns:column(s)} a name that pprl uses for "
-    "a column of its own.",
-    "Rename each one in the table's settings and in every site's export.",
+    "The table {table} gives the {columns:column(s)} a name that pprl keeps "
+    "for a column of its own.",
+    f"Rename each one in the table's settings and in every site's export. {_OWN_NAMES}",
     kind=SETTINGS,
 )
 PRIMARY_KEY_RULES = Message(

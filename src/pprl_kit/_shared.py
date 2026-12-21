@@ -131,6 +131,11 @@ ROW_COLUMN = "__row__"
 SITE_COLUMN = "__site__"
 GROUP_COLUMN = "__group_id__"
 WORKING_COLUMNS = frozenset({ROW_COLUMN, SITE_COLUMN, GROUP_COLUMN})
+# The names of the columns that pprl writes to its own files. With every name
+# that starts and ends with two underscores, as WORKING_COLUMNS do, they are
+# pprl's own, and no column of a project may have one (see is_own_column), so
+# that pprl can add a column without clashing with a project's.
+OWN_COLUMNS = frozenset({*HASH_COLUMNS, *LINKAGE_COLUMNS, "site", PERSON_KEY})
 # The character that joins the parts of a compound key, such as a record's
 # site and study_id. It is ASCII's unit separator, which never appears in a
 # name, id or seed.
@@ -352,6 +357,19 @@ def is_column_name(value: object) -> TypeGuard[str]:
         and value == value.strip()
         and not any(unicodedata.category(c) == "Cc" for c in value)
     )
+
+
+def is_own_column(name: str) -> bool:
+    """Tell whether ``name`` is one that pprl keeps for a column of its own.
+
+    These are OWN_COLUMNS, and every name that starts and ends with ``__``.
+
+    >>> [is_own_column(n) for n in ("study_id", "person_key", "__row__", "__x__")]
+    [True, True, True, True]
+    >>> [is_own_column(n) for n in ("person_id", "Site", "_x_", "__x", "x__")]
+    [False, False, False, False, False]
+    """
+    return name in OWN_COLUMNS or (name.startswith("__") and name.endswith("__"))
 
 
 def present[T](value: T | None) -> T:

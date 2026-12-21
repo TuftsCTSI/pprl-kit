@@ -30,6 +30,7 @@ from pprl_kit._project import check_project, site_tables
 from pprl_kit._shared import (
     DISTRIBUTION,
     LONGEST_COLUMN,
+    OWN_COLUMNS,
     PERSON_KEY,
     STUDY_ID,
     WORKING_COLUMNS,
@@ -79,6 +80,9 @@ if TYPE_CHECKING:
 
 SITES = ["site_a", "site_b", "site_c"]
 PROJECT = PROJECT_SETTINGS | with_sites(SITES)
+# Names that pprl keeps for columns of its own: each that it names, and any
+# that starts and ends with two underscores.
+OWN_NAMES = ["__x__", "__", *sorted(OWN_COLUMNS), *sorted(WORKING_COLUMNS)]
 
 
 def _block(project: dict, path: tuple) -> dict:
@@ -966,10 +970,10 @@ tables:
         for path, key in ends.items():
             assert f"{blocks[path]} leaves out the setting {key}." in shown, output
 
-    @pytest.mark.parametrize("column", [PERSON_KEY, *sorted(WORKING_COLUMNS)])
+    @pytest.mark.parametrize("column", OWN_NAMES)
     @pytest.mark.parametrize("place", ["key", "columns", "partition"])
     def test_own_columns_refused(self, tmp_path: Path, place: str, column: str) -> None:
-        """Pprl invite refuses a table's column with a name that pprl uses."""
+        """Pprl invite refuses a table's column with a name that pprl keeps."""
         rules = {"columns": {column: {"drop": True}}}
         table = {
             "key": {"primary_key": ["person_id", column], "columns": {}},
@@ -986,6 +990,26 @@ tables:
         assert shows(msg.TABLE_COLUMNS_RESERVED, output), output
         shown = " ".join(output.split())
         assert f"The table scores gives the column {column} a name" in shown, output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+    @pytest.mark.parametrize("name", OWN_NAMES)
+    def test_own_field_refused(self, tmp_path: Path, name: str) -> None:
+        """Pprl invite refuses a field with a name that pprl keeps."""
+        fields = dict(SYNTH_FIELDS)
+        fields[name] = fields.pop("city")
+        rc, output = _invite(tmp_path, PROJECT | {"fields": fields})
+        assert rc == 1, output
+        assert shows(msg.FIELD_RESERVED, output), output
+        assert f"a field named {name}, a name" in " ".join(output.split()), output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+    @pytest.mark.parametrize("name", [n for n in OWN_NAMES if n != PERSON_KEY])
+    def test_own_id_column_refused(self, tmp_path: Path, name: str) -> None:
+        """Pprl invite refuses an id column with a name that pprl keeps."""
+        rc, output = _invite(tmp_path, PROJECT | {"patient_id": name})
+        assert rc == 1, output
+        assert shows(msg.ID_COLUMN_RESERVED, output), output
+        assert f"`patient_id` is {name}, a name" in " ".join(output.split()), output
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
     def test_person_key_as_id(self, tmp_path: Path) -> None:
