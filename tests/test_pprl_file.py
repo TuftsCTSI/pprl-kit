@@ -571,10 +571,10 @@ NEEDED = {
     "prepared": (Member.STUDY_IDS, "csv"),
     "hashes": (Member.HASHES, "csv"),
     "linkage": (Member.LINKAGE, "csv"),
-    "tables": (Member.KEY, "json"),
-    "merged": (Member.KEY, "json"),
+    "tables": (Member.SEAL, "json"),
+    "merged": (Member.SEAL, "json"),
 }
-KEY = {"name": Member.KEY, "type": "json"}
+SEAL = {"name": Member.SEAL, "type": "json"}
 LOCKED = {"name": "scores", "type": "locked"}
 
 
@@ -606,22 +606,22 @@ class TestMembersOfEachKind:
     @pytest.mark.parametrize("kind", ["tables", "merged"])
     def test_tables_are_locked(self, tmp_path: Path, kind: str) -> None:
         """Every table of a tables file or a merged dataset file is a locked member."""
-        _assert_damaged(self._written(tmp_path, kind, [KEY, _csv("scores")]))
+        _assert_damaged(self._written(tmp_path, kind, [SEAL, _csv("scores")]))
 
     def test_locked_described_by_name(self, tmp_path: Path) -> None:
         """A locked member's description gives no rows or columns."""
         locked = LOCKED | {"rows": 0}
-        _assert_damaged(self._written(tmp_path, "merged", [KEY, locked]))
+        _assert_damaged(self._written(tmp_path, "merged", [SEAL, locked]))
 
     def test_locked_never_loaded(self, tmp_path: Path) -> None:
-        """Reading a merged dataset file loads only its key.
+        """Reading a merged dataset file loads only its seal.
 
         Its locked members are read only as bytes, a block at a time.
         """
-        path = self._written(tmp_path, "merged", [KEY, LOCKED])
+        path = self._written(tmp_path, "merged", [SEAL, LOCKED])
         _assert_reads(path)
         pprl_file = _pprl_file.read(path)
-        assert list(pprl_file.members) == [Member.KEY]
+        assert list(pprl_file.members) == [Member.SEAL]
         assert list(pprl_file.blocks(LOCKED["name"], 1)) == [b"{", b"}"]
 
     @pytest.mark.parametrize("kind", NEEDED)

@@ -23,8 +23,9 @@ from pprl_kit._merge import (
     merge_table,
 )
 from pprl_kit._merge_rules import GROUP_COLUMN, SITE_COLUMN
+from pprl_kit._names import TABLE, is_name
 from pprl_kit._pprl_file import PprlFileError, file_name
-from pprl_kit._shared import PERSON_KEY, STUDY_ID, Role
+from pprl_kit._shared import PERSON_KEY, STUDY_ID, Member, Role
 from tests import merge_reference
 from tests.helpers import (
     SITES,
@@ -1157,6 +1158,19 @@ class TestMergedFile:
         path = tmp_path / "output" / file_name("merged")
         assert _pprl_file.read_header(path)["site"] is None
         assert len(case.output("scores")) == len(self.SITES) + 1, "One row a person"
+
+    def test_tables_named_as_members(self, tmp_path: Path) -> None:
+        """A table can have any name, even one that pprl gives a file's member."""
+        names = [str(member) for member in Member if is_name(member, TABLE)]
+        assert names, "Some members' names can name a table"
+        case = MergeCase(tmp_path).link(*ONE_PERSON)
+        for name in names:
+            case.table(name, "site_a", study_id="p1", score=name)
+            case.table(name, "site_b", study_id="p2", score="")
+        rules = by_person({"score": {"prefer": ["first_site"]}})
+        assert case.run(dict.fromkeys(names, rules)) == 0
+        for name in names:
+            assert case.output(name)["score"].tolist() == [name]
 
     def test_only_the_recipient_key(self, tmp_path: Path) -> None:
         """The file opens with no site's private key.

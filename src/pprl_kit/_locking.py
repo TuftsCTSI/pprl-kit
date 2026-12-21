@@ -32,8 +32,8 @@ the ML-KEM-768 public key (1184 bytes) followed by the X25519 public key (32
 bytes), as X-Wing lays them out. A private key is the ML-KEM-768 seed (64
 bytes) followed by the X25519 private key (32 bytes).
 
-Each of these files is a pprl file with a JSON member, ``key``, which holds
-bytes written in hexadecimal. A key pair belongs to no bundle set, so a
+Each key file and bundle is a pprl file with a JSON member, ``key``, which
+holds bytes written in hexadecimal. A key pair belongs to no bundle set, so a
 later set of bundles can use the same keys. Each role has a private key file
 of its own, named for the role. A participant's public key file is named
 for the participant, and holds the public key of each of their roles, by
@@ -87,9 +87,10 @@ A hash file that ``pprl hash`` writes, ``site_a.hashes.pprl``, is locked to
 the link agent's public key, a linkage file, ``site_a.linkage.pprl``, to its
 site's, a tables file, ``site_a.tables.pprl``, to the merge agent's, and the
 merged dataset file, ``merged.pprl``, to the recipient's. They are too large
-to lock the same way as a bundle. Each one's ``key`` member, {"locked":
-"..."}, holds an HPKE seal, with the same suite, of a random file key and
-each table's rows and columns. The ``info`` binds the seal to the kind of
+to lock the same way as a bundle. Each one's ``sealed key`` member,
+{"locked": "..."}, holds an HPKE seal, with the same suite, of a random file
+key and each table's rows and columns. No table's name can contain a space,
+so none can clash with this member's. The ``info`` binds the seal to the kind of
 file, and to the project, bundle set, site, inputs and table names in the
 file's header. So no locked file can be passed off as one of another kind. A
 hash file's one table is its hashes, and a linkage file's its linkage. Each
@@ -103,17 +104,17 @@ to it, so a table that decompresses to far more than its encrypted size
 could fill the disk. Unlocking stops once a table grows past a ceiling (see
 ``_MAX_RATIO``).
 
-The ``key`` member of a bundle or a merged dataset file also holds a
-``signature``: an Ed25519 signature of pprl's own label, the seal's ``info``
-and the seal (see ``_signed``). A bundle's covers every part's seal at once,
-with the bundle's header in place of a seal's ``info``, so no part can be
-dropped, added or swapped. The coordinator signs the bundles, and the
-merge agent the merged dataset file. For that file, the lock shows that only
-the recipient can open it, but anyone with the recipient's public key could
-lock a file to it. The signature shows that the merge agent made the file.
-Since the seal holds the file key, under which every chunk is encrypted, no
-table can be changed without making a new seal, which the signature does not
-cover.
+The ``key`` member of a bundle, and the ``sealed key`` member of a merged
+dataset file, also hold a ``signature``: an Ed25519 signature of pprl's own
+label, the seal's ``info`` and the seal (see ``_signed``). A bundle's covers
+every part's seal at once, with the bundle's header in place of a seal's
+``info``, so no part can be dropped, added or swapped. The coordinator signs
+the bundles, and the merge agent the merged dataset file. For that file, the
+lock shows that only the recipient can open it, but anyone with the
+recipient's public key could lock a file to it. The signature shows that the
+merge agent made the file. Since the seal holds the file key, under which
+every chunk is encrypted, no table can be changed without making a new seal,
+which the signature does not cover.
 
 ``pprl link`` gives each group of linked records a random group id, and
 each record it leaves unlinked one of its own (see ``group_ids``).
@@ -797,7 +798,7 @@ def _write_locked(
     """Write a locked file of ``kind`` at ``path``, and return its header.
 
     ``key`` is the file that holds the public key to lock it to, and the
-    name of the key in its ``key`` member. With ``signer``, the ``key``
+    name of the key in its ``key`` member. With ``signer``, the ``sealed key``
     member also holds a signature of the seal (see ``_signed``). The other
     arguments are as ``write_merged`` takes them.
     """
@@ -820,8 +821,8 @@ def _write_locked(
     info = _locked_info(kind, bound, list(tables))
     locked = _sealed(key_file, json.dumps(sealed).encode("utf-8"), info, key_name)
     aead = AESGCM(file_key)
-    members: dict = {Member.KEY: _with_signature(signer, info, locked)}
-    # The key member comes first, so the tables' places count from 1.
+    members: dict = {Member.SEAL: _with_signature(signer, info, locked)}
+    # The seal's member comes first, so the tables' places count from 1.
     for place, (name, table) in enumerate(tables.items(), start=1):
         size = table.size
         chunks = max(1, -(-size // CHUNK))
@@ -950,7 +951,7 @@ def _signed(info: bytes, locked: bytes) -> bytes:
 def _with_signature(
     signer: Ed25519PrivateKey | None, info: bytes, locked: bytes
 ) -> dict:
-    """Return the ``key`` member that holds the seal ``locked``.
+    """Return the ``sealed key`` member that holds the seal ``locked``.
 
     With ``signer``, it also holds a signature of the seal and its ``info``
     (see ``_signed``).
@@ -968,11 +969,12 @@ def _is_signed(pprl_file: PprlFile, info: bytes, verifier: Ed25519PublicKey) -> 
     signed. Raise PprlFileError if the file is signed but holds no seal.
     """
     try:
-        signature = bytes.fromhex(pprl_file.members[Member.KEY]["signature"])
+        signature = bytes.fromhex(pprl_file.members[Member.SEAL]["signature"])
     except KeyError, TypeError, ValueError, AttributeError:
         return False
     try:
-        verifier.verify(signature, _signed(info, _value(pprl_file, "locked")))
+        locked = _value(pprl_file, "locked", Member.SEAL)
+        verifier.verify(signature, _signed(info, locked))
     except InvalidSignature:
         return False
     return True
@@ -1155,7 +1157,7 @@ def _unlocked(
         for place, described in enumerate(header["members"])
         if described["type"] == "locked"
     }
-    locked = _value(locked_file, "locked")
+    locked = _value(locked_file, "locked", Member.SEAL)
     try:
         opened = _SUITE.decrypt(
             locked,

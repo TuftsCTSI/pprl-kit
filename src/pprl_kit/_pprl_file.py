@@ -110,9 +110,9 @@ _REQUIRED_MEMBERS = {
     "public_key": {Member.KEY: ()},
     "prepared": {Member.STUDY_IDS: (), Member.NOT_HASHED: ()},
     "hashes": {Member.HASHES: HASH_COLUMNS},
-    "tables": {Member.KEY: ()},
+    "tables": {Member.SEAL: ()},
     "linkage": {Member.LINKAGE: LINKAGE_COLUMNS},
-    "merged": {Member.KEY: ()},
+    "merged": {Member.SEAL: ()},
 }
 # The members written as JSON.
 _JSON_MEMBERS = {
@@ -120,8 +120,8 @@ _JSON_MEMBERS = {
     "bundle": {Member.KEY},
     "private_key": {Member.KEY},
     "public_key": {Member.KEY},
-    "tables": {Member.KEY},
-    "merged": {Member.KEY},
+    "tables": {Member.SEAL},
+    "merged": {Member.SEAL},
 }
 # The kinds that belong to no bundle set: their header's bundle_set is null.
 UNSET_KINDS = frozenset({"invitation", "private_key", "public_key"})
@@ -129,11 +129,11 @@ UNSET_KINDS = frozenset({"invitation", "private_key", "public_key"})
 # kinds' members are CSV.
 _LOCKED_KINDS = {"tables", "merged"}
 # The kinds whose files may be locked or not, each with the members a locked
-# file of the kind needs. A locked file's members are its JSON ``key`` and
+# file of the kind needs. A locked file's members are its seal, as JSON, and
 # its locked members.
 _LOCKABLE_KINDS = {
-    "hashes": {Member.KEY: (), Member.HASHES: ()},
-    "linkage": {Member.KEY: (), Member.LINKAGE: ()},
+    "hashes": {Member.SEAL: (), Member.HASHES: ()},
+    "linkage": {Member.SEAL: (), Member.LINKAGE: ()},
 }
 # How many rows of a DataFrame member are written as CSV at a time.
 RENDER_ROWS = 50_000
@@ -809,7 +809,7 @@ def _has_its_members(kind: str, members: list[dict]) -> bool:
     required = _REQUIRED_MEMBERS[kind]
     locked = kind in _LOCKED_KINDS
     if kind in _LOCKABLE_KINDS and any(m["type"] == "locked" for m in members):
-        as_json, required, locked = {Member.KEY}, _LOCKABLE_KINDS[kind], True
+        as_json, required, locked = {Member.SEAL}, _LOCKABLE_KINDS[kind], True
     other = "locked" if locked else "csv"
     return all(
         member["type"] == ("json" if member["name"] in as_json else other)

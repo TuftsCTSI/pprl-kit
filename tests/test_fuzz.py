@@ -82,7 +82,7 @@ def _write(folder: Path, kind: str) -> Path:
         },
         "hashes": {Member.HASHES: rows},
         "bundle": {Member.SETTINGS: {"name": PLANTED, "role": "site"}},
-        "tables": {Member.KEY: {"locked": "00"}, "t": Streamed(3, [b"abc"])},
+        "tables": {Member.SEAL: {"locked": "00"}, "t": Streamed(3, [b"abc"])},
     }[kind]
     _pprl_file.write(
         path,
