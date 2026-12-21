@@ -505,8 +505,13 @@ EMAILS_REPEATED = Message(
     kind=SETTINGS,
 )
 SITES_TOO_FEW = Message(
-    "`people` should name 2 or more sites, but names {count}.",
+    "`people` should name {fewest} or more sites, but names {count}.",
     "Give each site's participant a `site`, such as `site: site_a`.",
+    kind=SETTINGS,
+)
+SITES_TOO_MANY = Message(
+    "`people` should name {most} or fewer sites, but names {count}.",
+    "Remove sites from `people`, or divide them between projects.",
     kind=SETTINGS,
 )
 ROLE_MISSING = Message(

@@ -72,7 +72,7 @@ What these settings mean:
 
 - **`pprl_version`** is the version of pprl-kit that every participant installs, from PyPI. It must be the version the coordinator is running.
 - **`output`** is what the project produces: here, a merged dataset.
-- **`people`** lists each participant, with their name, their email address, and the role or site they hold. Only the guides show the names and addresses.
+- **`people`** lists each participant, with their name, their email address, and the role or site they hold. A project has from 2 to 50 sites. Only the guides show the names and addresses.
 - **`waive_role_separation`** is `false`, since each role is held by a different person.
 - **`patient_id`** names the column in each site's exports that holds the site's own patient id.
 - **`fields`** are the identifying details to hash, each with its type, its share, and whether a patient must have a value in it to be linked. A field's share is the part of the hash's bits that it writes, and the shares add up to 1.

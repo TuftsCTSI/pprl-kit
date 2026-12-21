@@ -21,6 +21,7 @@ from pprl_kit import _messages as msg
 from pprl_kit import _pprl_file
 from pprl_kit._io import BLOCK, write_text
 from pprl_kit._names import LONGEST
+from pprl_kit._people import MOST_SITES
 from pprl_kit._pprl_file import (
     FIRST_LINE,
     KINDS,
@@ -548,6 +549,27 @@ class TestHeaderSize:
     def test_at_the_limit(self, tmp_path: Path) -> None:
         """A header exactly as long as the limit is read."""
         _assert_reads(self._padded(tmp_path, MAX_HEADER))
+
+    def test_most_sites(self, tmp_path: Path) -> None:
+        """The merged file of the largest project is read.
+
+        It has the most sites, with the longest names. Its header is the
+        longest that pprl writes: each site's tables file came from its
+        linkage file, which came from every site's hash file.
+        """
+
+        def source(kind: str, site: str, *inputs: dict) -> dict:
+            return {"kind": kind, "id": ID, "site": site, "inputs": list(inputs)}
+
+        sites = [f"{n:0{LONGEST}}" for n in range(MOST_SITES)]
+        hashes = [source("hashes", s, source("prepared", s)) for s in sites]
+        tables = [source("tables", s, source("linkage", s, *hashes)) for s in sites]
+        members = {Member.SEAL: {}, "scores": _pprl_file.Streamed(1, [b"x"])}
+        path = tmp_path / "merged.pprl"
+        _pprl_file.write(
+            path, "merged", members, provenance=provenance(None), inputs=tables
+        )
+        _assert_reads(path)
 
     def test_declared_not_read(self, tmp_path: Path) -> None:
         """A file that declares an enormous header length counts as damaged.
