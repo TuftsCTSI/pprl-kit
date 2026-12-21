@@ -1,10 +1,11 @@
-.PHONY: help synth sweep test update-fixtures coverage coverage-report mutate report try demo reset bench pins pins-upgrade audit clean
+.PHONY: help synth sweep test update-fixtures coverage coverage-report mutate report try errors demo reset bench pins pins-upgrade audit clean
 
 help:
 	@echo
 	@echo "Simulations:"
 	@echo "  make demo [SIZE=medium|large] [MESSY=1] [KEEP=1]  Simulate a full PPRL run"
 	@echo "  make try [COMMAND=hash | CASE=hash/12]            Simulate a scenario, or show list"
+	@echo "  make errors [COMMAND=hash]                        Simulate each error scenario"
 	@echo "  make reset                                        Delete everything in build/playground"
 	@echo
 	@echo "Choosing a project's settings:"
@@ -71,6 +72,9 @@ ifdef CASE
 else
 	@uv run python -m tests.playground list $(COMMAND)
 endif
+
+errors:
+	@uv run python -m tests.playground errors $(COMMAND)
 
 demo:
 	@uv run python -m tests.playground demo --size $(or $(SIZE),small) $(if $(MESSY),--messy) $(if $(KEEP),--keep)
