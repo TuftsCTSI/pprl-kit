@@ -57,7 +57,7 @@ from . import _wording
 from ._merge_rules import has_value, ranking_problem, scale_of, strategy_of
 from ._messages import Label
 from ._settings import value_texts, values_problem
-from ._shared import is_text
+from ._shared import is_text, repeated
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -227,6 +227,8 @@ class _FoundIn(_Kind[dict]):
             and (id_column is None or id_column in on)
         ):
             return problems[self.name](id=id_column or "the id column")
+        if twice := repeated(on):
+            return msg.VALUE_PROBLEMS["repeated"](values=_wording.listed(twice))
         other = setting["table"]
         if other == name or other not in tables:
             return problems["table"](other=_wording.shown(other))

@@ -22,7 +22,13 @@ from ._messages import Label
 from ._names import TABLE, check_names
 from ._pprl_file import file_name
 from ._settings import form_problems, values_problem
-from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, WORKING_COLUMNS
+from ._shared import (
+    GROUP_COLUMN,
+    PERSON_KEY,
+    SITE_COLUMN,
+    WORKING_COLUMNS,
+    repeated,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -342,11 +348,15 @@ def _check_form(
     problems = list(_form_problems(table_name, config, selection=selection))
     usable = False
     if isinstance(config, dict) and "primary_key" in config:
-        usable = is_primary_key(config["primary_key"], id_column)
+        key, label = config["primary_key"], Label.TABLE(table=table_name)
+        usable = is_primary_key(key, id_column)
+        if usable and (twice := repeated(key)):
+            problem = msg.PRIMARY_KEY_REPEATED(table=table_name, columns=twice)
+            problems.append((label, problem))
         # Without a usable id column, there is no key to ask for.
         if not usable and id_column is not None:
             problem = msg.PRIMARY_KEY_INVALID(table=table_name, column=id_column)
-            problems.append((Label.TABLE(table=table_name), problem))
+            problems.append((label, problem))
     for label, problem in problems:
         ctx.fail(label, problem)
     return usable and not problems

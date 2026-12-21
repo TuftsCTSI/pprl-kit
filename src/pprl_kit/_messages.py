@@ -974,7 +974,7 @@ PLACE_PARTITION = Message(
 PLACE_COLUMN = Message("The rule for {column}")
 PLACE_PARTITIONS = Message("`partitions` of the table {table}")
 PLACE_SCALE = Message("`scale` in the rule for {column}")
-# What is wrong with a list of a column's values, for VALUES_INVALID and
+# What is wrong with a list of values or columns, for VALUES_INVALID and
 # RULE_INVALID.
 VALUE_PROBLEMS = {
     "form": Message(
@@ -1617,6 +1617,11 @@ PRIMARY_KEY_INVALID = Message(
     "The table {table} needs a `primary_key` list that includes {column}, the "
     "project's `patient_id`.",
     "Add it, such as `primary_key: [{column}]`.",
+    kind=SETTINGS,
+)
+PRIMARY_KEY_REPEATED = Message(
+    "`primary_key` of the table {table} lists the {columns:column(s)} more than once.",
+    "List each column once.",
     kind=SETTINGS,
 )
 TABLE_COLUMNS_RESERVED = Message(
