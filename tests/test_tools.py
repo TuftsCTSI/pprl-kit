@@ -1,10 +1,11 @@
-"""Test that the developer tools refuse settings they cannot use."""
+"""Test that the developer tools refuse bad settings, and report what they measure."""
 
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pprl_kit import _messages as pprl_msg
+from tests.benchmarks import report
 from tests.helpers import (
     HASHING,
     SITES,
@@ -206,3 +207,42 @@ class TestTools:
             rc, output = run_in(tmp_path, argv)
             assert rc == 1, output
             assert shows(message, output), output
+
+
+def _benchmark(command: str, size: int, steps: dict, memory: int | None) -> dict:
+    """Make up a benchmark's result, for a command that takes a second to start."""
+    return {
+        "stats": {"mean": sum(steps.values()) + 1},
+        "extra_info": {
+            "command": command,
+            "size": size,
+            "memory": memory,
+            "steps": steps,
+        },
+    }
+
+
+class TestBenchmarkReport:
+    """The report on the benchmarks' results."""
+
+    def test_steps(self) -> None:
+        """Each step has a row, with its time and shares at the largest size.
+
+        A command whose peak memory is unknown is reported too.
+        """
+        results, expected = [], []
+        for command in ("hash", "link", "pack", "merge"):
+            shares = report.bar_shares(command, 1000)
+            assert sum(shares.values()) == pytest.approx(1)
+            each = 1 / len(shares)
+            results += [
+                _benchmark(command, 1000, dict.fromkeys(shares, 3.0), None),
+                _benchmark(command, 100, dict.fromkeys(shares, 7.0), None),
+            ]
+            expected += [
+                f"| {command} | {words} | 3.0 s | {each:.1%} | {share:.1%} |"
+                for words, share in shares.items()
+            ]
+        shown = report.table({"benchmarks": results}).splitlines()
+        assert [line for line in shown if line.count("%") == 2] == expected
+        assert "| hash | 1,000 | 22.0 s | unknown |" in shown
