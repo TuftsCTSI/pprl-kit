@@ -869,6 +869,12 @@ INVITE = [
             ),
             (
                 "project",
+                "listed a column twice in a table's primary key",
+                (msg.PRIMARY_KEY_REPEATED, "lists the column person_id more than once"),
+                {"tables": _scores_rules(primary_key=["person_id", "person_id"])},
+            ),
+            (
+                "project",
                 "gave a rule a column the table does not have",
                 (msg.RULE_INVALID, "names ward, which is not a column of scores"),
                 {"tables": _scores_rules(keep=[{"not_empty": "ward"}])},
@@ -898,6 +904,24 @@ INVITE = [
                 {
                     "tables": _scores_rules(
                         keep=[{"found_in": {"table": "visits", "on": ["score"]}}]
+                    )
+                    | {"visits": NO_RULES}
+                },
+            ),
+            (
+                "project",
+                "listed a column twice in a found_in rule",
+                (msg.RULE_INVALID, "lists person_id more than once"),
+                {
+                    "tables": _scores_rules(
+                        keep=[
+                            {
+                                "found_in": {
+                                    "table": "visits",
+                                    "on": ["person_id", "person_id"],
+                                }
+                            }
+                        ]
                     )
                     | {"visits": NO_RULES}
                 },
