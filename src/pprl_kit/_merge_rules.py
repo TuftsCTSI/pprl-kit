@@ -27,6 +27,7 @@ import pandas as pd
 from . import _messages as msg
 from . import _wording
 from ._dates import are_dates, as_dates
+from ._settings import value_texts, values_problem
 
 if TYPE_CHECKING:
     from ._wording import Message
@@ -84,7 +85,7 @@ def table_partitions(config: dict) -> dict[str, Any]:
     partitions = config.get("partitions")
     if not isinstance(partitions, dict):
         return {}
-    return {str(value): spec for value, spec in partitions.items()}
+    return dict(zip(value_texts(partitions), partitions.values(), strict=True))
 
 
 def column_rules(config: dict) -> list:
@@ -131,7 +132,7 @@ class Strategy:
     def written(self, settings: dict) -> str | dict:
         """Write the strategy with its ``settings`` as an item of a ``prefer``.
 
-        This is the opposite of ``strategy_of``.
+        This is the opposite of ``strategy_of``, with listed values as text.
         """
         if not self.settings:
             return self.name
@@ -240,15 +241,18 @@ class _TopOrdinal(Strategy):
         scale = settings["scale"]
         if not isinstance(scale, list) or not scale:
             return msg.SCALE_MISSING(column=column)
+        if problem := values_problem(scale):
+            place = msg.PLACE_SCALE(column=column)
+            return msg.VALUES_INVALID(place=place, problem=problem)
         return None
 
     @override
+    def written(self, settings: dict) -> dict:
+        return {self.name: settings | {"scale": scale_of(settings)}}
+
+    @override
     def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
-        # Built in reverse, so a value listed twice keeps its first place.
-        ranks = {
-            value: place
-            for place, value in reversed(list(enumerate(scale_of(settings))))
-        }
+        ranks = {value: place for place, value in enumerate(scale_of(settings))}
         return values.map(ranks)
 
     @override
@@ -288,7 +292,7 @@ STRATEGIES = {
 
 def scale_of(settings: dict) -> list[str]:
     """Return a top_ordinal's scale as text, which is how every value is read."""
-    return [str(v) for v in settings["scale"]]
+    return value_texts(settings["scale"])
 
 
 def strategy_of(item: str | dict) -> tuple[Strategy, dict]:
@@ -307,6 +311,36 @@ def strategy_of(item: str | dict) -> tuple[Strategy, dict]:
     if strategy.settings == _ONE_COLUMN:
         settings = {"column": settings}
     return strategy, settings
+
+
+def rules_as_text(config: dict) -> dict:
+    """Return a table's checked settings with each listed value as text.
+
+    These are the values of each scale, and those that ``partitions`` names.
+    A bundle holds them only as text, since it can't hold a date.
+
+    >>> rules_as_text({"partition_by": "year", "partitions": {2024: {"columns": {
+    ...     "a": {"prefer": [{"top_ordinal": {"column": "a", "scale": [0, 1]}}]},
+    ... }}}})["partitions"]
+    {'2024': {'columns': {'a': {'prefer': [{'top_ordinal': \
+{'column': 'a', 'scale': ['0', '1']}}]}}}}
+    """
+
+    def rule(spec: dict) -> dict:
+        if "prefer" not in spec:
+            return spec
+        items = [strategy_of(item) for item in spec["prefer"]]
+        prefer = [strategy.written(settings) for strategy, settings in items]
+        return spec | {"prefer": prefer}
+
+    def block(settings: dict) -> dict:
+        columns = {column: rule(spec) for column, spec in settings["columns"].items()}
+        return settings | {"columns": columns}
+
+    if "columns" in config:
+        return block(config)
+    partitions = table_partitions(config)
+    return config | {"partitions": {v: block(part) for v, part in partitions.items()}}
 
 
 def ranking_problem(

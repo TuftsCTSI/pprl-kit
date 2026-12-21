@@ -10,7 +10,7 @@ is sure the bundle is complete and meant for its release.
 import copy
 import zlib
 from importlib.metadata import version
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import pandas as pd
 import pytest
@@ -709,6 +709,90 @@ tables:
             {"found_in": {"table": "visits", "on": ["person_id"]}}
         ]
 
+    # Each setting that lists values a column may have, with the values to fill in
+    LISTED_VALUES: ClassVar = {
+        "one_of": """
+    keep: [{one_of: {kind: [VALUES]}}]
+    columns: {score: {prefer: [first_site]}}
+""",
+        "scale": """
+    keep: []
+    columns: {score: {prefer: [{top_ordinal: {column: score, scale: [VALUES]}}]}}
+""",
+        "partitions": """
+    keep: []
+    partition_by: kind
+    partitions: {VALUES}
+""",
+    }
+
+    def _listing(self, setting: str, values: list[str]) -> str:
+        """Write a project.yml whose ``setting`` lists ``values``, as YAML text."""
+        rules = "{columns: {score: {prefer: [first_site]}}}"
+        if setting == "partitions":
+            values = [f"{value}: {rules}" for value in values]
+        listed = self.LISTED_VALUES[setting].replace("VALUES", ", ".join(values))
+        project = yaml.safe_dump({k: v for k, v in PROJECT.items() if k != "tables"})
+        table = f"  scores:\n    primary_key: [person_id, kind]{listed}"
+        return f"{project}tables:\n{table}"
+
+    @pytest.mark.parametrize("setting", LISTED_VALUES)
+    def test_listed_values_as_text(self, tmp_path: Path, setting: str) -> None:
+        """Text, whole numbers and dates are listed as they are written.
+
+        Every bundle that has the values holds them as text.
+        """
+        text = self._listing(setting, ["low", "1", "-2", "2024-01-01", "'1.50'"])
+        expected = ["low", "1", "-2", "2024-01-01", "1.50"]
+        rc, output = _invite(tmp_path / "invited", text)
+        assert rc == 0, output
+        write_text(tmp_path / "project.yml", text)
+        make_workspace(tmp_path, role="coordinator")
+        save_public_keys(tmp_path, SITES)
+        rc, output = run_in(tmp_path, ["bundles"])
+        assert rc == 0, output
+        site = _read(_bundle_path(tmp_path, "site_a.bundle.pprl"))["tables"]["scores"]
+        merge = _read(_bundle_path(tmp_path, "merge.bundle.pprl"))["tables"]["scores"]
+        if setting == "one_of":
+            assert site["keep"] == [{"one_of": {"kind": expected}}]
+        elif setting == "scale":
+            item = {"top_ordinal": {"column": "score", "scale": expected}}
+            assert site["compared"] == [{"partition": None, "compare": item}]
+            assert merge["columns"] == {"score": {"prefer": [item]}}
+        else:
+            assert site["partitions"] == {"kind": expected}
+            assert list(merge["partitions"]) == expected
+
+    @pytest.mark.parametrize("setting", LISTED_VALUES)
+    @pytest.mark.parametrize(
+        ("values", "problem"),
+        [
+            (["null"], "form"),
+            (["true"], "form"),
+            (["1.50"], "form"),
+            (["2024-01-01 10:00:00"], "form"),
+            (["1", "'1'"], "repeated"),
+        ],
+        ids=["null", "true", "decimal", "time", "repeated"],
+    )
+    def test_listed_values_refused(
+        self, tmp_path: Path, setting: str, values: list[str], problem: str
+    ) -> None:
+        """A value whose form would change as text is refused, and so is a repeat."""
+        rc, output = _invite(tmp_path, self._listing(setting, values))
+        assert rc == 1, output
+        assert shows(msg.VALUE_PROBLEMS[problem], output), output
+
+    @pytest.mark.parametrize("setting", ["one_of", "scale"])
+    @pytest.mark.parametrize("value", ["[1]", "{a: 1}"])
+    def test_listed_blocks_refused(
+        self, tmp_path: Path, setting: str, value: str
+    ) -> None:
+        """A list or a block is not a value that a column may have."""
+        rc, output = _invite(tmp_path, self._listing(setting, [value]))
+        assert rc == 1, output
+        assert shows(msg.VALUE_PROBLEMS["form"], output), output
+
     @pytest.mark.parametrize(
         ("written", "value"),
         [
@@ -719,6 +803,8 @@ tables:
             ("no", "no"),
             ("007", "007"),
             ("010", "010"),
+            ("+5", "+5"),
+            ("-0", "-0"),
             ("1_024", "1_024"),
             ("0x10", "0x10"),
             ("11:00", "11:00"),

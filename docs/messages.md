@@ -225,6 +225,9 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The table {table} |  |
 | The entry for {value} under `partitions` of the table {table} |  |
 | The rule for {column} |  |
+| `partitions` of the table {table} |  |
+| `scale` in the rule for {column} |  |
+| {place} {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each value once. Put a value in quotes to use it exactly as written, such as `"1.50"`. A whole number or a date is the same with or without quotes.) |
 | {place} should be a block of settings, but is {value}. The settings are: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each setting on a line of its own, indented below the block's name.) |
 | {place} leaves out the {keys:setting(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add each one, even if the project does not use it: write `0`, `null` or `[]` for a setting to turn off.) |
 | {place} has the {keys:setting(s)}, which pprl does not read. It may have: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove them, or correct their spelling.) |
@@ -376,7 +379,6 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The table {table} has both `columns` and `partition_by`/`partitions`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Use `columns` for one set of rules, or `partition_by` with `partitions` for rules by partition, but not both.) |
 | `partition_by` of the table {table} is {column}, which is not in `primary_key`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add {column} to `primary_key`, or partition by a column in it.) |
 | `partitions` of the table {table} should give the column rules for each value of the column that `partition_by` names. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `partitions` as a block with an entry for each value, each with its rules under `columns`.) |
-| `partitions` of the table {table} gives {values} more than once, once as text and once as a number or a date. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each value of {column} one entry under `partitions`.) |
 | The table {table} has {count:row(s)} with an empty {column}, in no partition. | Send {log} to the coordinator by encrypted email. (For the coordinator: Fill in {column} in the site files.) |
 | The table {table} has {count:value(s)} of {column} with no entry under `partitions`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add an entry under `partitions` for every {column} value in the data.) |
 | `columns` of the table {table} should give each column its rule. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each table its `primary_key`, and under `columns` a rule for each other column: `prefer`, `same_row_as` or `drop: true`, such as `score: {{prefer: [{{highest: score}}]}}`.) |

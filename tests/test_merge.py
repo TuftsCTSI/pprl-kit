@@ -722,6 +722,7 @@ class TestValidationErrors:
                 [{"top_ordinal": {"column": "status", "scale": []}}],
                 msg.SCALE_MISSING,
             ),
+            ([on_scale("status", ["Low", "Low"])["prefer"][0]], msg.VALUES_INVALID),
             ([{"first_site": {"column": "status"}}], msg.STRATEGY_NO_SETTINGS),
             ([{"first_site": None}], msg.STRATEGY_NO_SETTINGS),
             ([], msg.PREFER_NOT_LIST),
