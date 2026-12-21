@@ -7,6 +7,7 @@ describe their own crashes, for the main process to report (see _crashes).
 import contextlib
 import multiprocessing
 import signal
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from functools import partial
@@ -16,6 +17,10 @@ from ._crashes import WorkerCrashError, describe
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+
+# Python refuses to open a larger pool on Windows, which can't wait for more
+# processes at once.
+MAX_WINDOWS_WORKERS = 61
 
 
 @dataclass
@@ -94,7 +99,10 @@ class _WorkerContext(multiprocessing.context.SpawnContext):
 
 @contextlib.contextmanager
 def worker_pool(workers: int, attach: tuple | None = None) -> Generator[Callable]:
-    """Open a pool of ``workers`` processes that ignore Ctrl+C.
+    """Open a pool of up to ``workers`` processes that ignore Ctrl+C.
+
+    On Windows, the pool never has more than ``MAX_WINDOWS_WORKERS``. The
+    number of processes changes only how long the work takes.
 
     Yield a map(task, *arguments) function, which runs ``task`` in the
     workers and returns the results in order. An error in a task is raised as
@@ -111,6 +119,8 @@ def worker_pool(workers: int, attach: tuple | None = None) -> Generator[Callable
     cancels the work that has not started yet. It waits only for the pieces
     that are already running.
     """
+    if sys.platform == "win32":
+        workers = min(workers, MAX_WINDOWS_WORKERS)
     pool = ProcessPoolExecutor(
         max_workers=workers,
         mp_context=_WorkerContext(),
