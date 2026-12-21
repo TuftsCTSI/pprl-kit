@@ -235,6 +235,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | `scale` in the rule for {column} |  |
 | Rule {n} of the table {table}'s `keep` |  |
 | {place} {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each value once. Put a value in quotes to use it exactly as written, such as `"1.50"`. A whole number or a date is the same with or without quotes.) |
+| {place} lists an empty value, "". | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove it. Only `one_of` may list an empty value, to keep rows where the column is empty.) |
 | {place} should list {most:,} or fewer values, but lists {count:,}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List only the values that the study needs.) |
 | {place} lists a value of {length:,} characters, but a value should have {longest} or fewer. | Send {log} to the coordinator by encrypted email. (For the coordinator: List only values that the column holds, each written exactly as in the exports.) |
 | {place} should be a block of settings, but is {value}. The settings are: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each setting on a line of its own, indented below the block's name.) |

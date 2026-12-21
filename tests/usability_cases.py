@@ -452,6 +452,17 @@ LIST_LIMIT_CASES = [
                 ),
                 config=_listing(setting, ["x" * (LONGEST_VALUE + 1)]),
             ),
+            # Only one_of may list an empty value, to keep rows without one.
+            # No row has an empty partition, and an empty value ranks lowest
+            # whether or not a scale lists it.
+            Case(
+                "invite",
+                "project",
+                f"listed an empty value in `{setting}`",
+                INVITED if setting == "one_of" else (msg.VALUE_EMPTY, place),
+                config=_listing(setting, ["5", ""]),
+                accepted=setting == "one_of",
+            ),
         )
     ),
 ]

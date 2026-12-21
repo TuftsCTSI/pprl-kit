@@ -1027,6 +1027,12 @@ VALUES_INVALID = Message(
     "without quotes.",
     kind=SETTINGS,
 )
+VALUE_EMPTY = Message(
+    '{place} lists an empty value, "".',
+    "Remove it. Only `one_of` may list an empty value, to keep rows where "
+    "the column is empty.",
+    kind=SETTINGS,
+)
 VALUES_TOO_MANY = Message(
     "{place} should list {most:,} or fewer values, but lists {count:,}.",
     "List only the values that the study needs.",

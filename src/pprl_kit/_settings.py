@@ -97,19 +97,23 @@ def value_texts(values: Iterable) -> list:
     return [value if text is None else text for value, text in texts]
 
 
-def values_problem(place: str, values: list, most: int) -> str | None:
+def values_problem(
+    place: str, values: list, most: int, *, empty_allowed: bool
+) -> str | None:
     """Find what is wrong with listed ``values``, or return None if nothing is.
 
     There may be at most ``most`` of them. Each must be text, a whole number
-    or a date, of at most LONGEST_VALUE characters, and be listed once.
-    ``place`` says where they are listed, at the start of the message.
+    or a date, of at most LONGEST_VALUE characters, and be listed once. An
+    empty value is listed only if ``empty_allowed``. ``place`` says where they
+    are listed, at the start of the message.
 
-    >>> values_problem("`scale`", ["a", 1], 2)
-    >>> for values in (["1", 1], ["a", "b", "c"]):
-    ...     problem = values_problem("`scale`", values, 2)
+    >>> values_problem("`scale`", ["a", 1], 2, empty_allowed=False)
+    >>> for values in (["1", 1], ["a", "b", "c"], ["a", ""]):
+    ...     problem = values_problem("`scale`", values, 2, empty_allowed=False)
     ...     print(_wording.shown_text(problem.splitlines()[0]))
     `scale` lists 1 more than once.
     `scale` should list 2 or fewer values, but lists 3.
+    `scale` lists an empty value, "".
     """
     if len(values) > most:
         return msg.VALUES_TOO_MANY(place=place, most=most, count=len(values))
@@ -119,6 +123,8 @@ def values_problem(place: str, values: list, most: int) -> str | None:
             problem = msg.VALUE_PROBLEMS["form"](value=shown)
             return msg.VALUES_INVALID(place=place, problem=problem)
     texts = value_texts(values)
+    if not empty_allowed and "" in texts:
+        return msg.VALUE_EMPTY(place=place)
     if (length := max(map(len, texts), default=0)) > LONGEST_VALUE:
         return msg.VALUE_TOO_LONG(place=place, length=length, longest=LONGEST_VALUE)
     if twice := repeated(texts):

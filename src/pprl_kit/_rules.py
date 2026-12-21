@@ -208,7 +208,7 @@ class _OneOf(_Kind[dict]):
     @override
     def listed_problem(self, setting: dict, place: str) -> str | None:
         ((_column, values),) = setting.items()
-        return values_problem(place, values, MOST_ONE_OF)
+        return values_problem(place, values, MOST_ONE_OF, empty_allowed=True)
 
     @override
     def as_text(self, setting: object) -> object:
