@@ -1428,6 +1428,7 @@ class TestSelection:
             "2,score,,1,\n"
             " 2,score,a,1,\n"  # Row 11
             "2,score\n"  # Row 12
+            "2,score,c, 5,\n"  # Row 13: a number with a space before it
         )
         write_text(results, bad, replace=True)
         write_text(people, "person_id,born,x\n1,1990,\n2,,\n", replace=True)
@@ -1435,7 +1436,7 @@ class TestSelection:
         assert rc == 1, output
         number = STRATEGIES["highest"].needs
         for text in (
-            f"1 row whose value is not {number} (where kind is score): row 6 (",
+            f"2 rows whose value is not {number} (where kind is score): rows 6, 13 (",
             "1 row whose value is not one of low, high (where kind is level): row 7 (",
             "1 row whose day is not a date written yyyy-mm-dd (where kind is level)",
             "1 row whose kind is not one of score, level: row 8 (",
