@@ -115,6 +115,7 @@ from ._merge_checks import (
 from ._merge_rules import rules_as_text, table_columns
 from ._messages import Label
 from ._people import (
+    LONGEST_NAME,
     Person,
     bundled,
     bundled_roles,
@@ -171,10 +172,17 @@ BUNDLE_ROLES = (*AGENTS, Role.RECIPIENT)
 
 def _check_name(ctx: ValidationContext, name: object) -> bool:
     """Check `name`, the project's name as people call it."""
-    if is_text(name):
-        return True
-    ctx.fail(Label.PROJECT_NAME, msg.PROJECT_NAME_INVALID(value=_wording.shown(name)))
-    return False
+    if not is_text(name):
+        value = _wording.shown(name)
+        ctx.fail(Label.PROJECT_NAME, msg.PROJECT_NAME_INVALID(value=value))
+        return False
+    if len(name) > LONGEST_NAME:
+        ctx.fail(
+            Label.PROJECT_NAME,
+            msg.PROJECT_NAME_TOO_LONG(longest=LONGEST_NAME, count=len(name)),
+        )
+        return False
+    return True
 
 
 def _check_output(ctx: ValidationContext, output: object) -> bool:

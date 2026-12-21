@@ -24,7 +24,7 @@ from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
 from pprl_kit._merge_rules import LARGEST_NUMBER
-from pprl_kit._people import MOST_SITES
+from pprl_kit._people import LONGEST_EMAIL, LONGEST_NAME, MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON
 from pprl_kit._schema import MOST_FIELDS
 from tests.helpers import (
@@ -327,6 +327,18 @@ def _many_columns(count: int) -> dict:
 
 ANA = {"name": "Ana Example", "email": "ana@example.org"}
 
+
+def _long_name(length: int) -> str:
+    """Make a name of ``length`` characters, an obviously made-up one."""
+    return ("Lee " + "Example " * length)[: length - 1] + "X"
+
+
+def _long_email(length: int) -> str:
+    """Make an email address of ``length`` characters."""
+    domain = "@example.org"
+    return ("lee." * length)[: length - len(domain) - 1] + "x" + domain
+
+
 # The mistakes in `people`, `waive_role_separation`, `output` and
 # `site_priority`, which pprl invite checks.
 PEOPLE_CASES = [
@@ -367,6 +379,49 @@ PEOPLE_CASES = [
         "gave an email address without an @",
         (msg.PERSON_CONTACT_INVALID, "the person with `role: merge`"),
         config={"people": _people_with("merge", email="max.example.org")},
+    ),
+    Case(
+        "invite",
+        "every-choice",
+        "gave the longest name and email address allowed",
+        INVITED,
+        config={
+            "people": _people_with(
+                "link",
+                name=_long_name(LONGEST_NAME),
+                email=_long_email(LONGEST_EMAIL),
+            )
+        },
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave a name too long",
+        (msg.PERSON_CONTACT_TOO_LONG, "the person with `role: link`"),
+        config={"people": _people_with("link", name=_long_name(LONGEST_NAME + 1))},
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave an email address too long",
+        (msg.PERSON_CONTACT_TOO_LONG, "the person with `role: link`"),
+        config={"people": _people_with("link", email=_long_email(LONGEST_EMAIL + 1))},
+    ),
+    Case(
+        "invite",
+        "every-choice",
+        "gave the project the longest name allowed",
+        msg.INVITE_STARTED,
+        config={"name": _long_name(LONGEST_NAME)},
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave the project a name too long",
+        (msg.PROJECT_NAME_TOO_LONG, f"but has {LONGEST_NAME + 1}."),
+        config={"name": _long_name(LONGEST_NAME + 1)},
     ),
     Case(
         "invite",

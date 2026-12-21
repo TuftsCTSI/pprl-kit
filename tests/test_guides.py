@@ -37,7 +37,15 @@ from pprl_kit._guides import (
     render,
 )
 from pprl_kit._io import read_text
-from pprl_kit._people import Person, invited, project_roles, read_people, sites_of
+from pprl_kit._people import (
+    LONGEST_EMAIL,
+    LONGEST_NAME,
+    Person,
+    invited,
+    project_roles,
+    read_people,
+    sites_of,
+)
 from pprl_kit._process import (
     LINKAGE_REPORT,
     MERGED_DATASET,
@@ -116,6 +124,57 @@ _HEADING = re.compile(
 _STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _SHOWN = re.compile(r'#(cmd|ic|file|code)\(((?:"(?:[^"\\]|\\.)*"(?:, )?)+)\)')
 _KINDS = {"cmd": "command", "ic": "command", "file": "file", "code": None}
+# Where a guide's text ends on the right: a US letter page, less its margin
+RIGHT_MARGIN = 8.5 * 72 - 0.75 * 72
+# The parts of a page drawn as SVG that place glyphs: the start or end of a
+# group, which may move what it holds, and the use of a glyph at a point. A
+# group may also be empty, closed in its own tag.
+_SVG_TAG = re.compile(r'<g(?: transform="(\w+)\(([^)]*)\)")?[^>]*>|</g>|<use [^>]*>')
+_SVG_X = re.compile(r' x="([-\d.]+)"')
+
+
+def _transform(kind: str, numbers: str) -> tuple[float, ...]:
+    """Return an SVG transform as the matrix (a, b, c, d, e, f)."""
+    values = [float(n) for n in numbers.replace(",", " ").split()]
+    if kind == "matrix":
+        return tuple(values)
+    if kind == "translate":
+        return (1, 0, 0, 1, values[0], values[1] if len(values) > 1 else 0)
+    if kind == "scale":
+        return (values[0], 0, 0, values[-1], 0, 0)
+    raise AssertionError(kind)
+
+
+def _glyph_starts(svg: str) -> list[float]:
+    """List where each glyph that a page draws as SVG starts, from the left."""
+    stack = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
+    starts = []
+    for tag in _SVG_TAG.finditer(svg):
+        text = tag.group()
+        if text == "</g>":
+            stack.pop()
+        elif text.startswith("<g") and text.endswith("/>"):
+            continue
+        elif text.startswith("<g"):
+            a, b, c, d, e, f = stack[-1]
+            if tag.group(1) is None:
+                stack.append(stack[-1])
+                continue
+            m = _transform(tag.group(1), tag.group(2))
+            stack.append(
+                (
+                    a * m[0] + c * m[1],
+                    b * m[0] + d * m[1],
+                    a * m[2] + c * m[3],
+                    b * m[2] + d * m[3],
+                    a * m[4] + c * m[5] + e,
+                    b * m[4] + d * m[5] + f,
+                )
+            )
+        elif found := _SVG_X.search(text):
+            a, _, _, _, e, _ = stack[-1]
+            starts.append(a * float(found.group(1)) + e)
+    return starts
 
 
 def _unescaped(text: str) -> str:
@@ -529,6 +588,42 @@ class TestGuides:
         )
         [line] = [line for line in guide.splitlines() if "Needed to link" in line]
         assert "dob" in line, line
+
+    @pytest.mark.parametrize("words", ["spaced", "unbroken"])
+    def test_longest_contacts(self, words: str) -> None:
+        """The longest names and email addresses fit within every guide's margins.
+
+        Each is shown in full, wrapped across lines where it is too long for
+        one, whether it is made of words or a single unbroken one. The first
+        person in `people` is the coordinator.
+        """
+
+        def name(n: int) -> str:
+            text = f"{n} " + "Example " * LONGEST_NAME
+            if words == "unbroken":
+                text = text.replace(" ", "")
+            return text[: LONGEST_NAME - 1] + "X"
+
+        def email(n: int) -> str:
+            domain = f"{n}@example.org"
+            local = "first.last." * LONGEST_EMAIL if words == "spaced" else "x" * 999
+            return local[: LONGEST_EMAIL - len(domain) - 1] + "x" + domain
+
+        project = _project("separate")
+        people = [
+            entry | {"name": name(n), "email": email(n)}
+            for n, entry in enumerate(project["people"])
+        ]
+        project |= {"name": name(len(people)), "people": people}
+        for path, page in guides(project, RELEASE, GENERATED).items():
+            pages = typst.compile(page.encode(), ignore_system_fonts=True, format="svg")
+            for number, svg in enumerate(
+                pages if isinstance(pages, list) else [pages], 1
+            ):
+                widest = max(_glyph_starts(svg.decode()))
+                assert widest < RIGHT_MARGIN, f"{path}, page {number}: {widest:.0f}pt"
+            # The coordinator's address is in every guide but their own.
+            assert (email(0) in _unescaped(page)) == (path != "coordinator.guide.pdf")
 
     def test_generated_at(self, written: dict) -> None:
         """Every guide from one run shows the same time, in its footer only."""
