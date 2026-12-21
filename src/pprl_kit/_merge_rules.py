@@ -270,7 +270,8 @@ class _TopOrdinal(Strategy):
         scale = settings["scale"]
         if not isinstance(scale, list) or not scale:
             return msg.SCALE_MISSING(column=column)
-        return values_problem(msg.PLACE_SCALE(column=column), scale, MOST_SCALE)
+        place = msg.PLACE_SCALE(column=column)
+        return values_problem(place, scale, MOST_SCALE, empty_allowed=False)
 
     @override
     def key(self, settings: dict) -> tuple:

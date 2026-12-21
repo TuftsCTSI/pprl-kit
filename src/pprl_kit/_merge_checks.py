@@ -713,7 +713,7 @@ def _check_partitions(
 
     place = msg.PLACE_PARTITIONS(table=table_name)
     values = list(table_config["partitions"])
-    if problem := values_problem(place, values, MOST_PARTITIONS):
+    if problem := values_problem(place, values, MOST_PARTITIONS, empty_allowed=False):
         ctx.fail(label, problem)
         return
     partitions_config = table_partitions(table_config)
