@@ -22,7 +22,7 @@ from pprl_kit._config import fingerprint
 from pprl_kit._io import load_yaml, read_text, write_text
 from pprl_kit._pprl_file import PprlFileError
 from pprl_kit._project import check_project
-from pprl_kit._shared import DISTRIBUTION, Role
+from pprl_kit._shared import DISTRIBUTION, PERSON_KEY, WORKING_COLUMNS, Role
 from pprl_kit._ui import ValidationContext
 from tests.helpers import (
     EXAMPLES,
@@ -950,6 +950,35 @@ tables:
         shown = " ".join(output.split())
         for path, key in ends.items():
             assert f"{blocks[path]} leaves out the setting {key}." in shown, output
+
+    @pytest.mark.parametrize("column", [PERSON_KEY, *sorted(WORKING_COLUMNS)])
+    @pytest.mark.parametrize("place", ["key", "columns", "partition"])
+    def test_own_columns_refused(self, tmp_path: Path, place: str, column: str) -> None:
+        """Pprl invite refuses a table's column with a name that pprl uses."""
+        rules = {"columns": {column: {"drop": True}}}
+        table = {
+            "key": {"primary_key": ["person_id", column], "columns": {}},
+            "columns": {"primary_key": ["person_id"], **rules},
+            "partition": {
+                "primary_key": ["person_id", "kind"],
+                "partition_by": "kind",
+                "partitions": {"a": {"columns": {}}, "b": rules},
+            },
+        }[place]
+        tables = {"scores": table | {"keep": []}}
+        rc, output = _invite(tmp_path, PROJECT | {"tables": tables})
+        assert rc == 1, output
+        assert shows(msg.TABLE_COLUMNS_RESERVED, output), output
+        shown = " ".join(output.split())
+        assert f"The table scores gives the column {column} a name" in shown, output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+    def test_person_key_as_id(self, tmp_path: Path) -> None:
+        """The id column may be named person_key, since pprl's own replaces it."""
+        tables = {"scores": {"primary_key": [PERSON_KEY], "keep": [], "columns": {}}}
+        project = PROJECT | {"patient_id": PERSON_KEY, "tables": tables}
+        rc, output = _invite(tmp_path, project)
+        assert rc == 0, output
 
     @pytest.mark.parametrize(
         ("rules", "message"),

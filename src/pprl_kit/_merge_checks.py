@@ -10,8 +10,6 @@ from typing import TYPE_CHECKING, Any, cast
 from . import _messages as msg
 from . import _wording
 from ._merge_rules import (
-    GROUP_COLUMN,
-    SITE_COLUMN,
     Strategy,
     has_value,
     ranking_problem,
@@ -24,6 +22,7 @@ from ._messages import Label
 from ._names import TABLE, check_names
 from ._pprl_file import file_name
 from ._settings import form_problems, values_problem
+from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, WORKING_COLUMNS
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -44,6 +43,9 @@ _COLUMN_KEYS = ("prefer", "same_row_as", "drop")
 # A column left out of the merged table can still choose the row that other
 # columns take their values from.
 _HIDDEN_LEAD = {"prefer", "drop"}
+# Column names that pprl gives columns of its own in the sites' tables. A
+# table may not use them, except for the id column that PERSON_KEY replaces.
+_RESERVED_COLUMNS = WORKING_COLUMNS | {PERSON_KEY}
 
 
 def check_tables(
@@ -394,6 +396,9 @@ def check_table(
     table_config = cast("dict", table_config)
     label = Label.TABLE(table=table_name)
     primary_key = table_config["primary_key"]
+    reserved = _RESERVED_COLUMNS - {id_column}
+    if used := [c for c in table_columns(table_config) if c in reserved]:
+        ctx.fail(label, msg.TABLE_COLUMNS_RESERVED(table=table_name, columns=used))
     if facts is not None:
         missing = [c for c in primary_key if c != id_column and c not in facts.columns]
         if missing:

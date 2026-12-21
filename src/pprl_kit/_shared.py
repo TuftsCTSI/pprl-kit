@@ -123,6 +123,13 @@ LINKAGE_COLUMNS = (STUDY_ID, GROUP_ID)
 # The column that pprl pack puts in place of a site's id in each table: the
 # person key it makes from the row's group id (see _locking.person_key).
 PERSON_KEY = "person_key"
+# Columns that pprl adds to a table's rows while it works, and never writes to
+# a file it sends: each row's number in the site's export, the site it came
+# from, and the person it belongs to.
+ROW_COLUMN = "__row__"
+SITE_COLUMN = "__site__"
+GROUP_COLUMN = "__group_id__"
+WORKING_COLUMNS = frozenset({ROW_COLUMN, SITE_COLUMN, GROUP_COLUMN})
 # The character that joins the parts of a compound key, such as a record's
 # site and study_id. It is ASCII's unit separator, which never appears in a
 # name, id or seed.

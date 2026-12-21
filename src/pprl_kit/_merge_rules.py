@@ -28,14 +28,10 @@ from . import _messages as msg
 from . import _wording
 from ._dates import are_dates, as_dates
 from ._settings import value_texts, values_problem
+from ._shared import SITE_COLUMN
 
 if TYPE_CHECKING:
     from ._wording import Message
-
-# Columns that merge adds to every site's rows while it works: the site each
-# row came from and, once rows are in buckets, the person each row belongs to.
-SITE_COLUMN = "__site__"
-GROUP_COLUMN = "__group_id__"
 
 
 def merged_columns(primary_key: list[str], rules: list[dict]) -> list[str]:

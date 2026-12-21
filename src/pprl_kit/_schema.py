@@ -8,7 +8,7 @@ from . import _messages as msg
 from . import _wording
 from ._dates import is_date
 from ._settings import form_problems
-from ._shared import is_number
+from ._shared import STUDY_ID, is_number
 
 # Compiled once, because preprocessing calls it for every value.
 _RE_NON_ALNUM = re.compile(r"[^A-Z0-9]")
@@ -125,7 +125,8 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
     whether it is required true or false. The shares add up to 1. Each field
     has exactly ``keys``: without "share", as a site's invitation gives them,
-    there are no shares to add up.
+    there are no shares to add up. No field may be named study_id, the
+    column that pprl hash adds beside the fields.
 
     >>> field = {"type": "date", "share": 0.25, "required": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
@@ -142,6 +143,8 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     for name, field in fields.items():
         shown_name = _wording.supplied(name)
         place = msg.PLACE_FIELD(field=shown_name)
+        if name == STUDY_ID:
+            problems.append(msg.FIELD_RESERVED(field=name))
         problems += form_problems(place, field, keys)
         if isinstance(field, dict):
             problems += _value_problems(shown_name, field)

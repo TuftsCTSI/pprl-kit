@@ -37,7 +37,9 @@ from ._schema import (
 )
 from ._shared import (
     CHECKED_FIELD_KEYS,
+    GROUP_ID,
     STUDY_ID,
+    WORKING_COLUMNS,
     Member,
     Role,
     is_number,
@@ -454,9 +456,9 @@ def check_fields(
     return field_types(fields)
 
 
-# Column names that pprl uses in its own files. A site's id column may not use
-# them.
-RESERVED_COLUMNS = frozenset({STUDY_ID, "group_id", "site", "hash"})
+# Column names that pprl uses in its own files and as it works. A site's id
+# column may not use them.
+RESERVED_COLUMNS = WORKING_COLUMNS | {STUDY_ID, GROUP_ID, "site", "hash"}
 
 
 def check_id_column(

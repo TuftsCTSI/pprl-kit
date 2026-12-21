@@ -22,10 +22,16 @@ from pprl_kit._merge import (
     inconsistency,
     merge_table,
 )
-from pprl_kit._merge_rules import GROUP_COLUMN, SITE_COLUMN
 from pprl_kit._names import TABLE, is_name
 from pprl_kit._pprl_file import PprlFileError, file_name
-from pprl_kit._shared import PERSON_KEY, STUDY_ID, Member, Role
+from pprl_kit._shared import (
+    GROUP_COLUMN,
+    PERSON_KEY,
+    SITE_COLUMN,
+    STUDY_ID,
+    Member,
+    Role,
+)
 from tests import merge_reference
 from tests.helpers import (
     SITES,

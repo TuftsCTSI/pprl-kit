@@ -851,6 +851,18 @@ INVITE = [
             ),
             (
                 "project",
+                "named a column that pprl adds to the tables as the id column",
+                (msg.ID_COLUMN_RESERVED, "`patient_id` is __row__"),
+                {"patient_id": "__row__"},
+            ),
+            (
+                "project",
+                "named a field study_id",
+                (msg.FIELD_RESERVED, "a field named study_id"),
+                {"fields": {"study_id": FIELDS["dob"] | {"share": 1}}},
+            ),
+            (
+                "project",
                 "gave a table a primary key without the id column",
                 (msg.PRIMARY_KEY_INVALID, "includes person_id"),
                 {"tables": _scores_rules(primary_key=["score"])},
