@@ -5,7 +5,7 @@ Prepare a script that exports $patients_exported to a secure place outside your 
 Name each column below exactly as it is here. Other columns are ignored.
 
 #table(
-  columns: 2,
+  columns: (auto, 1fr),
   table.header([Column], [What it holds]),
 $patient_columns
 )

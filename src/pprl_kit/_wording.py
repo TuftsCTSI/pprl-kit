@@ -227,6 +227,22 @@ def shown(value: object) -> str:
     return str(value)
 
 
+def written(value: object, longest: int) -> str:
+    r"""Write a value that names something, for a message, as a config has it.
+
+    Text is in quotes, with any character that would not show written as an
+    escape, and cut to its first ``longest`` characters. Anything else, which
+    YAML read as other than text, is as it was written.
+
+    >>> [written(v, 5) for v in ("a\nb", " name", "", "abcdef", 2024, None)]
+    ['"a\\nb"', '" name"', '""', '"abcde"...', '2024', 'null']
+    """
+    if not isinstance(value, str):
+        return "null" if value is None else shown(value)
+    text = "".join(c if c.isprintable() else repr(c)[1:-1] for c in value[:longest])
+    return f'"{text}"' + ("..." if len(value) > longest else "")
+
+
 def listed(items: Iterable[object]) -> str:
     """Join items with commas, for a message.
 

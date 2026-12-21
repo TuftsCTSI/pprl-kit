@@ -11,6 +11,7 @@ from . import _messages as msg
 from . import _wording
 from ._merge_rules import (
     Strategy,
+    column_rules,
     has_value,
     ranking_problem,
     scale_of,
@@ -24,9 +25,11 @@ from ._pprl_file import file_name
 from ._settings import form_problems, values_problem
 from ._shared import (
     GROUP_COLUMN,
+    LONGEST_COLUMN,
     PERSON_KEY,
     SITE_COLUMN,
     WORKING_COLUMNS,
+    is_column_name,
     repeated,
 )
 
@@ -342,6 +345,31 @@ def _column_form_problems(
             )
 
 
+def _named(config: object) -> list:
+    """List every column that a table's settings name, however wrong they are.
+
+    These are the columns of its primary key, its partition column, and each
+    column with a rule, in the table or in a partition, each listed once.
+
+    >>> _named({"primary_key": ["id", "day"], "partition_by": "day",
+    ...         "partitions": {"a": {"columns": {"score": {}}}}})
+    ['id', 'day', 'score']
+    """
+    if not isinstance(config, dict):
+        return []
+    key = config.get("primary_key")
+    named = list(key) if isinstance(key, list) else []
+    if "partition_by" in config:
+        named.append(config["partition_by"])
+    for rules in column_rules(config):
+        named += rules
+    once = []  # A setting may be a list or a block, which a set cannot hold.
+    for column in named:
+        if column not in once:
+            once.append(column)
+    return once
+
+
 def _check_form(
     ctx: ValidationContext,
     table_name: str,
@@ -350,10 +378,23 @@ def _check_form(
     *,
     selection: bool,
 ) -> bool:
-    """Check the form of a table's settings, and its primary key.
+    """Check the form of a table's settings, its column names and its primary key.
 
-    Return whether the table's rules can be checked (see check_table).
+    Return whether the table's rules can be checked (see check_table). They
+    cannot while any column has a name that is not one (see is_column_name),
+    and its rules are not checked.
     """
+    if misnamed := [c for c in _named(config) if not is_column_name(c)]:
+        names = (_wording.written(c, LONGEST_COLUMN) for c in misnamed)
+        ctx.fail(
+            Label.TABLE(table=table_name),
+            msg.TABLE_COLUMN_NAMES_INVALID(
+                table=table_name,
+                columns=_wording.supplied_list(names),
+                longest=LONGEST_COLUMN,
+            ),
+        )
+        return False
     problems = list(_form_problems(table_name, config, selection=selection))
     usable = False
     if isinstance(config, dict) and "primary_key" in config:

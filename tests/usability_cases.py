@@ -990,8 +990,26 @@ INVITE = [
             (
                 "wrong-type",
                 "named a field with a date, which YAML reads as other than text",
-                (msg.FIELDS_NOT_TEXT, "are not: 2024-01-01"),
+                (msg.FIELD_NAMES_INVALID, "do not: 2024-01-01"),
                 {"fields": {date(2024, 1, 1): FIELDS["dob"] | {"share": 1}}},
+            ),
+            (
+                "project",
+                "named a field with a space before its name",
+                (msg.FIELD_NAMES_INVALID, 'do not: " dob"'),
+                {"fields": {" dob": FIELDS["dob"] | {"share": 1}}},
+            ),
+            (
+                "project",
+                "named the id column with a line break inside it",
+                (msg.ID_COLUMN_INVALID, r'but is "person\nid"'),
+                {"patient_id": "person\nid"},
+            ),
+            (
+                "project",
+                "named a table's column with a tab inside it",
+                (msg.TABLE_COLUMN_NAMES_INVALID, r'are not: "best\tscore"'),
+                {"tables": _scores_rules(columns={"best\tscore": {"drop": True}})},
             ),
             (
                 "project",

@@ -1289,9 +1289,13 @@ _USE_ID = (
     "tables that holds the site's own id for each patient, such as "
     "`patient_id: person_id`."
 )
+# What the name of a column must be, in every setting that names one
+_COLUMN_NAME = (
+    "in text of {longest} or fewer characters, without spaces around it or "
+    "control characters"
+)
 ID_COLUMN_INVALID = Message(
-    "`patient_id` should be the name of a column, without spaces around it, but "
-    "is {value}.",
+    f"`patient_id` should name a column, {_COLUMN_NAME}, but is {{value}}.",
     _USE_ID,
     kind=SETTINGS,
 )
@@ -1306,9 +1310,12 @@ ID_COLUMN_IS_FIELD = Message(
     "to another column.",
     kind=SETTINGS,
 )
-FIELDS_NOT_TEXT = Message(
-    "A field name in `fields` should be text, which these are not: {fields}.",
-    'Write each name in quotes, such as "2024", as it is in the patient files.',
+FIELD_NAMES_INVALID = Message(
+    f"Each field in `fields` should name a column, {_COLUMN_NAME}, but these do "
+    "not: {fields}.",
+    "Write each name as it is in the patient files, in quotes if it is a number "
+    'or a date, such as "2024", or rename the column in `fields` and in every '
+    "site's patient file.",
     kind=SETTINGS,
 )
 FIELD_RESERVED = Message(
@@ -1664,6 +1671,14 @@ TABLE_COLUMNS_TOO_MANY = Message(
     "The table {table} should have {most:,} or fewer columns, but has {count:,}.",
     "Remove the rules of columns that the study does not need, or divide the "
     "columns between tables.",
+    kind=SETTINGS,
+)
+TABLE_COLUMN_NAMES_INVALID = Message(
+    f"Each column of the table {{table}} should be named {_COLUMN_NAME}, but "
+    "these are not: {columns}.",
+    "Write each name as it is in the export, in quotes if it is a number or a "
+    'date, such as "2024", or rename the column in the table\'s settings and in '
+    "every site's export.",
     kind=SETTINGS,
 )
 TABLE_COLUMNS_RESERVED = Message(

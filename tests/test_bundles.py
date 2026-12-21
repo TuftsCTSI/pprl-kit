@@ -29,6 +29,7 @@ from pprl_kit._pprl_file import MAX_JSON, PprlFileError
 from pprl_kit._project import check_project, site_tables
 from pprl_kit._shared import (
     DISTRIBUTION,
+    LONGEST_COLUMN,
     PERSON_KEY,
     STUDY_ID,
     WORKING_COLUMNS,
@@ -1017,9 +1018,95 @@ tables:
         fields[name] = fields.pop("city")
         rc, output = _invite(tmp_path, PROJECT | {"fields": fields})
         assert rc == 1, output
-        assert shows(msg.FIELDS_NOT_TEXT, output), output
-        assert f"are not: {shown}." in " ".join(output.split()), output
+        assert shows(msg.FIELD_NAMES_INVALID, output), output
+        assert f"do not: {shown}." in " ".join(output.split()), output
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+    # Each setting that names a column, and the message that refuses a name
+    # that is not one there
+    COLUMN_PLACES: ClassVar[dict[str, Message]] = {
+        "field": msg.FIELD_NAMES_INVALID,
+        "patient_id": msg.ID_COLUMN_INVALID,
+        "columns": msg.TABLE_COLUMN_NAMES_INVALID,
+        "primary_key": msg.TABLE_COLUMN_NAMES_INVALID,
+        "partition_by": msg.TABLE_COLUMN_NAMES_INVALID,
+        "partition": msg.TABLE_COLUMN_NAMES_INVALID,
+    }
+
+    @staticmethod
+    def _column_named(place: str, name: object) -> dict:
+        """Return the project's settings, with a column named ``name`` at ``place``."""
+        id_column = "patient_id" if place == "patient_id" else PROJECT["patient_id"]
+        key = [name] if place == "patient_id" else [PROJECT["patient_id"]]
+        table: dict[str, object] = {"primary_key": key, "keep": [], "columns": {}}
+        if place == "field":
+            fields: dict[object, dict] = dict(SYNTH_FIELDS)
+            fields[name] = fields.pop("city")
+            return PROJECT | {"fields": fields}
+        if place == "columns":
+            table["columns"] = {name: {"drop": True}}
+        if place in {"primary_key", "partition_by"}:
+            table["primary_key"] = [*key, name]
+        if place in {"partition_by", "partition"}:
+            del table["columns"]
+            rules = {"columns": {name: {"drop": True}} if place == "partition" else {}}
+            by = name if place == "partition_by" else "kind"
+            if place == "partition":
+                table["primary_key"] = [*key, "kind"]
+            table |= {"partition_by": by, "partitions": {"a": rules}}
+        project = PROJECT | {"tables": {"scores": table}}
+        return project | ({id_column: name} if place == "patient_id" else {})
+
+    @staticmethod
+    def _problems(project: dict) -> list[str]:
+        ctx = ValidationContext()
+        check_project(ctx, project)
+        return [_wording.shown_text(detail) for _, detail in ctx.rows]
+
+    def test_longest_column_names(self) -> None:
+        """A column may have a name as long as pprl allows, in any setting.
+
+        It may hold spaces and letters from outside ASCII.
+        """
+        name = ("Prénom de l'exemple " * LONGEST_COLUMN)[: LONGEST_COLUMN - 1] + "x"
+        for place in self.COLUMN_PLACES:
+            problems = self._problems(self._column_named(place, name))
+            assert problems == [], f"{place}: {problems}"
+
+    @pytest.mark.parametrize("place", list(COLUMN_PLACES))
+    @pytest.mark.parametrize(
+        ("name", "shown"),
+        [
+            ("x" * (LONGEST_COLUMN + 1), f'"{"x" * LONGEST_COLUMN}"...'),
+            ("", '""'),
+            (" name", '" name"'),
+            ("name ", '"name "'),
+            ("a\nb", r'"a\nb"'),
+            ("a\x1b[31mb", r'"a\x1b[31mb"'),
+            (2024, "2024"),
+        ],
+        ids=[
+            "too-long",
+            "empty",
+            "space-before",
+            "space-after",
+            "newline",
+            "escape",
+            "number",
+        ],
+    )
+    def test_bad_column_names(self, place: str, name: object, shown: str) -> None:
+        """Every setting that names a column refuses a name that cannot be one.
+
+        The name is shown as it is written, with its control characters
+        escaped, and cut short if it is too long.
+        """
+        problems = "\n".join(self._problems(self._column_named(place, name)))
+        message = self.COLUMN_PLACES[place]
+        assert shows(message, problems), problems
+        assert f"{LONGEST_COLUMN} or fewer characters" in problems, problems
+        assert shown in problems, problems
+        assert "\x1b" not in problems, "Control characters are escaped"
 
     @pytest.mark.parametrize(
         ("table", "place"),
@@ -1135,27 +1222,21 @@ class TestLongestSettings:
     def test_prepared_file_is_readable(self, tmp_path: Path) -> None:
         """The largest tables that pprl invite accepts make a readable prepared file.
 
-        They are the most tables, with the most columns, whose names are
-        nearly as long as a bundle has room for.
+        They are the most tables, with the most columns, each with the
+        longest name allowed.
         """
-
-        def project(width: int) -> dict:
-            names = [f"{n:0{width}}" for n in range(MOST_COLUMNS - 1)]
-            table = {
-                "primary_key": [PROJECT["patient_id"]],
-                "keep": [],
-                "columns": {name: {"drop": True} for name in names},
-            }
-            tables = {f"{n:0{LONGEST}}": table for n in range(MOST_TABLES)}
-            return PROJECT | {"tables": tables}
-
-        [problem] = self._problems(project(90))
-        assert shows(msg.SETTINGS_TOO_LONG, problem)
-        accepted = project(75)
+        names = [f"{n:0{LONGEST_COLUMN}}" for n in range(MOST_COLUMNS - 1)]
+        table = {
+            "primary_key": [PROJECT["patient_id"]],
+            "keep": [],
+            "columns": {name: {"drop": True} for name in names},
+        }
+        tables = {f"{n:0{LONGEST}}": table for n in range(MOST_TABLES)}
+        accepted = PROJECT | {"tables": tables}
         assert self._problems(accepted) == []
         members = {
             name: pd.DataFrame(columns=table["columns"])
-            for name, table in site_tables(accepted["tables"]).items()
+            for name, table in site_tables(tables).items()
         }
         for name in (Member.STUDY_IDS, Member.NOT_HASHED):
             members[name] = pd.DataFrame(columns=[STUDY_ID])
