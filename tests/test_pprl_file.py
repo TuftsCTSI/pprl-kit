@@ -27,6 +27,7 @@ from pprl_kit._pprl_file import (
     KINDS,
     MAGIC,
     MAX_HEADER,
+    MAX_JSON,
     MAX_LINEAGE,
     PprlFileError,
 )
@@ -580,6 +581,53 @@ class TestHeaderSize:
         first = FIRST_LINE.format(kind="hashes", release="3.0.0").encode("ascii")
         path.write_bytes(first + zlib.compress(LENGTH.pack(2**63)))
         _assert_damaged(path)
+
+
+class TestJsonMemberSize:
+    """The size of a JSON member."""
+
+    def _padded(self, folder: Path, size: int) -> Path:
+        """Pad a valid bundle's JSON member with spaces to ``size`` bytes."""
+        header, (data,) = _valid(folder, "bundle")
+        return _framed(folder / "padded.pprl", header, [data.ljust(size)])
+
+    def test_at_the_limit(self, tmp_path: Path) -> None:
+        """A JSON member exactly as long as the limit is read."""
+        _assert_reads(self._padded(tmp_path, MAX_JSON))
+
+    def test_over_the_limit(self, tmp_path: Path) -> None:
+        """A JSON member over the limit counts as damaged."""
+        _assert_damaged(self._padded(tmp_path, MAX_JSON + 1))
+
+    def test_not_read_into_memory(self, tmp_path: Path) -> None:
+        """A small file that expands to a huge JSON member takes little memory."""
+        path = self._padded(tmp_path, 2 * MAX_JSON)
+        assert path.stat().st_size < MAX_JSON / 100
+        tracemalloc.start()
+        try:
+            _assert_damaged(path)
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < MAX_JSON / 2
+
+    def test_writing(self, tmp_path: Path) -> None:
+        """A JSON member is written only if it can be read back.
+
+        One at the limit is, and one over it is refused, leaving no file.
+        """
+        path = tmp_path / "bundle.pprl"
+        room = MAX_JSON - len(json.dumps({"locked": ""}))
+
+        def write(size: int) -> None:
+            members = {Member.KEY: {"locked": "0" * size}}
+            _pprl_file.write(path, "bundle", members, provenance=provenance("site_a"))
+
+        with pytest.raises(ValueError, match="too long"):
+            write(room + 1)
+        assert list(tmp_path.iterdir()) == []
+        write(room)
+        _assert_reads(path)
 
 
 CSV_OTHER = {"name": "other", "type": "csv", "rows": 0, "columns": ["a"]}
