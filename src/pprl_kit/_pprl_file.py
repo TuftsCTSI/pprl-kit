@@ -147,6 +147,11 @@ _HEADER_KEYS = frozenset(
 # The longest is a merged file's, which grows with the square of the number of
 # sites (see _people.MOST_SITES).
 MAX_HEADER = 1 << 20
+# The longest JSON member pprl will read or write. It is longer than any a real
+# project should need, but short enough that a small file which expands to a
+# huge member can't fill the memory. The longest is a bundle's, which grows
+# with the project's tables, their columns and their rules.
+MAX_JSON = 10 << 20
 # How deeply a header's ``inputs`` may nest. The longest real chain is 5
 # (prepared, hashes, linkage, tables, merged).
 MAX_LINEAGE = 8
@@ -342,7 +347,9 @@ def write(
     missing or None for a file that belongs to no single site. ``inputs``
     are the PprlFiles this file was made from, or their lineage as a
     header's ``inputs`` gives it. A file with locked members is stored
-    without compression, since encrypted bytes don't compress.
+    without compression, since encrypted bytes don't compress. Raise
+    ValueError if a JSON member is longer than MAX_JSON, since the file could
+    not be read back.
     """
     described = [_description(name, member) for name, member in members.items()]
     build = running_build()
@@ -429,6 +436,9 @@ def _bytes(member: object) -> tuple[int, Iterable[bytes]]:
         size = sum(map(len, blocks))
         return size, _counted(blocks, len(member) / max(size, 1))
     data = json.dumps(member).encode("utf-8")
+    if len(data) > MAX_JSON:
+        reason = "A JSON member is too long to be read back."
+        raise ValueError(reason)
     return len(data), [data]
 
 
@@ -562,8 +572,9 @@ def _unpack(path: Path | str, name: str, *, lazy: bool = False) -> PprlFile:
     """Read the header and members of a pprl file, checking that it is complete.
 
     If ``lazy``, read only the header and the JSON members, which are small.
-    Locked members are never read. The file is read a block at a time.
-    ``name`` is the file's name, for messages.
+    A header longer than MAX_HEADER, or a JSON member longer than MAX_JSON,
+    counts as damage, and is never read. Locked members are never read. The
+    file is read a block at a time. ``name`` is the file's name, for messages.
     """
     damaged = PprlFileError(msg.FILE_DAMAGED(name=name))
     with Path(path).open("rb") as fh:
@@ -583,6 +594,8 @@ def _unpack(path: Path | str, name: str, *, lazy: bool = False) -> PprlFile:
                 ):
                     payload.skip(length)
                     continue
+                if described["type"] == "json" and length > MAX_JSON:
+                    raise damaged
                 part = payload.read(length)
                 pprl_file.members[described["name"]] = _member(described, part)
             if not payload.at_end():
