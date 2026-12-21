@@ -23,8 +23,8 @@ its own copy of the project, and a tests package already imported from the
 project would take that copy's place.
 
 The tests for MODULE are its own examples and, unless --tests names others,
-the test files in DEFAULT_TESTS. A test that runs pprl in a subprocess runs
-it unchanged, so it could never notice a change.
+the test files in DEFAULT_TESTS, without the tests in DESELECTED. A test that
+runs pprl in a subprocess runs it unchanged, so it could never notice a change.
 """
 
 import argparse
@@ -59,6 +59,12 @@ DEFAULT_TESTS = sorted(
     for path in (ROOT / "tests").glob("test_*.py")
     if path.name not in LEFT_OUT
 )
+# The tests left out of every run, from files that are otherwise worth
+# running. Each prepares a workspace with mutmut's copy of pprl, then runs the
+# unchanged pprl on it in a subprocess. pprl refuses a workspace that other
+# code made, so the test fails before mutmut has changed anything, and mutmut
+# stops.
+DESELECTED = ["tests/test_locking.py::TestNeverReadable::test_killed"]
 # What mutmut says of a change that no test noticed: a test ran and passed,
 # or mutmut found no test that runs the function. mutmut sees only what runs
 # in the tests' own process, so a function that only a worker process runs
@@ -177,9 +183,14 @@ def main(argv: list[str] | None = None) -> int:
     tests = args.tests.split() if args.tests else DEFAULT_TESTS
     results = RESULTS / args.module
     # mutmut takes no settings but its own file's, so they are replaced here.
+    settings = configuration.config()
     configuration._config = dataclasses.replace(
-        configuration.config(),
+        settings,
         only_mutate=[module],
+        pytest_add_cli_args=[
+            *settings.pytest_add_cli_args,
+            *(f"--deselect={test}" for test in DESELECTED),
+        ],
         pytest_add_cli_args_test_selection=[module, *tests],
         mutants_dir=results,
         log_file_path=str(results / "mutmut-debug.log"),
