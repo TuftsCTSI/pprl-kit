@@ -28,9 +28,6 @@ from ._shared import DISTRIBUTION, is_text
 RELEASES = "https://github.com/TuftsCTSI/pprl-kit/releases/download/"
 # The host of PyPI, the package index that pprl's releases are published to.
 PYPI = "pypi.org"
-# The sources (see install_method) that install a published release: from
-# PyPI, or the wheel attached to the release on GitHub.
-RELEASED = frozenset({"pypi", "release wheel"})
 # The keys that install_method may add to the kind and source it always gives.
 _INSTALL_DETAILS = frozenset({"installer", "wheel", "host", "sha256", "commit"})
 # The longest value that is_install allows: the longest name a file can have.
@@ -53,8 +50,7 @@ def install_method(prefix: Path | None = None, dist: _Metadata | None = None) ->
     - ``source``: pypi, release wheel, remote wheel, local wheel, git,
       editable, source, other index or index. ``wheel``, ``host``, ``sha256``
       (the wheel's, if the installer recorded it) and ``commit`` (a git
-      install's) are added where they apply. The sources in RELEASED install
-      a published release.
+      install's) are added where they apply.
 
     ``uv tool install`` leaves uv-receipt.toml in the tool's environment. Any
     installer records its own name in INSTALLER. It records where it
