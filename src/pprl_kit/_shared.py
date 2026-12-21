@@ -6,7 +6,7 @@ This module holds:
 - the members and columns of each kind of file
 - the config keys that only pprl may set
 - the build that is running and the current time
-- what counts as a number or as text in a config
+- what counts as a number, as text or as a column's name in a config
 - the base class for errors whose text is a message for the user
 - a helper that tells whether an error is a full drive
 
@@ -17,6 +17,7 @@ from pprl, so any module can use it.
 import errno
 import re
 import sys
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -326,6 +327,31 @@ def is_text(value: object) -> TypeGuard[str]:
     [True, False, False, False, False]
     """
     return isinstance(value, str) and bool(value.strip())
+
+
+# The most characters in a column's name. PostgreSQL allows 63 and MySQL 64,
+# and a guide shows a name this long in full, beside what the column holds.
+LONGEST_COLUMN = 64
+
+
+def is_column_name(value: object) -> TypeGuard[str]:
+    r"""Tell whether a config value can name a column of a site's files.
+
+    It is text of at most LONGEST_COLUMN characters, with no spaces around
+    it and no control characters, so that it can match a header and a guide
+    can show it.
+
+    >>> [is_column_name(v) for v in ("person_id", "first name", "Prénom")]
+    [True, True, True]
+    >>> [is_column_name(v) for v in ("", " name", "a\nb", "x" * 65, 2024)]
+    [False, False, False, False, False]
+    """
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= LONGEST_COLUMN
+        and value == value.strip()
+        and not any(unicodedata.category(c) == "Cc" for c in value)
+    )
 
 
 def present[T](value: T | None) -> T:

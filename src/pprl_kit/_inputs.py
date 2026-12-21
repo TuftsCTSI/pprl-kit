@@ -38,10 +38,12 @@ from ._schema import (
 from ._shared import (
     CHECKED_FIELD_KEYS,
     GROUP_ID,
+    LONGEST_COLUMN,
     STUDY_ID,
     WORKING_COLUMNS,
     Member,
     Role,
+    is_column_name,
     is_number,
     is_whole_number,
     repeated,
@@ -466,15 +468,13 @@ def check_id_column(
 ) -> bool:
     """Check `patient_id`, the column that holds a site's own id.
 
-    It may not be a column name that pprl uses, and may not be a field.
+    It must name a column (see is_column_name), but not one that pprl uses,
+    and may not be a field.
     """
-    if (
-        not isinstance(id_column, str)
-        or not id_column
-        or id_column != id_column.strip()
-    ):
+    if not is_column_name(id_column):
+        value = _wording.written(id_column, LONGEST_COLUMN)
         ctx.fail(
-            Label.ID_COLUMN, msg.ID_COLUMN_INVALID(value=_wording.shown(id_column))
+            Label.ID_COLUMN, msg.ID_COLUMN_INVALID(value=value, longest=LONGEST_COLUMN)
         )
         return False
     if id_column in RESERVED_COLUMNS:

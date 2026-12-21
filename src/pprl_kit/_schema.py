@@ -8,7 +8,7 @@ from . import _messages as msg
 from . import _wording
 from ._dates import is_date
 from ._settings import form_problems
-from ._shared import STUDY_ID, is_number
+from ._shared import LONGEST_COLUMN, STUDY_ID, is_column_name, is_number
 
 # Compiled once, because preprocessing calls it for every value.
 _RE_NON_ALNUM = re.compile(r"[^A-Z0-9]")
@@ -129,9 +129,10 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
     whether it is required true or false. The shares add up to 1. Each field
     has exactly ``keys``: without "share", as a site's invitation gives them,
-    there are no shares to add up. Each field's name is text, since it is
-    the name of a column, and no field may be named study_id, the column
-    that pprl hash adds beside the fields.
+    there are no shares to add up. Each field names a column (see
+    is_column_name), whose settings are checked only once its name is good,
+    and no field may be named study_id, the column that pprl hash adds
+    beside the fields.
 
     >>> field = {"type": "date", "share": 0.25, "required": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
@@ -147,17 +148,16 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     problems = []
     if len(fields) > MOST_FIELDS:
         problems.append(msg.FIELDS_TOO_MANY(most=MOST_FIELDS, count=len(fields)))
-    if untexted := [name for name in fields if not isinstance(name, str)]:
-        names = _wording.supplied_list(map(_written, untexted))
-        problems.append(msg.FIELDS_NOT_TEXT(fields=names))
+    if misnamed := [name for name in fields if not is_column_name(name)]:
+        shown = (_wording.written(name, LONGEST_COLUMN) for name in misnamed)
+        problems.append(
+            msg.FIELD_NAMES_INVALID(
+                fields=_wording.supplied_list(shown), longest=LONGEST_COLUMN
+            )
+        )
     for name, field in fields.items():
-        shown_name = _wording.supplied(name)
-        place = msg.PLACE_FIELD(field=shown_name)
-        if name == STUDY_ID:
-            problems.append(msg.FIELD_RESERVED(field=name))
-        problems += form_problems(place, field, keys)
-        if isinstance(field, dict):
-            problems += _value_problems(shown_name, field)
+        if name not in misnamed:
+            problems += _field_problems(name, field, keys)
     if "share" not in keys:
         return problems
     shares = [_share(field) for field in fields.values()]
@@ -169,13 +169,15 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     return problems
 
 
-def _written(name: object) -> str:
-    """Write a field name that YAML did not read as text, as it was written.
-
-    >>> [_written(name) for name in (2024, 1.5, True, None)]
-    ['2024', '1.5', 'true', 'null']
-    """
-    return "null" if name is None else _wording.shown(name)
+def _field_problems(name: str, field: object, keys: tuple[str, ...]) -> list[str]:
+    """List what is wrong with one field, whose name names a column, as messages."""
+    shown_name = _wording.supplied(name)
+    place = msg.PLACE_FIELD(field=shown_name)
+    problems = [msg.FIELD_RESERVED(field=name)] if name == STUDY_ID else []
+    problems += form_problems(place, field, keys)
+    if isinstance(field, dict):
+        problems += _value_problems(shown_name, field)
+    return problems
 
 
 def _share(field: object) -> float | None:

@@ -54,6 +54,7 @@ from pprl_kit._process import (
     protocol,
 )
 from pprl_kit._shared import (
+    LONGEST_COLUMN,
     OUTBOX,
     PROJECT_FILE,
     RELEASE,
@@ -175,6 +176,14 @@ def _glyph_starts(svg: str) -> list[float]:
             a, _, _, _, e, _ = stack[-1]
             starts.append(a * float(found.group(1)) + e)
     return starts
+
+
+def _assert_within_margins(path: str, page: str) -> None:
+    """Check that every page of the guide at ``path`` ends within its margin."""
+    pages = typst.compile(page.encode(), ignore_system_fonts=True, format="svg")
+    for number, svg in enumerate(pages if isinstance(pages, list) else [pages], 1):
+        widest = max(_glyph_starts(svg.decode()))
+        assert widest < RIGHT_MARGIN, f"{path}, page {number}: {widest:.0f}pt"
 
 
 def _unescaped(text: str) -> str:
@@ -616,14 +625,31 @@ class TestGuides:
         ]
         project |= {"name": name(len(people)), "people": people}
         for path, page in guides(project, RELEASE, GENERATED).items():
-            pages = typst.compile(page.encode(), ignore_system_fonts=True, format="svg")
-            for number, svg in enumerate(
-                pages if isinstance(pages, list) else [pages], 1
-            ):
-                widest = max(_glyph_starts(svg.decode()))
-                assert widest < RIGHT_MARGIN, f"{path}, page {number}: {widest:.0f}pt"
+            _assert_within_margins(path, page)
             # The coordinator's address is in every guide but their own.
             assert (email(0) in _unescaped(page)) == (path != "coordinator.guide.pdf")
+
+    def test_longest_column_names(self) -> None:
+        """Column names as long as pprl allows fit within every guide's margins.
+
+        Each is one unbroken word: the id column, a field, and a table's
+        column, which a rule keeps rows by. A site's guide shows each in full.
+        """
+        id_column, field, column = (c * LONGEST_COLUMN for c in "ifc")
+        project = _project("separate")
+        project["patient_id"] = id_column
+        fields = project["fields"]
+        project["fields"] = {field if k == "city" else k: v for k, v in fields.items()}
+        project["tables"]["scores"] |= {
+            "primary_key": [id_column],
+            "keep": [{"not_empty": column}],
+            "columns": {column: {"prefer": [{"highest": column}]}},
+        }
+        for path, page in guides(project, RELEASE, GENERATED).items():
+            _assert_within_margins(path, page)
+            if path.endswith("site_a.guide.pdf"):
+                shown = _unescaped(page)
+                assert all(name in shown for name in (id_column, field, column))
 
     def test_generated_at(self, written: dict) -> None:
         """Every guide from one run shows the same time, in its footer only."""

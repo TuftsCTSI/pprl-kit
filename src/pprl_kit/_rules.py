@@ -57,7 +57,7 @@ from . import _wording
 from ._merge_rules import has_value, ranking_problem, scale_of, strategy_of
 from ._messages import Label
 from ._settings import value_texts, values_problem
-from ._shared import is_text, repeated
+from ._shared import is_column_name, repeated
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -328,7 +328,9 @@ def _well_formed(tables: object) -> TypeIs[dict]:
 
     def names(value: object) -> bool:
         return (
-            isinstance(value, list) and bool(value) and all(is_text(c) for c in value)
+            isinstance(value, list)
+            and bool(value)
+            and all(is_column_name(c) for c in value)
         )
 
     return (
