@@ -1490,13 +1490,29 @@ def log_facts(folder: Path) -> list[dict | None]:
     return [_facts.read(run.lines) for run in logged_runs(read_text(log_of(folder)))]
 
 
+class _PlainDumper(yaml.SafeDumper):
+    """YAML's safe dumper, writing out a repeated value in full each time.
+
+    pprl refuses anchors and aliases, which the safe dumper would use for
+    a list or mapping that appears more than once.
+    """
+
+    def ignore_aliases(self, data: object) -> bool:  # noqa: ARG002 (as SafeDumper has it)
+        return True
+
+
+def yaml_text(contents: object, *, sort_keys: bool = True) -> str:
+    """Write ``contents`` as YAML text, without anchors or aliases."""
+    return yaml.dump(contents, Dumper=_PlainDumper, sort_keys=sort_keys)
+
+
 def write_yaml(path: Path, contents: object, *, replace: bool = False) -> None:
     """Write ``contents`` to ``path`` as YAML, as a person would.
 
     Keys stay in their given order, as a person would write a config file.
     An existing file is never overwritten, unless ``replace`` is true.
     """
-    write_text(path, yaml.safe_dump(contents, sort_keys=False), replace=replace)
+    write_text(path, yaml_text(contents, sort_keys=False), replace=replace)
 
 
 def run_scenario(folder: Path, scenario: dict, name: str = "scenario") -> int:
