@@ -359,6 +359,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | `keep` of the table {table} should be a list of rules, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each rule on a line of its own under `keep`, as one of `- not_empty: score`, `- one_of: {{year: ["2023", "2024"]}}` or `- found_in: {{table: visits, on: [person_id]}}`.) |
 | `keep` of the table {table} should have {most} or fewer rules, but has {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove the rules that the study does not need. One `one_of` rule can list every value that its column may have.) |
 | Rule {n} of the table {table}'s `keep` {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each rule on a line of its own under `keep`, as one of `- not_empty: score`, `- one_of: {{year: ["2023", "2024"]}}` or `- found_in: {{table: visits, on: [person_id]}}`.) |
+| Rule {n} of the table {table}'s `keep` keeps the same rows as rule {first}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove one of them.) |
 | The `found_in` rules of {tables} look in each other's tables, in a loop. | Send {log} to the coordinator by encrypted email. (For the coordinator: Let each table look only in tables that do not look back in it.) |
 | Cannot find {name} in this workspace. | Save each table your guide names in the folder {folder}, with that name. |
 | {count:row(s)} of {name} that the project's rules keep share their {columns} with another: {rows:row(s)} (the header is row 1). | Correct the export, then run pprl hash again. |
@@ -408,6 +409,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | `prefer` for {column} should be a list of strategies. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each strategy on its own line under `prefer`, such as `- highest: score`.) |
 | `prefer` for {column} should have {most} or fewer strategies, but has {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove the strategies that the merge does not need.) |
 | Item {position} of `prefer` for {column} should name one strategy. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `- highest: score`.) |
+| Item {position} of `prefer` for {column} is the same as item {first}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove one of them.) |
 | The rule for {column} uses the strategy {strategy}, which pprl does not have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Use one of: {strategies}.) |
 | {strategy} in the rule for {column} should give the name of the column that it compares. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `{strategy}: {column}`.) |
 | {strategy} in the rule for {column} needs exactly these settings: {settings}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add any that are missing, and remove any others.) |
