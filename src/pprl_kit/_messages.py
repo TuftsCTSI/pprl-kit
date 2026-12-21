@@ -1625,6 +1625,12 @@ TABLE_COLUMNS_RESERVED = Message(
     "Rename each one in the table's settings and in every site's export.",
     kind=SETTINGS,
 )
+PRIMARY_KEY_RULES = Message(
+    "The table {table} has rules for the {columns:column(s)}, which its "
+    "`primary_key` names.",
+    "Remove those rules. The merged table always has every column of `primary_key`.",
+    kind=SETTINGS,
+)
 PRIMARY_KEY_NOT_IN_DATA = Message(
     "`primary_key` of the table {table} names the {columns:column(s)}, which "
     "the data does not have.",
