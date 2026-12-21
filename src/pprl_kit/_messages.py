@@ -756,20 +756,6 @@ REPORT_TIMES = {
 }
 REPORT_SECONDS = Message("{seconds} s")
 REPORT_MINUTES = Message("{minutes} min {seconds} s")
-REPORT_SOURCES = {
-    "pypi": "release, from PyPI",
-    "release wheel": "release, from GitHub",
-    "remote wheel": "another wheel",
-    "local wheel": "a wheel on the computer",
-    "git": "git",
-    "editable": "source code, editable",
-    "source": "source code",
-    "other index": "another package index",
-    "index": "a package index",
-}
-REPORT_UNKNOWN = "unknown"
-REPORT_PACKAGES_SAME = "the same for every participant."
-REPORT_PACKAGES_DIFFER = Message("different for {participants}.")
 
 # ---------------------------------------------------------------------------
 begin_section("Run log")

@@ -43,7 +43,7 @@ from datetime import datetime, timedelta
 from string import Template
 from typing import TYPE_CHECKING
 
-from . import _builds, _encoding, _facts, _names, _quality, _system
+from . import _builds, _encoding, _facts, _names, _quality
 from . import _messages as msg
 from ._commands import FILES
 from ._destroy import REPORT
@@ -57,7 +57,15 @@ from ._pprl_file import PprlFileError, read
 from ._process import MERGED_DATASET
 from ._project import fixed_project
 from ._rules import rendered
-from ._shared import KEY_ROLES, RELEASE, Build, Role, is_other_build, is_packages, now
+from ._shared import (
+    KEY_ROLES,
+    Build,
+    Role,
+    is_other_build,
+    is_packages,
+    now,
+    running_build,
+)
 from ._ui import (
     ValidationContext,
     add_work,
@@ -850,71 +858,6 @@ def _timeline(data: _Data) -> str:
     )
 
 
-def _fingerprint(code: object) -> str:
-    if not isinstance(code, str) or len(code) < 12:  # noqa: PLR2004 (3 groups of 4)
-        return msg.REPORT_UNKNOWN
-    return f"{code[:4]} {code[4:8]} … {code[-4:]}"
-
-
-def _ended(runs: _Runs, command: str) -> float:
-    """Return when the last run of ``command`` in ``runs`` ended, as a timestamp."""
-    ended = runs.finished.get(command)
-    return ended.timestamp() if ended else float("-inf")
-
-
-def _code_ran(data: _Data) -> str:
-    participants = data.ran_by()
-    latest = {}
-    for owner, runs in participants.items():
-        if runs.ran:
-            last = max(runs.ran, key=lambda c, r=runs: _ended(r, c))
-            latest[owner] = runs.ran[last]
-    coordinator = data.holder(Role.COORDINATOR)
-    reference = latest.get(coordinator, {})
-    rows, differ = [], []
-    for owner in (coordinator, *data.others()):
-        label = data.label(owner)
-        facts = latest.get(owner)
-        if facts is None:
-            rows.append([_literal(label), "missing", "missing", "missing"])
-            continue
-        method = facts.get("install") or {}
-        source = method.get("source") if isinstance(method, dict) else None
-        installed = msg.REPORT_SOURCES.get(source, msg.REPORT_UNKNOWN)
-        same = facts.get("code") == reference.get("code") and facts.get("code")
-        rows.append(
-            [
-                _literal(label),
-                _literal(facts.get("release") or msg.REPORT_UNKNOWN),
-                _flagged(_literal(installed), outside=source not in _system.RELEASED),
-                _flagged(_code(_fingerprint(facts.get("code"))), outside=not same),
-            ]
-        )
-        if facts.get("packages") != reference.get("packages"):
-            differ.append(label)
-    packages = (
-        msg.REPORT_PACKAGES_DIFFER(participants=listed(differ))
-        if differ
-        else msg.REPORT_PACKAGES_SAME
-    )
-    return "\n\n".join(
-        [
-            _table(
-                "(auto, auto, auto, 1fr)",
-                ["[Participant]", "[pprl]", "[Installed from]", "[Code fingerprint]"],
-                rows,
-                align="left",
-            ),
-            _fine(
-                "The fingerprint is the same for the same code, however it was "
-                "installed. Limit: an install other than the released package, or a "
-                "fingerprint other than the coordinator's. Package versions that "
-                f"affect what pprl computes: {_text(packages)}"
-            ),
-        ]
-    )
-
-
 # The report's sections that hold counts, in order, each with its title, the
 # command that counts what it shows, and how it is written from its data and
 # cells. A linkage report project has only those of LINKAGE_SECTIONS.
@@ -1094,15 +1037,16 @@ def build(
     counts = _facts.counts(data.known)
     via = _filled(counts, data.known, received.not_received)
     sections = _write_sections(data, _Cells(counts, via))
+    running = running_build()
     values = {
         "title": _literal(msg.REPORT_TITLE(project=project["name"])),
         "generated": _literal(generated.strftime("%Y-%m-%d %H:%M")),
-        "release": _literal(RELEASE),
+        "release": _literal(running.release),
+        "code": _literal(running.short_code),
         "via_used": "true" if via else "false",
         **_summary(data),
         "timeline": _timeline(data),
         "zone": _literal(_zone(data, generated)),
-        "code_ran": _code_ran(data),
         "overview": sections["overview"],
         "sections": _headed(sections),
     }

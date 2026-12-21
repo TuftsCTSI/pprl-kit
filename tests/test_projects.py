@@ -1063,12 +1063,17 @@ def _report_without(project: Project, flow: Flow) -> None:
 def _reported(flow: Flow, coordinator: Path) -> None:
     """Check the report that pprl report wrote, with every receipt.
 
-    It lists none as not received, and takes no count from another
-    participant's receipt. A linkage report project's has no section on
-    packing or merging. pprl report never replaces an earlier report.
+    It names the build that every participant ran, lists no receipt as not
+    received, and takes no count from another participant's receipt. A linkage
+    report project's has no section on packing or merging. pprl report never
+    replaces an earlier report.
     """
     assert (coordinator / REPORT).read_bytes().startswith(b"%PDF-"), "A PDF"
     source = _report_source(coordinator)
+    build = running_build()
+    opening = source.split("\n== ", 1)[0]
+    for shown in (build.release, build.short_code):
+        assert f'"{shown}"' in opening, (shown, opening)
     for section in ("Choosing rows", "Packing", "Merging", "Merged dataset"):
         assert (f"== {section} " in source) == flow.merging, section
     assert "== Linking " in source, "Every report has the linkage"

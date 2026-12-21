@@ -1084,6 +1084,16 @@ class TestInstallMethod:
             (
                 False,
                 {
+                    "INSTALLER": "pip",
+                    "direct_url.json": '{"url": "file:///home/jdoe/pprl", '
+                    '"dir_info": {}}',
+                },
+                "pip",
+                "source",
+            ),
+            (
+                False,
+                {
                     "INSTALLER": "conda",
                     "direct_url.json": '{"url": "https://mirror.example.org/w/'
                     'pprl_kit-3.0.0-py3-none-any.whl", "archive_info": {}}',
@@ -1118,6 +1128,7 @@ class TestInstallMethod:
         assert (method["kind"], method["source"]) == (kind, source), method
         assert "jdoe" not in repr(method), "No path on the computer"
         assert _system.is_install(method), "A pprl file can record it"
+        assert msg.installed(method) != msg.INSTALL_UNKNOWN, "The log describes it"
 
     @pytest.mark.parametrize(
         ("archive", "sha256"),
@@ -1167,10 +1178,6 @@ class TestInstallMethod:
         assert "jdoe" not in repr(method), "No path on the computer"
         shown = msg.INSTALL_SOURCES[method["source"]](**method)
         assert host is None or host in shown, shown
-
-    def test_every_source_described(self) -> None:
-        """The log and the report describe every source, released or not."""
-        assert _system.RELEASED <= set(msg.INSTALL_SOURCES) == set(msg.REPORT_SOURCES)
 
     def test_git_commit(self, tmp_path: Path) -> None:
         """A git install records its commit, which the log shows."""
