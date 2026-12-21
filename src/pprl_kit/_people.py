@@ -56,7 +56,7 @@ COMBINATIONS: dict[frozenset[Role], Message | None] = {
 # The fewest and the most sites a project can have. The merged file's header
 # names every site's hash file once for each site, so it grows with the square
 # of their number. With the most sites, and the longest names, it must stay
-# well under _pprl_file.MAX_HEADER.
+# well under the longest header that a pprl file can have.
 FEWEST_SITES = 2
 MOST_SITES = 50
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")

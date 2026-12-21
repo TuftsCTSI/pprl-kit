@@ -21,11 +21,19 @@ from pprl_kit import _bundle, _locking, _pprl_file, _wording, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._config import fingerprint
 from pprl_kit._io import load_yaml, read_text, write_text
+from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
 from pprl_kit._names import LONGEST
 from pprl_kit._people import MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON, PprlFileError
 from pprl_kit._project import check_project, site_tables
-from pprl_kit._shared import DISTRIBUTION, PERSON_KEY, WORKING_COLUMNS, Role
+from pprl_kit._shared import (
+    DISTRIBUTION,
+    PERSON_KEY,
+    STUDY_ID,
+    WORKING_COLUMNS,
+    Member,
+    Role,
+)
 from pprl_kit._ui import ValidationContext
 from tests.helpers import (
     EXAMPLES,
@@ -48,6 +56,7 @@ from tests.helpers import (
     owner_role,
     people,
     project_sites,
+    provenance,
     read_test_bundle,
     rewrite_header,
     run_in,
@@ -1094,6 +1103,38 @@ class TestLongestSettings:
         path = tmp_path / "site_a.bundle.pprl"
         write_bundle_file(path, "site", site="site_a", tables=tables)
         assert _read(path)["tables"] == tables
+
+    def test_prepared_file_is_readable(self, tmp_path: Path) -> None:
+        """The largest tables that pprl invite accepts make a readable prepared file.
+
+        They are the most tables, with the most columns, whose names are
+        nearly as long as a bundle has room for.
+        """
+
+        def project(width: int) -> dict:
+            names = [f"{n:0{width}}" for n in range(MOST_COLUMNS - 1)]
+            table = {
+                "primary_key": [PROJECT["patient_id"]],
+                "keep": [],
+                "columns": {name: {"drop": True} for name in names},
+            }
+            tables = {f"{n:0{LONGEST}}": table for n in range(MOST_TABLES)}
+            return PROJECT | {"tables": tables}
+
+        [problem] = self._problems(project(90))
+        assert shows(msg.SETTINGS_TOO_LONG, problem)
+        accepted = project(75)
+        assert self._problems(accepted) == []
+        members = {
+            name: pd.DataFrame(columns=table["columns"])
+            for name, table in site_tables(accepted["tables"]).items()
+        }
+        for name in (Member.STUDY_IDS, Member.NOT_HASHED):
+            members[name] = pd.DataFrame(columns=[STUDY_ID])
+        path = tmp_path / "site_a.prepared.pprl"
+        _pprl_file.write(path, "prepared", members, provenance=provenance("site_a"))
+        header = _pprl_file.read(path, "prepared").header
+        assert len(header["members"]) == len(members)
 
     def test_room_for_every_key(self, tmp_path: Path) -> None:
         """The room kept for keys holds the most that a project can have.

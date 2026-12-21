@@ -142,16 +142,16 @@ _HEADER_KEYS = frozenset(
     {"kind", "id", "project", "bundle_set", "site"}
     | {"release", "code", "packages", "install", "created", "members", "inputs"}
 )
-# The longest header pprl will read. It is longer than any header pprl writes,
-# but short enough that a file declaring a huge header can't fill the memory.
-# The longest is a merged file's, which grows with the square of the number of
-# sites (see _people.MOST_SITES).
-MAX_HEADER = 1 << 20
 # The longest JSON member pprl will read or write. It is longer than any a real
 # project should need, but short enough that a small file which expands to a
 # huge member can't fill the memory. The longest is a bundle's, which grows
 # with the project's tables, their columns and their rules.
 MAX_JSON = 10 << 20
+# The longest header pprl will read or write, which is as long as a JSON member
+# for the same reason. The longest is a prepared file's, which names every
+# column of every table. A site's bundle names them all too, and takes twice
+# the bytes, so the header of a project whose bundles fit always fits.
+MAX_HEADER = MAX_JSON
 # How deeply a header's ``inputs`` may nest. The longest real chain is 5
 # (prepared, hashes, linkage, tables, merged).
 MAX_LINEAGE = 8
@@ -348,8 +348,8 @@ def write(
     are the PprlFiles this file was made from, or their lineage as a
     header's ``inputs`` gives it. A file with locked members is stored
     without compression, since encrypted bytes don't compress. Raise
-    ValueError if a JSON member is longer than MAX_JSON, since the file could
-    not be read back.
+    ValueError if the header is longer than MAX_HEADER, or a JSON member
+    longer than MAX_JSON, since the file could not be read back.
     """
     described = [_description(name, member) for name, member in members.items()]
     build = running_build()
@@ -367,6 +367,10 @@ def write(
         "members": described,
         "inputs": [f.lineage if isinstance(f, PprlFile) else f for f in inputs],
     }
+    data = json.dumps(header).encode("utf-8")
+    if len(data) > MAX_HEADER:
+        reason = "The header is too long to be read back."
+        raise ValueError(reason)
     add_work(sum(_work(member) for member in members.values()))
     first = FIRST_LINE.format(kind=kind, release=header["release"]).encode("ascii")
     locked = any(isinstance(member, Streamed) for member in members.values())
@@ -383,7 +387,6 @@ def write(
             if written != length:  # Never: the file would not read back.
                 raise AssertionError
 
-        data = json.dumps(header).encode("utf-8")
         part(len(data), [data])
         for member in members.values():  # One at a time, never all at once
             size, blocks = _bytes(member)
