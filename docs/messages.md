@@ -292,6 +292,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Message | [IDEA] |
 | --- | --- |
 | `fields` should be a block of fields to hash, each with its type, its share and whether it is required, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each field to hash on a line of its own under `fields`, such as `dob: {{type: date, share: 0.25, required: false}}`.) |
+| `fields` should have {most} or fewer fields, but has {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove fields from `fields`, and change the shares so that they add up to 1.) |
 | `patient_id` should be the name of a column, without spaces around it, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Set `patient_id` to the name of the column of each site's patient file and tables that holds the site's own id for each patient, such as `patient_id: person_id`.) |
 | `patient_id` is {value}, a name pprl gives a column of its own. | Send {log} to the coordinator by encrypted email. (For the coordinator: Set `patient_id` to the name of the column of each site's patient file and tables that holds the site's own id for each patient, such as `patient_id: person_id`.) |
 | `patient_id` is {value}, which is also one of `fields`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove it from `fields`, since the id is never hashed, or set `patient_id` to another column.) |

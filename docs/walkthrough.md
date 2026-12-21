@@ -75,7 +75,7 @@ What these settings mean:
 - **`people`** lists each participant, with their name, their email address, and the role or site they hold. A project has from 2 to 50 sites. Only the guides show the names and addresses.
 - **`waive_role_separation`** is `false`, since each role is held by a different person.
 - **`patient_id`** names the column in each site's exports that holds the site's own patient id.
-- **`fields`** are the identifying details to hash, each with its type, its share, and whether a patient must have a value in it to be linked. A field's share is the part of the hash's bits that it writes, and the shares add up to 1.
+- **`fields`** are the identifying details to hash, each with its type, its share, and whether a patient must have a value in it to be linked. A project has at most 50 fields. A field's share is the part of the hash's bits that it writes, and the shares add up to 1.
 - **`hashing`** says how records are hashed. `fill` is the share of each hash's bits that a patient with every field sets. `xor_folds` and `record_salt` are not used here, so they are `0` and `null`.
 - **`linkage`** says how hashes are compared.
 - The shares, **`hash_length`**, **`fill`** and **`threshold`** are just example values here.

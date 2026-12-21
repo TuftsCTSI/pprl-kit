@@ -1263,6 +1263,11 @@ FIELDS_NOT_SETTINGS = Message(
     _COPY_FIELDS,
     kind=SETTINGS,
 )
+FIELDS_TOO_MANY = Message(
+    "`fields` should have {most} or fewer fields, but has {count}.",
+    "Remove fields from `fields`, and change the shares so that they add up to 1.",
+    kind=SETTINGS,
+)
 _USE_ID = (
     "Set `patient_id` to the name of the column of each site's patient file and "
     "tables that holds the site's own id for each patient, such as "
