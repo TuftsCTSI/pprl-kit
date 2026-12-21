@@ -22,6 +22,7 @@ import yaml
 from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
+from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
 from pprl_kit._merge_rules import LARGEST_NUMBER
 from pprl_kit._people import MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON
@@ -311,6 +312,18 @@ NO_RULES: dict[str, object] = {
     "keep": [],
     "columns": {},
 }
+
+
+def _many_tables(count: int) -> dict:
+    """Make a case's `tables`: ``count`` tables with only a primary key."""
+    return {"tables": {f"table_{n}": NO_RULES for n in range(count)}}
+
+
+def _many_columns(count: int) -> dict:
+    """Make a case's `tables`: one with ``count`` columns, and its primary key's."""
+    rules = {f"column_{n}": {"prefer": ["first_site"]} for n in range(count - 1)}
+    return {"tables": _scores_rules(primary_key=["person_id"], columns=rules)}
+
 
 ANA = {"name": "Ana Example", "email": "ana@example.org"}
 
@@ -980,6 +993,36 @@ INVITE = [
                 },
             ),
         )
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave the most tables allowed",
+        INVITED,
+        config=_many_tables(MOST_TABLES),
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave too many tables",
+        (msg.TABLES_TOO_MANY, f"has {MOST_TABLES + 1}."),
+        config=_many_tables(MOST_TABLES + 1),
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave a table the most columns allowed",
+        INVITED,
+        config=_many_columns(MOST_COLUMNS),
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave a table too many columns",
+        (msg.TABLE_COLUMNS_TOO_MANY, "scores", f"has {MOST_COLUMNS + 1:,}."),
+        config=_many_columns(MOST_COLUMNS + 1),
     ),
     Case(
         "invite",

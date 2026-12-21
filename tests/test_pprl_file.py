@@ -535,8 +535,8 @@ class TestHeaderSize:
         return _framed(folder / "padded.pprl", data + b" " * (size - len(data)), parts)
 
     def test_over_the_limit(self, tmp_path: Path) -> None:
-        """A 2 MiB header counts as damaged, even though it is otherwise valid."""
-        _assert_damaged(self._padded(tmp_path, 2 * MAX_HEADER))
+        """A header over the limit counts as damaged, even if otherwise valid."""
+        _assert_damaged(self._padded(tmp_path, MAX_HEADER + 1))
 
     def test_first_line_never_ends(self, tmp_path: Path) -> None:
         """A file whose first line has no end in reach is not a pprl file."""
@@ -554,9 +554,9 @@ class TestHeaderSize:
     def test_most_sites(self, tmp_path: Path) -> None:
         """The merged file of the largest project is read.
 
-        It has the most sites, with the longest names. Its header is the
-        longest that pprl writes: each site's tables file came from its
-        linkage file, which came from every site's hash file.
+        It has the most sites, with the longest names. Each site's tables
+        file came from its linkage file, which came from every site's hash
+        file.
         """
 
         def source(kind: str, site: str, *inputs: dict) -> dict:
@@ -571,6 +571,18 @@ class TestHeaderSize:
             path, "merged", members, provenance=provenance(None), inputs=tables
         )
         _assert_reads(path)
+
+    def test_writing(self, tmp_path: Path) -> None:
+        """A header too long to be read back is refused, leaving no file."""
+        rows = pd.DataFrame(columns=["x" * MAX_HEADER])
+        with pytest.raises(ValueError, match="header is too long"):
+            _pprl_file.write(
+                tmp_path / "prepared.pprl",
+                "prepared",
+                {Member.STUDY_IDS: rows},
+                provenance=provenance("site_a"),
+            )
+        assert list(tmp_path.iterdir()) == []
 
     def test_declared_not_read(self, tmp_path: Path) -> None:
         """A file that declares an enormous header length counts as damaged.

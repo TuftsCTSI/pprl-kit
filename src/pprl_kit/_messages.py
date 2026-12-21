@@ -1625,6 +1625,11 @@ TABLES_NOT_SETTINGS = Message(
     _MERGE_RULES,
     kind=SETTINGS,
 )
+TABLES_TOO_MANY = Message(
+    "`tables` should have {most} or fewer tables, but has {count}.",
+    "Remove tables that the study does not need, or divide them between projects.",
+    kind=SETTINGS,
+)
 SITE_TABLE_MISSING = Message(
     "{name} has no table {table}.",
     kind=ESCALATES,
@@ -1638,6 +1643,12 @@ PRIMARY_KEY_INVALID = Message(
 PRIMARY_KEY_REPEATED = Message(
     "`primary_key` of the table {table} lists the {columns:column(s)} more than once.",
     "List each column once.",
+    kind=SETTINGS,
+)
+TABLE_COLUMNS_TOO_MANY = Message(
+    "The table {table} should have {most:,} or fewer columns, but has {count:,}.",
+    "Remove the rules of columns that the study does not need, or divide the "
+    "columns between tables.",
     kind=SETTINGS,
 )
 TABLE_COLUMNS_RESERVED = Message(

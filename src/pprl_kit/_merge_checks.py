@@ -52,6 +52,10 @@ _HIDDEN_LEAD = {"prefer", "drop"}
 # Column names that pprl gives columns of its own in the sites' tables. A
 # table may not use them, except for the id column that PERSON_KEY replaces.
 _RESERVED_COLUMNS = WORKING_COLUMNS | {PERSON_KEY}
+# The most tables a project can have, and the most columns in each, with its
+# primary key's.
+MOST_TABLES = 50
+MOST_COLUMNS = 1_000
 
 
 def check_tables(
@@ -59,11 +63,16 @@ def check_tables(
 ) -> bool:
     """Check `tables`, and return whether it is usable.
 
-    It must be a non-empty mapping with usable table names. Each table needs
-    a `primary_key` list that includes the id column, if one is given.
+    It must be a non-empty mapping with usable table names, and at most
+    MOST_TABLES of them. Each table needs a `primary_key` list that includes
+    the id column, if one is given.
     """
     if not isinstance(tables, dict) or len(tables) == 0:
         ctx.fail(Label.TABLES, msg.TABLES_NOT_SETTINGS(value=_wording.shown(tables)))
+        return False
+    if len(tables) > MOST_TABLES:
+        problem = msg.TABLES_TOO_MANY(most=MOST_TABLES, count=len(tables))
+        ctx.fail(Label.TABLES, problem)
         return False
     if not check_names(ctx, Label.TABLES, tables, TABLE):
         return False
@@ -375,10 +384,11 @@ def check_table(
 
     Anything the config leaves unclear is an error: a setting left out, an
     unknown key, a column with no rule or with rules that conflict, or a
-    strategy that does not exist. Without ``facts``, only the rules are
-    checked, and a strategy may compare any column that the rules name. With
-    ``facts``, the data must have the columns the rules name, and every value
-    must be one its strategy can compare.
+    strategy that does not exist. So are more than MOST_COLUMNS columns.
+    Without ``facts``, only the rules are checked, and a strategy may compare
+    any column that the rules name. With ``facts``, the data must have the
+    columns the rules name, and every value must be one its strategy can
+    compare.
 
     Return whether the settings have the right form, with a primary key. If
     not, the rules themselves are not checked.
@@ -406,8 +416,16 @@ def check_table(
     table_config = cast("dict", table_config)
     label = Label.TABLE(table=table_name)
     primary_key = table_config["primary_key"]
+    named = table_columns(table_config)
+    if len(named) > MOST_COLUMNS:
+        ctx.fail(
+            label,
+            msg.TABLE_COLUMNS_TOO_MANY(
+                table=table_name, most=MOST_COLUMNS, count=len(named)
+            ),
+        )
     reserved = _RESERVED_COLUMNS - {id_column}
-    if used := [c for c in table_columns(table_config) if c in reserved]:
+    if used := [c for c in named if c in reserved]:
         ctx.fail(label, msg.TABLE_COLUMNS_RESERVED(table=table_name, columns=used))
     if facts is not None:
         missing = [c for c in primary_key if c != id_column and c not in facts.columns]
@@ -417,7 +435,7 @@ def check_table(
             )
             return True
 
-    columns = table_columns(table_config) if facts is None else facts.columns
+    columns = named if facts is None else facts.columns
     if "columns" in table_config:
         _check_columns(
             ctx,
