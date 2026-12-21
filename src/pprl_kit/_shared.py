@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
 from ._shipped import code_fingerprint
@@ -160,9 +160,22 @@ DISTRIBUTION = "pprl-kit"
 # never share a folder with the unrelated pprl on PyPI.
 PACKAGE = "pprl_kit"
 
+
+def _installed_release() -> str:
+    """Return the release that pprl's installed metadata names, or "" if none.
+
+    pprl refuses to run before any command if the metadata is missing, or
+    belongs to code other than the running code.
+    """
+    try:
+        return version(DISTRIBUTION)
+    except PackageNotFoundError:
+        return ""
+
+
 # The release of pprl that is running. Every workspace, bundle and file
 # records the release that made it.
-RELEASE = version(DISTRIBUTION)
+RELEASE = _installed_release()
 
 
 @dataclass(frozen=True)
