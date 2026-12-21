@@ -21,7 +21,7 @@ import yaml
 from pprl_kit import _bundle, _locking, _pprl_file, _wording, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._config import fingerprint
-from pprl_kit._io import load_yaml, read_text, write_text
+from pprl_kit._io import YamlParseError, load_yaml, read_text, write_text
 from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
 from pprl_kit._names import LONGEST
 from pprl_kit._people import MOST_SITES
@@ -844,6 +844,35 @@ tables:
         assert contents == {"value": value}
         assert isinstance(contents, dict)
         assert type(contents["value"]) is type(value)
+
+    @pytest.mark.parametrize(
+        "tagged",
+        [
+            "!!int 010",
+            "!!int 0x400",
+            "!!binary aGk=",
+            "!!set {a: null}",
+            "!!omap [a: 1]",
+            "!!str 5",
+            "! 5",
+            "!local 5",
+            "!<tag:yaml.org,2002:int> 8",
+        ],
+    )
+    def test_tag_refused(self, tmp_path: Path, tagged: str) -> None:
+        """An explicit tag is refused at its place, so only the plain form counts."""
+        path = tmp_path / "values.yml"
+        write_text(path, f"name: Example\nvalue: {tagged}\n")
+        with pytest.raises(YamlParseError) as problem:
+            load_yaml(path)
+        assert (problem.value.line, problem.value.column) == (2, 8)
+
+    @pytest.mark.parametrize("quoted", ["'010'", '"!!int 010"'])
+    def test_quoted_value_is_text(self, tmp_path: Path, quoted: str) -> None:
+        """A quoted value is read as text, exactly as written inside the quotes."""
+        path = tmp_path / "values.yml"
+        write_text(path, f"value: {quoted}\n")
+        assert load_yaml(path) == {"value": quoted[1:-1]}
 
     @pytest.mark.parametrize(
         "value",

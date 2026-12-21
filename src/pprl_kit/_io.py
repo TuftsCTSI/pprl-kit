@@ -478,13 +478,26 @@ class _Loader(yaml.SafeLoader):
     found_in rules), `yes`, `no` and `off` stay text. Only a number written
     plainly, in base 10, is read as one. So a time such as 11:00, and a code
     such as 010 or +5, stay text too.
+
+    An explicit tag, such as `!!int 010` or `!!str 5`, is refused, since it
+    could give a value that the plain form would not. A value is made text by
+    quoting it.
     """
+
+    def compose_node(self, parent: yaml.Node | None, index: object) -> yaml.Node:
+        """Read a node, and raise a YAMLError at its tag if it has one."""
+        event = self.peek_event()
+        if getattr(event, "tag", None) is not None:
+            raise yaml.MarkedYAMLError(
+                problem="explicit tag", problem_mark=event.start_mark
+            )
+        return super().compose_node(parent, index)
 
     def construct_object(self, node: yaml.Node, deep: bool = False) -> object:  # noqa: FBT001, FBT002 (as SafeLoader has it)
         """Read a value, and raise a YAMLError at its place if that fails.
 
-        The safe loader lets Python's own errors through for a value that
-        its tag does not fit, such as `!!int abc`, or a number that is too long.
+        The safe loader lets Python's own errors through for a number that is
+        too long to read.
         """
         try:
             return super().construct_object(node, deep=deep)
