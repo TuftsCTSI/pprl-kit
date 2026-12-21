@@ -80,7 +80,9 @@ SIGNING_ROLE = Role.MERGE
 class Member(StrEnum):
     """The fixed member names used in each kind of pprl file.
 
-    In a tables file or a prepared file, every other member is a table.
+    In a prepared file, a tables file or a merged dataset file, every other
+    member is a table. The names of the fixed members of those files contain a
+    space, so they can never clash with a table's name.
     """
 
     # The only member of an invitation, and a member of an opened bundle:
@@ -89,10 +91,11 @@ class Member(StrEnum):
     # The only member of a key file or a bundle, and the member of an opened
     # bundle that holds the keys its role needs.
     KEY = "key"
+    # The member of a locked file that holds its seal, and any signature.
+    SEAL = "sealed key"
     # The members of a prepared file, which pprl hash writes for pprl pack:
     # each hashed patient's site id with their study_id, and each other
-    # patient of the study, by site id, with a random group id. The names
-    # contain a space, so they can never clash with a table's name.
+    # patient of the study, by site id, with a random group id.
     STUDY_IDS = "study ids"
     NOT_HASHED = "not hashed"
     # The hashes in a hash file.

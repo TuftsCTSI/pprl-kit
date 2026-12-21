@@ -2473,7 +2473,7 @@ class TestMerged:
         assert header["site"] is None
         assert header["inputs"] == [TABLES_INPUT]
         assert header["members"] == [
-            {"name": Member.KEY, "type": "json"},
+            {"name": Member.SEAL, "type": "json"},
             *({"name": name, "type": "locked"} for name in MERGED_TABLES),
         ]
 
