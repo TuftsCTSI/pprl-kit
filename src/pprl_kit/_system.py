@@ -1,9 +1,9 @@
 """Gather the facts that the log's [INFO] lines report.
 
-The facts cover how pprl was installed, the versions of the packages that
-affect what it computes, the computer's processors and memory, and the run's
-peak memory. The fingerprint of pprl's code is part of the build that is
-running (see _shared.running_build).
+The facts cover how pprl was installed, the computer's processors and memory,
+and the run's peak memory. The fingerprint of pprl's code and the versions of
+its packages are part of the build that is running (see
+_shared.running_build).
 
 Every function returns facts only. None returns text from a data file or a
 path on the computer. The only names they return are the file names that
@@ -17,15 +17,13 @@ import json
 import os
 import sys
 import tomllib
-from importlib.metadata import PackageNotFoundError, distribution, version
+from importlib.metadata import distribution
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
 
 from ._shared import DISTRIBUTION, is_text
 
-# The packages whose versions affect what pprl computes or how it reads files.
-PACKAGES = ("bitarray", "numpy", "pandas", "PyYAML")
 # The address where each release's wheel is attached on GitHub.
 RELEASES = "https://github.com/TuftsCTSI/pprl-kit/releases/download/"
 # The host of PyPI, the package index that pprl's releases are published to.
@@ -37,21 +35,6 @@ RELEASED = frozenset({"pypi", "release wheel"})
 _INSTALL_DETAILS = frozenset({"installer", "wheel", "host", "sha256", "commit"})
 # The longest value that is_install allows: the longest name a file can have.
 _LONGEST_DETAIL = 255
-
-
-def packages() -> dict:
-    """Return the version of each package in PACKAGES, or None if not installed.
-
-    >>> sorted(packages()) == sorted(PACKAGES)
-    True
-    """
-    found = {}
-    for name in PACKAGES:
-        try:
-            found[name] = version(name)
-        except PackageNotFoundError:
-            found[name] = None
-    return found
 
 
 class _Metadata(Protocol):

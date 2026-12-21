@@ -524,10 +524,7 @@ def _run_info() -> tuple[str, ...]:
     They say how pprl was installed, list its packages, and describe the
     computer.
     """
-    packages = _wording.listed(
-        f"{name} {found or msg.INFO_UNKNOWN}"
-        for name, found in _safely_dict(_system.packages).items()
-    )
+    packages = msg.versions(_safely_dict(lambda: running_build().packages))
     memory = _safely(_system.total_memory)
     return (
         msg.INFO_INSTALL(how=msg.installed(_system.known_install())),
@@ -552,7 +549,7 @@ def _data_line(facts: dict, started: float, exit_code: int) -> str:
             "release": RELEASE,
             "install": _system.known_install(),
             "code": _safely(lambda: running_build().code),
-            "packages": _safely(_system.packages),
+            "packages": _safely(lambda: running_build().packages),
             "exit_code": exit_code,
             "seconds": round(time.perf_counter() - started, 2),
             "peak_memory": peak if isinstance(peak, int) else None,

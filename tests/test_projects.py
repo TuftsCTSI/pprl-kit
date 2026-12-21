@@ -893,7 +893,7 @@ def _counted_in_receipts(flow: Flow) -> None:
         for person in flow.protocol.participants
         for facts in _receipt_facts(flow, person).values()
     ]
-    assert {Build(release=f["release"], code=f["code"]) for f in ran} == {
+    assert {Build(f["release"], f["code"], f["packages"]) for f in ran} == {
         running_build()
     }, "Every participant ran the running build, which the data line identifies"
     assert all(f["install"] and f["packages"] for f in ran), ran

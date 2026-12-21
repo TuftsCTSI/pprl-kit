@@ -29,6 +29,7 @@ from tests.helpers import (
     OTHER_BUILD_SHOWN,
     OTHER_CODE,
     OTHER_INSTALL,
+    OTHER_PACKAGES,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
@@ -1261,8 +1262,13 @@ def pprl_cases(
         ),
         "pprl-other-build": (
             "gave a file written by other code of the same release",
-            (msg.FILE_OTHER_CODE, OTHER_BUILD_SHOWN),
+            (msg.FILE_SAME_RELEASE, OTHER_BUILD_SHOWN),
             repacked(name, code=OTHER_CODE, install=OTHER_INSTALL),
+        ),
+        "pprl-other-packages": (
+            "gave a file written with another version of a package",
+            (msg.FILE_SAME_RELEASE, "with numpy 0.0.1)"),
+            repacked(name, packages=OTHER_PACKAGES),
         ),
     }
     return [
@@ -2360,6 +2366,7 @@ INSPECT = [
         (
             described("Release:", "0.0.1"),
             described("Code:", "0123456789ab"),
+            described("Packages:", "numpy 0.0.1"),
             described("Installed:", "with pip, from PyPI"),
         ),
         files={
@@ -2367,6 +2374,7 @@ INSPECT = [
                 "site_a.hashes.pprl",
                 release="0.0.1",
                 code=OTHER_CODE,
+                packages={"numpy": "0.0.1"},
                 install=OTHER_INSTALL,
             )
         },

@@ -383,7 +383,7 @@ def _check_invitation_build(header: dict) -> None:
         _pprl_file.build_of(header),
         header["install"],
         release=msg.BUNDLE_REASONS["release"],
-        code=msg.BUNDLE_REASONS["code"],
+        same_release=msg.BUNDLE_REASONS["same release"],
     )
     if problem is not None:
         raise BundleError(problem)

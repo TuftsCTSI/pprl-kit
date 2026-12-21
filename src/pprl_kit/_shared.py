@@ -15,9 +15,10 @@ from pprl, so any module can use it.
 """
 
 import errno
+import re
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
@@ -178,17 +179,68 @@ def _installed_release() -> str:
 RELEASE = _installed_release()
 
 
+# The packages whose versions affect what pprl computes or how it reads files.
+PACKAGES = ("anyascii", "bitarray", "numpy", "pandas", "PyYAML")
+# The most packages that is_packages allows, far more than pprl records.
+_MOST_PACKAGES = 32
+# A package's name, or its version.
+_PACKAGE_TEXT = re.compile(r"[0-9A-Za-z._+!-]{1,64}")
+
+
+def packages() -> dict[str, str | None]:
+    """Return the version of each package in PACKAGES, or None if not installed.
+
+    >>> sorted(packages()) == sorted(PACKAGES)
+    True
+    """
+    found: dict[str, str | None] = {}
+    for name in PACKAGES:
+        try:
+            found[name] = version(name)
+        except PackageNotFoundError:
+            found[name] = None
+    return found
+
+
+def is_packages(value: object) -> TypeGuard[dict[str, str | None]]:
+    r"""Tell whether ``value`` has the form of what ``packages`` returns.
+
+    A pprl file or a receipt from someone else records one, which messages
+    and the report show, so each name and version is short and plain. The
+    packages may be others than PACKAGES, since another build may record
+    others.
+
+    >>> is_packages({"numpy": "2.5.4", "other": None})
+    True
+    >>> [is_packages(v) for v in (None, {}, {"numpy": 2}, {"numpy": "\x1b[2J"})]
+    [False, False, False, False]
+    """
+    return (
+        isinstance(value, dict)
+        and 0 < len(value) <= _MOST_PACKAGES
+        and all(_is_package_text(name) for name in value)
+        and all(found is None or _is_package_text(found) for found in value.values())
+    )
+
+
+def _is_package_text(value: object) -> bool:
+    """Tell whether ``value`` could be a package's name or version."""
+    return isinstance(value, str) and _PACKAGE_TEXT.fullmatch(value) is not None
+
+
 @dataclass(frozen=True)
 class Build:
-    """A build of pprl: its release and the fingerprint of its code.
+    """A build of pprl: its release, its code's fingerprint and its packages.
 
     Two builds of the same release differ if their code does (see
     _shipped.code_fingerprint), as when one was installed from a changed
-    checkout.
+    checkout. They also differ if the versions of their packages do (see
+    ``packages``), as when one was upgraded after pprl was installed.
     """
 
     release: str
     code: str
+    packages: dict[str, str | None] = field(hash=False)
 
     @property
     def short_code(self) -> str:
@@ -200,22 +252,26 @@ class Build:
 def running_build() -> Build:
     """Return the build of pprl that is running.
 
-    Its code is fingerprinted the first time it is asked for, and only then.
+    Its code is fingerprinted, and its packages are looked up, the first time
+    it is asked for, and only then.
     """
-    return Build(release=RELEASE, code=code_fingerprint())
+    return Build(release=RELEASE, code=code_fingerprint(), packages=packages())
 
 
 def is_other_build(build: Build) -> bool:
     """Tell whether ``build`` differs from the running build.
 
     ``build`` is the build that made a workspace, bundle or file. It differs
-    if its release or its code does.
+    if its release, its code or the version of any of its packages does.
 
+    >>> from dataclasses import replace
     >>> is_other_build(running_build())
     False
-    >>> is_other_build(Build(release="0.0.1", code=running_build().code))
+    >>> is_other_build(replace(running_build(), release="0.0.1"))
     True
-    >>> is_other_build(Build(release=RELEASE, code="0" * 64))
+    >>> is_other_build(replace(running_build(), code="0" * 64))
+    True
+    >>> is_other_build(replace(running_build(), packages={"numpy": "0.0.1"}))
     True
     """
     return build != running_build()

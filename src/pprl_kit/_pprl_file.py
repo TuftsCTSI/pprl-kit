@@ -13,6 +13,7 @@ where it came from, with the same keys for every kind of file:
     {"kind": "hashes", "id": "<random id of this file>",
      "project": "<project id>", "bundle_set": "<bundle set id>",
      "site": "site_a", "release": "3.0.0", "code": "5c1e0f6b...",
+     "packages": {"anyascii": "0.3.3", "numpy": "2.5.4", ...},
      "install": {"kind": "uv tool", "installer": "uv", "source": "pypi"},
      "created": "2026-11-16T10:15:02-05:00",
      "members": [{"name": "hashes", "type": "csv", "rows": 812,
@@ -30,7 +31,8 @@ hashes themselves. zlib's own check, together with the row and column
 counts the header gives for each member, catches a damaged file. The
 random ids in ``inputs`` trace which files it was made from. A file is
 read only by the build that wrote it (see _shared.Build), so the header needs
-no version of its own. The build is its ``release`` and ``code``. ``install``
+no version of its own. The build is its ``release``, its ``code`` and the
+versions of its ``packages``. ``install``
 (see _system.install_method) only helps a message say which copy of pprl it
 was, and is null if it could not be found. It never holds a path, since the
 file is sent to others.
@@ -67,6 +69,7 @@ from ._shared import (
     Build,
     Member,
     UserFacingError,
+    is_packages,
     is_text,
     now,
     running_build,
@@ -137,7 +140,7 @@ RENDER_ROWS = 50_000
 # The header keys every file has.
 _HEADER_KEYS = frozenset(
     {"kind", "id", "project", "bundle_set", "site"}
-    | {"release", "code", "install", "created", "members", "inputs"}
+    | {"release", "code", "packages", "install", "created", "members", "inputs"}
 )
 # The longest header pprl will read. It is far longer than any header pprl
 # writes, but short enough that a file declaring a huge header can't fill the
@@ -279,7 +282,7 @@ class PprlFile:
 
 def build_of(header: dict) -> Build:
     """Return the build of pprl that wrote the file with ``header``."""
-    return Build(release=header["release"], code=header["code"])
+    return Build(header["release"], header["code"], header["packages"])
 
 
 def lineage_of(header: dict) -> dict:
@@ -350,6 +353,7 @@ def write(
         "site": provenance.get("site"),
         "release": build.release,
         "code": build.code,
+        "packages": build.packages,
         "install": _system.known_install(),
         "created": now().isoformat(timespec="seconds"),
         "members": described,
@@ -546,7 +550,7 @@ def verify_build(header: dict, name: str) -> None:
         build_of(header),
         header["install"],
         release=msg.FILE_OTHER_RELEASE,
-        code=msg.FILE_OTHER_CODE,
+        same_release=msg.FILE_SAME_RELEASE,
         name=name,
     )
     if problem is not None:
@@ -690,6 +694,7 @@ def _well_formed(header: dict) -> bool:
         and _RELEASE.fullmatch(header["release"]) is not None
         and isinstance(header["code"], str)
         and _CODE.fullmatch(header["code"]) is not None
+        and is_packages(header["packages"])
         and (header["install"] is None or _system.is_install(header["install"]))
         and _is_moment(header["created"])
         and _are_members(header["members"])

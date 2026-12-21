@@ -82,6 +82,7 @@ HEADER_KEYS = (
     "site",
     "release",
     "code",
+    "packages",
     "install",
     "created",
     "members",
@@ -99,6 +100,7 @@ WRONG = {
         "site": ("long",),
         "release": ("none",),
         "code": ("none",),
+        "packages": ("none", "no_keys"),
         "install": ("true", "no_keys"),
         "created": ("none",),
         "members": ("no_items",),
@@ -261,6 +263,14 @@ BROKEN = {
     "release too long": _set("release", "3" * 65, _header),
     "release not ASCII": _set("release", "3.0.é", _header),
     "code not a fingerprint": _set("code", "0123abc", _header),
+    "packages not versions": _set("packages", {"numpy": 2}, _header),
+    "a version with a control character": _set(
+        "packages", {"numpy": "\x1b[2J"}, _header
+    ),
+    "a package that is a path": _set("packages", {"/home/a": "1"}, _header),
+    "too many packages": _set(
+        "packages", {f"package{n}": "1" for n in range(1000)}, _header
+    ),
     "install with a path": _set(
         "install", OTHER_INSTALL | {"wheel": "/home/a.whl"}, _header
     ),
@@ -386,7 +396,7 @@ class TestBrokenHeaders:
                 _pprl_file.read(path, lazy=lazy)
             text = str(problem.value)
             assert shows(
-                msg.FILE_OTHER_CODE if same_release else msg.FILE_OTHER_RELEASE, text
+                msg.FILE_SAME_RELEASE if same_release else msg.FILE_OTHER_RELEASE, text
             ), text
             assert f"pprl-kit {release} {OTHER_BUILD_SHOWN})" in text, text
             running = (
@@ -394,7 +404,29 @@ class TestBrokenHeaders:
             )
             assert running in text, text
             read = _pprl_file.read(path, check_build=False, lazy=lazy)
-            assert read.build == Build(release=release, code=OTHER_CODE)
+            assert read.build == Build(release, OTHER_CODE, header["packages"])
+
+    def test_other_packages(self, tmp_path: Path) -> None:
+        """A file from the same code with another package version is refused.
+
+        The message gives both versions of that package, and no others. The
+        other build need not record the same packages as this one.
+        """
+        header, parts = _valid(tmp_path)
+        ours = running_build().packages
+        path = _framed(
+            tmp_path / "other.pprl",
+            header | {"packages": ours | {"numpy": "0.0.1", "more": "7.0"}},
+            parts,
+        )
+        with pytest.raises(PprlFileError) as problem:
+            _pprl_file.read(path)
+        text = str(problem.value)
+        assert shows(msg.FILE_SAME_RELEASE, text), text
+        assert "with numpy 0.0.1, more 7.0)" in text, text
+        assert f"numpy {ours['numpy']}" in text, text
+        assert "the same release with different packages" in text, text
+        assert "pandas" not in text, text
 
     def test_same_build_installed_otherwise(self, tmp_path: Path) -> None:
         """A file is read however the build that wrote it was installed."""

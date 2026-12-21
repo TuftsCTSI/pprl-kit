@@ -384,6 +384,12 @@ INPUTS = {
             "A file written by another build of pprl",
             ("pack", "inspect"),
         ),
+        Input(
+            "pprl-other-packages",
+            "pprl files",
+            "A file written with another version of a package",
+            ("pack",),
+        ),
         Input("header-only", "File contents", "Header but no rows", "contents"),
         Input("missing-column", "File contents", "Required column missing", "contents"),
         Input("duplicate-id", "File contents", "Duplicate id", "contents"),

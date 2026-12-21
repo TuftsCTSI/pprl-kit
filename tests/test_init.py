@@ -19,6 +19,7 @@ from pprl_kit._io import write_text
 from pprl_kit._shared import HASH_COLUMNS, Member
 from tests.helpers import (
     OTHER_CODE,
+    OTHER_PACKAGES,
     PROJECT_SETTINGS,
     TEST_SET,
     coordinator_workspace,
@@ -337,7 +338,11 @@ class TestRefusing:
         path = downloads / INVITATION
         valid = path.read_bytes()
         others = []
-        for changes in ({"release": "0.0.1"}, {"code": OTHER_CODE}):
+        for changes in (
+            {"release": "0.0.1"},
+            {"code": OTHER_CODE},
+            {"packages": OTHER_PACKAGES},
+        ):
             rewrite_header(path, **changes)
             others.append(path.read_bytes())
             path.write_bytes(valid)
@@ -359,7 +364,7 @@ class TestRefusing:
             (valid[:-20], msg.BUNDLE_REASONS["not an invitation"]()),
             *((data, msg.BUNDLE_REASONS["not an invitation"]()) for data in unusable),
             (others[0], msg.BUNDLE_REASONS["release"]),
-            (others[1], msg.BUNDLE_REASONS["code"]),
+            *((data, msg.BUNDLE_REASONS["same release"]) for data in others[1:]),
         ):
             path.write_bytes(data)
             rc, output = _init(downloads)

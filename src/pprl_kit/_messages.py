@@ -31,7 +31,7 @@ there.
 from typing import TYPE_CHECKING
 
 from ._shared import ordered_roles
-from ._wording import ESCALATES, SETTINGS, Message, begin_section, listed_and
+from ._wording import ESCALATES, SETTINGS, Message, begin_section, listed, listed_and
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -269,20 +269,31 @@ MARKER_DAMAGED = Message(
     kind=ESCALATES,
 )
 # A build of pprl: its release, the start of its code's fingerprint, how it was
-# installed (see installed), and in BUILD_AT, the folder that holds it.
-BUILD = Message("pprl-kit {release} (code {code}, installed {how})")
-BUILD_AT = Message("pprl-kit {release} (code {code}, installed {how}, in {location})")
+# installed (see installed), in BUILD_AT, the folder that holds it, and any
+# packages whose versions differ from the other build's (see BUILD_PACKAGES).
+BUILD = Message("pprl-kit {release} (code {code}, installed {how}{packages})")
+BUILD_AT = Message(
+    "pprl-kit {release} (code {code}, installed {how}, in {location}{packages})"
+)
+BUILD_PACKAGES = Message(", with {packages}")
+# What differs between two builds of the same release, by whether their code
+# does and whether their packages do.
+BUILD_DIFFERENCES = {
+    (True, False): "different code",
+    (False, True): "different packages",
+    (True, True): "different code and packages",
+}
 _OTHER_RELEASE = "This workspace was made by {made_by}, but this is {running}."
-_OTHER_CODE = (
+_SAME_RELEASE = (
     "This workspace was made by {made_by}, but this is {running}: the same "
-    "release with different code."
+    "release with {difference}."
 )
 WORKSPACE_OTHER_RELEASE = Message(
     _OTHER_RELEASE,
     "Install the release your guide names.",
 )
-WORKSPACE_OTHER_CODE = Message(
-    _OTHER_CODE,
+WORKSPACE_SAME_RELEASE = Message(
+    _SAME_RELEASE,
     "Install pprl-kit again as your guide says, then run the command again.",
     kind=ESCALATES,
 )
@@ -381,7 +392,7 @@ DESTROY_NOTE_MARKER = (
 )
 DESTROY_UNKNOWN_OWNER = "an unknown role"
 DESTROY_NOTE_RELEASE = Message(_OTHER_RELEASE)
-DESTROY_NOTE_CODE = Message(_OTHER_CODE)
+DESTROY_NOTE_SAME_RELEASE = Message(_SAME_RELEASE)
 # Who receives what each role sends.
 SENT_TO = {
     "link": "the link agent",
@@ -635,9 +646,9 @@ BUNDLE_REASONS = {
     "not a bundle": Message("it is not a pprl bundle"),
     "not an invitation": Message("it is not a pprl invitation"),
     "release": Message("it was written by {made_by}, but this is {running}"),
-    "code": Message(
+    "same release": Message(
         "it was written by {made_by}, but this is {running}: the same release "
-        "with different code"
+        "with {difference}"
     ),
     "other workspace": Message(
         "it is for another project, role or site than this workspace"
@@ -712,6 +723,10 @@ REPORT_UNUSED = {
         "{owner}, from a workspace whose keys are not the public keys saved here"
     ),
     "other build": Message("{owner}, written by another build of pprl-kit"),
+    "other packages": Message(
+        "{owner}, written by another build of pprl-kit, with {theirs} where "
+        "this one has {ours}"
+    ),
 }
 REPORT_WHOLE_TABLE = "all"
 REPORT_TOTAL = "Total"
@@ -869,6 +884,15 @@ def installed(method: object) -> str:
         return INSTALL_UNKNOWN
     values = dict.fromkeys(("installer", "wheel", "host", "commit"), "") | method
     return f"{kind(**values)}, {source(**values)}"
+
+
+def versions(packages: dict[str, str | None]) -> str:
+    """List packages with their versions, as _shared.packages gives them.
+
+    >>> versions({"numpy": "2.5.4", "pandas": None})
+    'numpy 2.5.4, pandas unknown'
+    """
+    return listed(f"{name} {found or INFO_UNKNOWN}" for name, found in packages.items())
 
 
 INFO_PACKAGES = Message("packages: {packages}")
@@ -1103,9 +1127,9 @@ FILE_OTHER_RELEASE = Message(
     "{name} was written by {made_by}, but this is {running}.",
     kind=ESCALATES,
 )
-FILE_OTHER_CODE = Message(
+FILE_SAME_RELEASE = Message(
     "{name} was written by {made_by}, but this is {running}: the same release "
-    "with different code.",
+    "with {difference}.",
     kind=ESCALATES,
 )
 FILE_OTHER_PROJECT = Message(
@@ -1883,6 +1907,7 @@ INSPECT_LABELS = {
     "release": "Release:",
     "code": "Code:",
     "install": "Installed:",
+    "packages": "Packages:",
     "created": "Written:",
     "member": "Holds:",
     "bits": "Bits:",

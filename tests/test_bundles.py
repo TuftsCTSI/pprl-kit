@@ -30,6 +30,7 @@ from tests.helpers import (
     LINKAGE,
     MERGE_TABLES,
     OTHER_CODE,
+    OTHER_PACKAGES,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SYNTH_FIELDS,
@@ -358,7 +359,8 @@ class TestReadingBundles:
         ("changes", "says"),
         [
             ({"release": "0.0.1"}, msg.FILE_OTHER_RELEASE),
-            ({"code": OTHER_CODE}, msg.FILE_OTHER_CODE),
+            ({"code": OTHER_CODE}, msg.FILE_SAME_RELEASE),
+            ({"packages": OTHER_PACKAGES}, msg.FILE_SAME_RELEASE),
         ],
     )
     def test_other_build(self, tmp_path: Path, changes: dict, says: Message) -> None:
