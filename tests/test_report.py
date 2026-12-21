@@ -1,15 +1,17 @@
 """Test which receipts the final report uses, and how it shows counts."""
 
 import json
+import math
+import re
 from typing import TYPE_CHECKING
 
 import pytest
 
 from pprl_kit import _report
 from pprl_kit._io import write_text
-from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_UNUSED
+from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_TIMES, REPORT_UNUSED
 from pprl_kit._people import read_people
-from pprl_kit._shared import running_build
+from pprl_kit._shared import now, running_build
 from pprl_kit._ui import Recorded, record
 from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with_sites
 
@@ -163,6 +165,13 @@ def _logged(command: str, exit_code: int = 0, build: dict | None = None) -> str:
     return text
 
 
+def _with_facts(logged: str, facts: dict) -> str:
+    """Return the record ``logged`` with ``facts`` in place of its own."""
+    before, lead, rest = logged.partition(_report._facts.LEAD)
+    line, end, after = rest.partition("\n")
+    return before + lead + json.dumps(json.loads(line) | facts) + end + after
+
+
 def _received(folder: Path, *runs: str) -> _report._Received:
     """Read site_a's receipt, which holds ``runs``, as pprl report does."""
     write_text(folder / "site_a.receipt.txt", "".join(runs))
@@ -215,3 +224,45 @@ def test_other_build_refused(tmp_path: Path) -> None:
     )
     assert not received.unused, received.unused
     assert "hash" in received.used["site_a"].ran, received.used
+
+
+@pytest.mark.parametrize(
+    ("damaged", "took"),
+    [
+        ({"seconds": math.inf}, ""),
+        ({"seconds": math.nan}, ""),
+        ({"seconds": 1e300}, ""),
+        ({"seconds": 10**30}, ""),
+        ({"seconds": -5}, ""),
+        ({"seconds": "5"}, ""),
+        ({"seconds": [5]}, ""),
+        ({"seconds": True}, ""),
+        ({"seconds": None}, ""),
+        ({"started": "9999-12-31T23:59:59-12:00"}, "5 s"),
+        ({"started": "0001-01-01T00:00:00+14:00"}, "5 s"),
+        ({"started": "yesterday"}, "5 s"),
+    ],
+    ids=str,
+)
+def test_impossible_times(tmp_path: Path, damaged: dict, took: str) -> None:
+    """A time that cannot be right is left blank, and the receipt is still used.
+
+    The times of an earlier run are not shown in its place.
+    """
+
+    def timeline(*runs: str) -> str:
+        data = _linked(3, 0, (9, 9), SITES)
+        data.received = _received(tmp_path, *runs)
+        (tmp_path / "site_a.receipt.txt").unlink()
+        assert not data.received.unused, data.received.unused
+        zone = _report._zone(data, now())
+        assert zone, "The timeline's offset from UTC"
+        return _report._timeline(data)
+
+    usual = {"started": "2026-01-15T12:00:00+00:00", "seconds": 5}
+    good = _with_facts(_logged("hash"), usual)
+    row = f'"{REPORT_TIMES["hash"]}", "site_a", '
+    assert re.search(row + r'"2026-01-1\d \d\d:\d\d", "5 s"', timeline(good))
+    bad = [_with_facts(_logged(c), usual | damaged) for c in ("hash", "destroy")]
+    shown = timeline(good, *bad)
+    assert f'{row}"", "{took}"' in shown, shown

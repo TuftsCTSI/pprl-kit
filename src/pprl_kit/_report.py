@@ -89,6 +89,9 @@ _RECEIPT = re.compile(rf"({_names.PATTERN})\.receipt(?:_\d+)?\.txt")
 _OWN = "(report)"
 # The keys of pprl destroy's data line that name the workspace it destroyed.
 _RECORD = ("project", "bundle_set", "key_fingerprints")
+# The most seconds that a run can plausibly take: a year. A data line that
+# gives more is damaged, and its run time is not shown.
+_LONGEST_RUN = 365 * 24 * 60 * 60
 
 
 @dataclass
@@ -96,8 +99,10 @@ class _Runs:
     """What one participant's receipts, or the coordinator's log, hold.
 
     ``ran`` holds the data line of the last successful run of each command,
-    by command, and ``finished`` when that run ended, on the participant's
-    computer. ``owners`` holds the participant named in each data line.
+    by command, ``took`` how many seconds that run took, and ``finished`` when
+    it ended, by the clock of the participant's computer. Each time is None
+    if the data line does not give a possible one. ``owners`` holds the
+    participant named in each data line.
     ``records`` holds what each data line of pprl destroy says of the
     workspace's project and bundle set, and ``fingerprints`` the fingerprint
     of each role's key, by role, as any data line gives it, leaving out what
@@ -108,7 +113,8 @@ class _Runs:
     """
 
     ran: dict[str, dict] = field(default_factory=dict)
-    finished: dict[str, datetime] = field(default_factory=dict)
+    took: dict[str, float | None] = field(default_factory=dict)
+    finished: dict[str, datetime | None] = field(default_factory=dict)
     destroyed: datetime | None = None
     owners: set = field(default_factory=set)
     records: dict[str, set] = field(default_factory=dict)
@@ -122,7 +128,28 @@ def _moment(value: object) -> datetime | None:
         moment = datetime.fromisoformat(value) if isinstance(value, str) else None
     except ValueError:
         return None
-    return moment if moment and moment.utcoffset() is not None else None
+    return _after(moment, 0) if moment and moment.utcoffset() is not None else None
+
+
+def _after(moment: datetime, seconds: float) -> datetime | None:
+    """Return the local time ``seconds`` after ``moment``.
+
+    Return None if that is not a date that this computer can show.
+    """
+    try:
+        return (moment + timedelta(seconds=seconds)).astimezone()
+    except OverflowError, ValueError, OSError:  # which one depends on the system
+        return None
+
+
+def _duration(value: object) -> float | None:
+    """Read how many seconds a run took, as its data line gives it.
+
+    Return None if it is not a number, or not a plausible one.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return value if 0 <= value <= _LONGEST_RUN else None  # NaN is neither
 
 
 def _read_runs(texts: Iterable[str]) -> _Runs:
@@ -191,10 +218,11 @@ def _read_run(runs: _Runs, facts: dict) -> None:
             runs.destroyed = started
         return
     runs.ran[command] = facts
-    if started is not None:
-        runs.finished[command] = started + timedelta(
-            seconds=float(facts.get("seconds") or 0)
-        )
+    took = _duration(facts.get("seconds"))
+    runs.took[command] = took
+    runs.finished[command] = (
+        None if started is None or took is None else _after(started, took)
+    )
 
 
 @dataclass
@@ -785,8 +813,9 @@ def _not_received(data: _Data, role: str) -> str:
     return f"#missing: the receipt of {_text(data.label(data.holder(role)))}."
 
 
-def _took(seconds: object) -> str:
-    if not isinstance(seconds, int | float):
+def _took(seconds: float | None) -> str:
+    """Write how long a run took, if known."""
+    if seconds is None:
         return ""
     whole = round(seconds)
     if whole < 60:  # noqa: PLR2004 (a minute)
@@ -807,7 +836,7 @@ def _zone(data: _Data, generated: datetime) -> str:
     times lists the offset of ``generated``.
     """
     participants = list(data.ran_by().values())
-    moments = [m for runs in participants for m in runs.finished.values()]
+    moments = [m for runs in participants for m in runs.finished.values() if m]
     moments += [runs.destroyed for runs in participants if runs.destroyed]
     local = [m.astimezone() for m in moments] or [generated]
     return listed_and(sorted({utc_offset(m) for m in local}))
@@ -837,9 +866,8 @@ def _timeline(data: _Data) -> str:
             if runs is None:
                 finished, took = "missing", "missing"
             else:
-                ran = runs.ran.get(command, {})
                 finished = _literal(_at(runs.finished.get(command)))
-                took = _literal(_took(ran.get("seconds")))
+                took = _literal(_took(runs.took.get(command)))
             rows.append([_literal(label), _literal(data.label(owner)), finished, took])
     for i, owner in enumerate(data.others()):
         runs = participants.get(owner)
