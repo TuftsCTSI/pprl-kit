@@ -12,6 +12,7 @@ fail, and the case should be updated to the new behavior, without its
 """
 
 import io
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -985,6 +986,12 @@ INVITE = [
                 "named a field study_id",
                 (msg.FIELD_RESERVED, "a field named study_id"),
                 {"fields": {"study_id": FIELDS["dob"] | {"share": 1}}},
+            ),
+            (
+                "wrong-type",
+                "named a field with a date, which YAML reads as other than text",
+                (msg.FIELDS_NOT_TEXT, "are not: 2024-01-01"),
+                {"fields": {date(2024, 1, 1): FIELDS["dob"] | {"share": 1}}},
             ),
             (
                 "project",

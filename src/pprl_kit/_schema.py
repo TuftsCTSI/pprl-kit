@@ -129,8 +129,9 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
     whether it is required true or false. The shares add up to 1. Each field
     has exactly ``keys``: without "share", as a site's invitation gives them,
-    there are no shares to add up. No field may be named study_id, the
-    column that pprl hash adds beside the fields.
+    there are no shares to add up. Each field's name is text, since it is
+    the name of a column, and no field may be named study_id, the column
+    that pprl hash adds beside the fields.
 
     >>> field = {"type": "date", "share": 0.25, "required": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
@@ -146,6 +147,9 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     problems = []
     if len(fields) > MOST_FIELDS:
         problems.append(msg.FIELDS_TOO_MANY(most=MOST_FIELDS, count=len(fields)))
+    if untexted := [name for name in fields if not isinstance(name, str)]:
+        names = _wording.supplied_list(map(_written, untexted))
+        problems.append(msg.FIELDS_NOT_TEXT(fields=names))
     for name, field in fields.items():
         shown_name = _wording.supplied(name)
         place = msg.PLACE_FIELD(field=shown_name)
@@ -163,6 +167,15 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
             shown_total = _wording.supplied(str(round(total, 9)))
             problems.append(msg.FIELD_SHARES_TOTAL(total=shown_total))
     return problems
+
+
+def _written(name: object) -> str:
+    """Write a field name that YAML did not read as text, as it was written.
+
+    >>> [_written(name) for name in (2024, 1.5, True, None)]
+    ['2024', '1.5', 'true', 'null']
+    """
+    return "null" if name is None else _wording.shown(name)
 
 
 def _share(field: object) -> float | None:
