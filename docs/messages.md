@@ -51,6 +51,16 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | pprl stopped because of an unexpected problem: {kind} in {place} (incident {code}, pprl-kit {version}). Nothing it was writing was kept. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | pprl stopped because of an unexpected problem (incident {code}, pprl-kit {version}): {trace}. | Send this message to the coordinator by encrypted email. |
 
+## pprl's installation
+
+| Message | [IDEA] |
+| --- | --- |
+| pprl is running from {code}, which is {code_release}, but the metadata installed at {metadata} is for pprl-kit {release} in {described}. | Run uv run pprl in {checkout} instead: it installs that checkout's own metadata. |
+| pprl is running from {code}, which is {code_release}, but the metadata installed at {metadata} is for pprl-kit {release} in {described}. | Remove the copy of pprl at {code}, so that the pprl-kit installed in {described} runs. |
+| pprl is running from {code}, which is {code_release}, but the metadata installed at {metadata} is for pprl-kit {release} in {described}. | Remove {metadata}: {described} no longer holds the pprl it was installed with. |
+| pprl is running from {code}, which is {code_release}, but no metadata for pprl-kit is installed. | Run uv run pprl in {checkout} instead: it installs that checkout's own metadata. |
+| pprl is running from {code}, which is {code_release}, but no metadata for pprl-kit is installed. | Remove the copy of pprl at {code}, and install pprl-kit as your guide says. |
+
 ## Workspace
 
 | Message | [IDEA] |

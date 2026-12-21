@@ -25,7 +25,7 @@ import argcomplete
 import yaml
 from colorama import Fore, Style
 
-from . import _bundle, _pprl_file, _wording
+from . import _bundle, _installation, _pprl_file, _wording
 from . import _messages as msg
 from ._commands import COMMANDS as ROLE_COMMANDS
 from ._commands import FILES, SITE
@@ -495,6 +495,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     If ``argv`` is not given, use the program's own command line.
 
+    Before any command line, even the version, pprl checks that its installed
+    metadata belongs to the code that is running, and refuses to run if not.
+
     Some command lines run outside a workspace and are not logged: help, the
     version, pprl on its own, the _OUTSIDE commands, and an unknown command
     typed outside a workspace. Every other command runs in the workspace it
@@ -513,6 +516,9 @@ def _main(argv: list[str]) -> int:
     """Run the pprl command line ``argv`` (see ``main``)."""
     parser = _build_parser()
     argcomplete.autocomplete(parser)
+    refusal = _installation.check()
+    if refusal is not None:
+        return fail(refusal)
     logged = command_line(parser.prog, argv, _COMMANDS)
 
     def parsed(marker: Marker | None, bundle: dict | None) -> int:

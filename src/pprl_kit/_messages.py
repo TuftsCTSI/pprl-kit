@@ -217,6 +217,44 @@ UNEXPECTED_UNLOGGED = Message(
 )
 
 # ---------------------------------------------------------------------------
+begin_section("pprl's installation")
+# ---------------------------------------------------------------------------
+
+# pprl's release comes from the metadata that installing it left on Python's
+# path. Before any command, pprl checks that this metadata belongs to the code
+# that is running, and refuses to run if not. Each fix removes the copy that
+# is left over, or runs pprl from the checkout that is running.
+RELEASE_UNKNOWN = "an unknown release"
+_OTHER_METADATA = (
+    "pprl is running from {code}, which is {code_release}, but the metadata "
+    "installed at {metadata} is for pprl-kit {release} in {described}."
+)
+_NO_METADATA = (
+    "pprl is running from {code}, which is {code_release}, but no metadata for "
+    "pprl-kit is installed."
+)
+_RUN_CHECKOUT = (
+    "Run uv run pprl in {checkout} instead: it installs that checkout's own metadata."
+)
+OTHER_METADATA_CHECKOUT = Message(_OTHER_METADATA, _RUN_CHECKOUT)
+# The running code is a copy that was put ahead of the installed pprl-kit.
+OTHER_METADATA_COPY = Message(
+    _OTHER_METADATA,
+    "Remove the copy of pprl at {code}, so that the pprl-kit installed in "
+    "{described} runs.",
+)
+# The code the metadata was installed with has gone.
+STALE_METADATA = Message(
+    _OTHER_METADATA,
+    "Remove {metadata}: {described} no longer holds the pprl it was installed with.",
+)
+NO_METADATA_CHECKOUT = Message(_NO_METADATA, _RUN_CHECKOUT)
+NO_METADATA = Message(
+    _NO_METADATA,
+    "Remove the copy of pprl at {code}, and install pprl-kit as your guide says.",
+)
+
+# ---------------------------------------------------------------------------
 begin_section("Workspace")
 # ---------------------------------------------------------------------------
 
