@@ -1384,8 +1384,8 @@ XOR_FOLDS_TOO_MANY = Message(
     kind=SETTINGS,
 )
 RECORD_SALT_LENGTH_INVALID = Message(
-    "The `length` of `record_salt` should be a whole number of 1 or more, or "
-    "`null`, but is {value}.",
+    "The `length` of `record_salt` should be a whole number from 1 to {hi}, "
+    "or `null`, but is {value}.",
     "Give the number of characters to use, such as `length: 3`, or write "
     "`length: null` to use the whole value.",
     kind=SETTINGS,

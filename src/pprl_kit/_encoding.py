@@ -66,6 +66,10 @@ RECORD_SALT_KEYS = ("field", "length")
 HASH_LENGTH_MIN = 64
 HASH_LENGTH_MAX = 65_536
 FILL_MAX = 0.98
+# The most characters of a field that `record_salt` salts with. Salting with
+# more of a value is no different from salting with all of it, which a
+# `length` of null says.
+RECORD_SALT_LENGTH_MAX = 64
 
 # HKDF's info: a fixed label that ties the keys to this use. It is not a
 # secret, and every project uses the same one; each project's own secret,
@@ -188,7 +192,8 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
     """Check `record_salt`, which must be None or a block of RECORD_SALT_KEYS.
 
     Its ``field`` must be in every one of ``share_sets``. Its ``length`` must
-    be a whole number above 0, or None for the field's whole value.
+    be a whole number from 1 to RECORD_SALT_LENGTH_MAX, or None for the
+    field's whole value.
     """
     if value is None:
         return
@@ -204,11 +209,14 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
             Label.RECORD_SALT,
             msg.RECORD_SALT_NOT_A_FIELD(value=_wording.supplied(_wording.shown(field))),
         )
-    if length is not None and not (is_whole_number(length) and length >= 1):
+    if length is not None and not (
+        is_whole_number(length) and 1 <= length <= RECORD_SALT_LENGTH_MAX
+    ):
         ctx.fail(
             Label.RECORD_SALT,
             msg.RECORD_SALT_LENGTH_INVALID(
-                value=_wording.supplied(_wording.shown(length))
+                value=_wording.supplied(_wording.shown(length)),
+                hi=RECORD_SALT_LENGTH_MAX,
             ),
         )
 

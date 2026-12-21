@@ -21,6 +21,7 @@ import yaml
 
 from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
+from pprl_kit._encoding import RECORD_SALT_LENGTH_MAX
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
 from pprl_kit._merge_rules import LARGEST_NUMBER
@@ -812,6 +813,37 @@ INVITE = [
         "gave a record salt of no length",
         (msg.RECORD_SALT_LENGTH_INVALID, "is 0"),
         config={"hashing": HASHING | {"record_salt": {"field": "zip", "length": 0}}},
+    ),
+    *(
+        Case(
+            "invite",
+            "project",
+            f"gave a record salt of {what}",
+            INVITED,
+            config={
+                "hashing": HASHING | {"record_salt": {"field": "zip", "length": length}}
+            },
+            accepted=True,
+        )
+        for what, length in (
+            ("the most characters allowed", RECORD_SALT_LENGTH_MAX),
+            ("the whole value", None),
+        )
+    ),
+    Case(
+        "invite",
+        "out-of-range",
+        "gave a record salt longer than allowed",
+        (
+            msg.RECORD_SALT_LENGTH_INVALID,
+            f"from 1 to {RECORD_SALT_LENGTH_MAX}",
+            f"is {RECORD_SALT_LENGTH_MAX + 1}.",
+            "`length: null`",
+        ),
+        config={
+            "hashing": HASHING
+            | {"record_salt": {"field": "zip", "length": RECORD_SALT_LENGTH_MAX + 1}}
+        },
     ),
     Case(
         "invite",
