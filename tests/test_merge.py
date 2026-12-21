@@ -614,6 +614,45 @@ class TestPartitionedTables:
             (value, "5")
         ]
 
+    @pytest.mark.parametrize("rows", [1, 0], ids=["one partition", "no partition"])
+    def test_columns_of_every_partition(self, tmp_path: Path, rows: int) -> None:
+        """A merged table has the columns of every partition, with rows or without.
+
+        A column that only a partition with no rows keeps is written empty. A
+        table with no rows at any site is unpacked as a header alone.
+        """
+        case = MergeCase(tmp_path).link(*ONE_PERSON)
+        for site, study_id, status in (("site_a", "p1", "3"), ("site_b", "p2", "5")):
+            exported = pd.DataFrame(
+                {
+                    "study_id": [study_id],
+                    "metric": ["PS"],
+                    "grade": ["9"],
+                    "status": [status],
+                }
+            )
+            case.table("metrics", site, exported.head(rows))
+        drop = {"drop": True}
+        partitions = {
+            "CVR": {"grade": ranked("highest", "grade"), "status": drop},
+            "PS": {"grade": drop, "status": ranked("highest", "status")},
+        }
+        rc = case.run(
+            {
+                "metrics": {
+                    "primary_key": ["person_id", "metric"],
+                    "partition_by": "metric",
+                    "partitions": {
+                        value: {"columns": rules} for value, rules in partitions.items()
+                    },
+                }
+            }
+        )
+        assert rc == 0
+        result = case.output("metrics")
+        assert list(result.columns) == ["person_id", "metric", "grade", "status"]
+        assert result.to_numpy().tolist() == [["1", "PS", "", "5"]][:rows]
+
 
 # ---------------------------------------------------------------------------
 # Missing values
