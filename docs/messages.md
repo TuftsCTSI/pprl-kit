@@ -401,7 +401,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {strategy} in the rule for {column} compares {compared}, which the data does not have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column of the table.) |
 | {column} takes its value from the same row as {target}, which has no rule. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column that has `prefer`.) |
 | {column} takes its value from the same row as {target}, which has no `prefer`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column that has `prefer`.) |
-| highest needs numbers, but {column} has {count:value(s)} other than numbers, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct those values, or use another strategy.) |
+| a number from -{most} to {most} |  |
+| highest needs each value to be {needs}, but {column} has {count:value(s)} that it can't compare, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct those values, or use another strategy.) |
 | {strategy} needs dates, but {column} has {count:value(s)} other than dates written yyyy-mm-dd, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each date as yyyy-mm-dd, without a time, in the site files.) |
 | top_ordinal in the rule for {column} needs `scale`: a list of its values, lowest first. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `scale: [low, medium, high]`.) |
 | {column} has {count:value(s)} not on the `scale` of top_ordinal, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add every value the data uses to `scale`, or correct the data.) |

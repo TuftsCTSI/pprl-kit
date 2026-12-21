@@ -22,6 +22,7 @@ import yaml
 from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
+from pprl_kit._merge_rules import LARGEST_NUMBER
 from pprl_kit._people import MOST_SITES
 from pprl_kit._schema import MOST_FIELDS
 from tests.helpers import (
@@ -1430,6 +1431,13 @@ HASH = [
     ),
     Case(
         "hash",
+        "bad-format",
+        "gave numbers too large for highest to compare",
+        (msg.SELECT_VALUES_BAD, "rows 3, 4", "run pprl hash again"),
+        **exported(f"person_id,score\n1,5\n2,{LARGEST_NUMBER + 1}\n3,inf\n"),
+    ),
+    Case(
+        "hash",
         "missing-column",
         "gave a table without its score column",
         (msg.MISSING_COLUMNS, "missing the column score"),
@@ -2281,6 +2289,13 @@ MERGE = [
         "used highest on text",
         (msg.VALUES_NOT_NUMBERS, "in site_a.tables.pprl, table scores."),
         files=site_table("site_a", lambda df: df.assign(score="text")),
+    ),
+    Case(
+        "merge",
+        "merge-config",
+        "used highest on numbers too large for it to compare",
+        (msg.VALUES_NOT_NUMBERS, "in site_a.tables.pprl, table scores."),
+        files=site_table("site_a", lambda df: df.assign(score=str(LARGEST_NUMBER + 1))),
     ),
     Case(
         "merge",

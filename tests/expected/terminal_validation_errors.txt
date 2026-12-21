@@ -1,4 +1,4 @@
-[FAIL] scores: tables/scores.csv has 1 row whose score is not a number: row 2 (the header is row 1).
+[FAIL] scores: tables/scores.csv has 1 row whose score is not a number from -10,000,000,000,000 to 10,000,000,000,000: row 2 (the header is row 1).
 [FAIL] patients file: Cannot find the patient file patients.csv in this workspace.
 [STOP] Nothing was written.
 [IDEA] scores: Correct the export, leaving any unknown value empty, then run pprl hash again.

@@ -46,6 +46,7 @@ from pprl_kit._io import (
     write_text,
 )
 from pprl_kit._link import _candidate_pairs, _comparing
+from pprl_kit._merge_rules import STRATEGIES
 from pprl_kit._project import site_tables
 from pprl_kit._rules import in_order
 from pprl_kit._schema import MOST_FIELDS, field_problems
@@ -1406,8 +1407,9 @@ class TestSelection:
         write_text(people, "person_id,born,x\n1,1990,\n2,,\n", replace=True)
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 1, output
+        number = STRATEGIES["highest"].needs
         for text in (
-            "1 row whose value is not a number (where kind is score): row 6 (",
+            f"1 row whose value is not {number} (where kind is score): row 6 (",
             "1 row whose value is not one of low, high (where kind is level): row 7 (",
             "1 row whose day is not a date written yyyy-mm-dd (where kind is level)",
             "1 row whose kind is not one of score, level: row 8 (",

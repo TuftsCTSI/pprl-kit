@@ -618,6 +618,7 @@ def _check_prefer(
             sites,
             table_name=table_name,
             strategy=strategy.name,
+            needs=strategy.needs,
             column=settings["column"],
         )
 
