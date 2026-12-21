@@ -22,6 +22,7 @@ import yaml
 from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
+from pprl_kit._people import MOST_SITES
 from tests.helpers import (
     HASHING,
     LINKAGE,
@@ -987,6 +988,21 @@ INVITE = [
         "named one site",
         (msg.SITES_TOO_FEW, "names 1."),
         config=with_sites(["site_a"]),
+    ),
+    Case(
+        "invite",
+        "project",
+        "named the most sites allowed",
+        INVITED,
+        config=with_sites([f"site_{n}" for n in range(MOST_SITES)]),
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "named too many sites",
+        (msg.SITES_TOO_MANY, f"names {MOST_SITES + 1}."),
+        config=with_sites([f"site_{n}" for n in range(MOST_SITES + 1)]),
     ),
     Case(
         "invite",

@@ -142,9 +142,10 @@ _HEADER_KEYS = frozenset(
     {"kind", "id", "project", "bundle_set", "site"}
     | {"release", "code", "packages", "install", "created", "members", "inputs"}
 )
-# The longest header pprl will read. It is far longer than any header pprl
-# writes, but short enough that a file declaring a huge header can't fill the
-# memory.
+# The longest header pprl will read. It is longer than any header pprl writes,
+# but short enough that a file declaring a huge header can't fill the memory.
+# The longest is a merged file's, which grows with the square of the number of
+# sites (see _people.MOST_SITES).
 MAX_HEADER = 1 << 20
 # How deeply a header's ``inputs`` may nest. The longest real chain is 5
 # (prepared, hashes, linkage, tables, merged).

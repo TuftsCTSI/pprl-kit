@@ -131,7 +131,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | In `people`, {who} holds no role and no site. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give the person a `role` or a `site`, or remove the entry.) |
 | `role` should be one of {allowed}, but {who} has {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write one role, such as `role: link`.) |
 | More than one person has the same email address, ignoring upper and lower case: {who}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each person once, with every role and site they hold.) |
-| `people` should name 2 or more sites, but names {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each site's participant a `site`, such as `site: site_a`.) |
+| `people` should name {fewest} or more sites, but names {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each site's participant a `site`, such as `site: site_a`.) |
+| `people` should name {most} or fewer sites, but names {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove sites from `people`, or divide them between projects.) |
 | Nobody in `people` holds the {roles:role(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each to one person, such as `role: link`.) |
 | `people` gives the {roles:role(s)}, which a project with `output: {output}` doesn't have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove each one from `people`, or write another `output`.) |
 | More than one person in `people` holds the {roles:role(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each role to one person only.) |

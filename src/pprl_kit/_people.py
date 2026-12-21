@@ -53,8 +53,12 @@ COMBINATIONS: dict[frozenset[Role], Message | None] = {
     frozenset({Role.COORDINATOR, Role.SITE}): msg.RISK_COORDINATOR_SITE,
     frozenset({Role.LINK, Role.MERGE}): msg.RISK_LINK_MERGE,
 }
-# The fewest sites a project can have.
+# The fewest and the most sites a project can have. The merged file's header
+# names every site's hash file once for each site, so it grows with the square
+# of their number. With the most sites, and the longest names, it must stay
+# well under _pprl_file.MAX_HEADER.
 FEWEST_SITES = 2
+MOST_SITES = 50
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 
 
@@ -176,7 +180,10 @@ def _check_sites(ctx: ValidationContext, people: list) -> bool:
     if not check_names(ctx, Label.SITES, names, SITE):
         return False
     if len(names) < FEWEST_SITES:
-        ctx.fail(Label.SITES, msg.SITES_TOO_FEW(count=len(names)))
+        ctx.fail(Label.SITES, msg.SITES_TOO_FEW(fewest=FEWEST_SITES, count=len(names)))
+        return False
+    if len(names) > MOST_SITES:
+        ctx.fail(Label.SITES, msg.SITES_TOO_MANY(most=MOST_SITES, count=len(names)))
         return False
     return True
 
