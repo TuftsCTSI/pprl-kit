@@ -48,6 +48,7 @@ from pprl_kit._io import (
 from pprl_kit._link import _candidate_pairs, _comparing
 from pprl_kit._project import site_tables
 from pprl_kit._rules import in_order
+from pprl_kit._schema import MOST_FIELDS, field_problems
 from pprl_kit._shared import PERSON_KEY, STUDY_ID, WORKING_COLUMNS, Member
 from pprl_kit._workers import worker_pool
 from tests.helpers import (
@@ -514,6 +515,18 @@ class TestReliability:
             settled = settle(fields, HASHING | {"hash_length": length})
             with pytest.raises(ValueError, match="power of 2"):
                 hash_all(rows, SYNTH_SECRET, settled, workers=1)
+
+    def test_most_fields(self) -> None:
+        """A record with the most fields can be hashed, and every field counts."""
+        names = [f"field_{n}" for n in range(MOST_FIELDS)]
+        fields = {name: hashed_field(1 / MOST_FIELDS) for name in names}
+        assert field_problems(fields) == []
+        rows = pd.DataFrame("XQ ZV", index=range(MOST_FIELDS + 1), columns=names)
+        for place, name in enumerate(names):
+            rows.loc[place, name] = "WK JB"
+        settled = settle(fields, HASHING | {"hash_length": 4096})
+        clks = hash_all(rows, SYNTH_SECRET, settled, workers=1)
+        assert len({clk.tobytes() for clk in clks}) == len(rows)
 
     def test_parallel_hashing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

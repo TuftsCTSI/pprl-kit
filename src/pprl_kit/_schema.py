@@ -113,6 +113,9 @@ FORMATS = {
 # ---------------------------------------------------------------------------
 
 FIELD_KEYS = ("type", "share", "required")
+# The most fields a project can have. HKDF can make keys for only a few more
+# than this (see _encoding.KEY_PLACES_SKIPPED).
+MOST_FIELDS = 50
 # How far the shares' total may be from 1, for numbers such as 0.1 that are not
 # exact in binary.
 SHARES_TOLERANCE = 1e-9
@@ -121,7 +124,8 @@ SHARES_TOLERANCE = 1e-9
 def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[str]:
     """List what is wrong with ``fields``, as messages.
 
-    Each field is written as ``name: {type: ..., share: ..., required: ...}``.
+    There are at most MOST_FIELDS of them. Each field is written as
+    ``name: {type: ..., share: ..., required: ...}``.
     Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
     whether it is required true or false. The shares add up to 1. Each field
     has exactly ``keys``: without "share", as a site's invitation gives them,
@@ -140,6 +144,8 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
             msg.FIELDS_NOT_SETTINGS(value=_wording.supplied(_wording.shown(fields)))
         ]
     problems = []
+    if len(fields) > MOST_FIELDS:
+        problems.append(msg.FIELDS_TOO_MANY(most=MOST_FIELDS, count=len(fields)))
     for name, field in fields.items():
         shown_name = _wording.supplied(name)
         place = msg.PLACE_FIELD(field=shown_name)

@@ -23,6 +23,7 @@ from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._people import MOST_SITES
+from pprl_kit._schema import MOST_FIELDS
 from tests.helpers import (
     HASHING,
     LINKAGE,
@@ -38,6 +39,7 @@ from tests.helpers import (
     TEST_PROJECT,
     TEST_SET,
     coordinator_key_file,
+    hashed_field,
     other_public_key,
     owner_key_files,
     packed_tables,
@@ -285,6 +287,11 @@ def _fields_with(field: str, **changes: object) -> dict:
     return {
         "fields": FIELDS | {field: {k: v for k, v in settings.items() if v is not DROP}}
     }
+
+
+def _equal_fields(count: int) -> dict:
+    """Make a case's `fields`: ``count`` text fields with equal shares."""
+    return {"fields": {f"field_{n}": hashed_field(1 / count) for n in range(count)}}
 
 
 def _scores_rules(**selection: object) -> dict:
@@ -744,6 +751,21 @@ INVITE = [
         config={
             "hashing": HASHING | {"record_salt": {"field": "shoe_size", "length": None}}
         },
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave the most fields allowed",
+        INVITED,
+        config=_equal_fields(MOST_FIELDS),
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "project",
+        "gave too many fields",
+        (msg.FIELDS_TOO_MANY, f"has {MOST_FIELDS + 1}."),
+        config=_equal_fields(MOST_FIELDS + 1),
     ),
     *(
         Case("invite", input_key, did, says, config=config)
