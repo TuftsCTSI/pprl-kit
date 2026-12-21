@@ -602,7 +602,7 @@ def run_log(
 
     Write a header, every line the block shows, the data line, and a footer
     with the exit code. The data line and the footer are written even when
-    the block raises.
+    the block raises. Messages in the block give the log's file name.
 
     ``role`` says whose workspace it is, and ``command`` is the command as
     typed. ``about`` starts the data line (see _facts), with the role and the
@@ -623,7 +623,8 @@ def run_log(
             _log_line(line)
         for line in _run_info():
             info_log(line)
-        yield run
+        with _wording.naming_log(path.name):
+            yield run
     finally:
         try:
             if _state.log is not None:

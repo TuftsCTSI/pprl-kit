@@ -25,13 +25,16 @@ from pprl_kit import _histogram, _ui, _wording, cli
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_csv_frame, read_text, write_csv_frame, write_text
 from pprl_kit._ui import ANSI
+from pprl_kit._workspace import MARKER_NAME
 from tests import message_catalog
 from tests.helpers import (
+    OTHER_PACKAGES,
     assert_terminal_output_matches,
     has_log,
     log_info_lines,
     log_sections,
     make_workspace,
+    rewrite_marker,
     run_in,
     run_scenario,
     shows,
@@ -525,8 +528,27 @@ class TestLayout:
         """
         message = msg.COLUMN_RULE_INVALID
         assert message.kind == _wording.SETTINGS
-        assert _wording.ESCALATE in message(column="score", found="none of them")
+        ask = _wording.ESCALATE.format(log=_wording.NO_LOG)
+        assert ask in message(column="score", found="none of them")
         with _wording.for_settings_writer():
             shown = message(column="score", found="none of them")
-        assert _wording.ESCALATE not in shown
+        assert ask not in shown
         assert "`prefer`" in shown
+
+    def test_what_to_send(self, tmp_path: Path) -> None:
+        """A problem for the coordinator says exactly what to send them.
+
+        That is the log, by its file name, if the problem is logged. If it is
+        found before a log is open, it is only on screen, so that is the
+        message itself.
+        """
+        make_workspace(tmp_path)
+        rewrite_marker(tmp_path, packages=OTHER_PACKAGES)
+        rc, output = run_in(tmp_path, ["inspect", "hashes.csv"])
+        assert rc == 1, output
+        assert shows("Send site_a.log to the coordinator", output), output
+        write_text(tmp_path / MARKER_NAME, "workspace: [\n", replace=True)
+        rc, output = run_in(tmp_path, ["inspect", "hashes.csv"])
+        assert rc == 1, output
+        assert shows("Send this message to the coordinator", output), output
+        assert ".log" not in output, output

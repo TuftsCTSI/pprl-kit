@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import yaml
 
-from pprl_kit import _bundle, _locking, _pprl_file, _wording
+from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from tests.helpers import (
@@ -1412,7 +1412,7 @@ HASH = [
         "hash",
         "selection",
         "has a bundle whose rule names a column the table does not have",
-        (msg.RULE_INVALID, "names ward", _wording.ESCALATE),
+        (msg.RULE_INVALID, "names ward", "Send site_a.log to the coordinator"),
         **_scores_selection(keep=[{"not_empty": "ward"}]),
     ),
     # The patient file

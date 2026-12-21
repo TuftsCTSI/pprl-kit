@@ -816,7 +816,7 @@ INTERRUPTED = Message(
 )
 LIBRARY_WARNING = Message(
     "A library pprl uses gave a warning ({kind}, in {place}). The run went on, "
-    "and the warning is in your log.",
+    "and the warning is in {log}.",
 )
 
 # ---------------------------------------------------------------------------
