@@ -233,7 +233,10 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The rule for {column} |  |
 | `partitions` of the table {table} |  |
 | `scale` in the rule for {column} |  |
+| Rule {n} of the table {table}'s `keep` |  |
 | {place} {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each value once. Put a value in quotes to use it exactly as written, such as `"1.50"`. A whole number or a date is the same with or without quotes.) |
+| {place} should list {most:,} or fewer values, but lists {count:,}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List only the values that the study needs.) |
+| {place} lists a value of {length:,} characters, but a value should have {longest} or fewer. | Send {log} to the coordinator by encrypted email. (For the coordinator: List only values that the column holds, each written exactly as in the exports.) |
 | {place} should be a block of settings, but is {value}. The settings are: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each setting on a line of its own, indented below the block's name.) |
 | {place} leaves out the {keys:setting(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add each one, even if the project does not use it: write `0`, `null` or `[]` for a setting to turn off.) |
 | {place} has the {keys:setting(s)}, which pprl does not read. It may have: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove them, or correct their spelling.) |
@@ -354,6 +357,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | `tables` in the bundle should give each table's columns, primary key, rules, and what merge compares. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct `tables` in project.yml, then run pprl bundles again.) |
 | `tables` in the bundle has the {tables:table(s)} without the column {column} in its primary key. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct `tables` in project.yml, then run pprl bundles again.) |
 | `keep` of the table {table} should be a list of rules, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each rule on a line of its own under `keep`, as one of `- not_empty: score`, `- one_of: {{year: ["2023", "2024"]}}` or `- found_in: {{table: visits, on: [person_id]}}`.) |
+| `keep` of the table {table} should have {most} or fewer rules, but has {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove the rules that the study does not need. One `one_of` rule can list every value that its column may have.) |
 | Rule {n} of the table {table}'s `keep` {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each rule on a line of its own under `keep`, as one of `- not_empty: score`, `- one_of: {{year: ["2023", "2024"]}}` or `- found_in: {{table: visits, on: [person_id]}}`.) |
 | The `found_in` rules of {tables} look in each other's tables, in a loop. | Send {log} to the coordinator by encrypted email. (For the coordinator: Let each table look only in tables that do not look back in it.) |
 | Cannot find {name} in this workspace. | Save each table your guide names in the folder {folder}, with that name. |
@@ -402,6 +406,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The rule for {column} should have one of prefer, same_row_as and drop, or prefer with drop, but has: {found}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `prefer` to choose a site's value, `same_row_as` to take the value from the row that another column's came from, or `drop: true` to leave the column out of the merged table. A column with both `prefer` and `drop: true` is left out, but still decides the row for the columns that name it in `same_row_as`.) |
 | `drop` in the rule for {column} can only be true, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `drop: true` to leave the column out of the merged table, or give it `prefer` or `same_row_as` instead.) |
 | `prefer` for {column} should be a list of strategies. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each strategy on its own line under `prefer`, such as `- highest: score`.) |
+| `prefer` for {column} should have {most} or fewer strategies, but has {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove the strategies that the merge does not need.) |
 | Item {position} of `prefer` for {column} should name one strategy. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `- highest: score`.) |
 | The rule for {column} uses the strategy {strategy}, which pprl does not have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Use one of: {strategies}.) |
 | {strategy} in the rule for {column} should give the name of the column that it compares. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `{strategy}: {column}`.) |

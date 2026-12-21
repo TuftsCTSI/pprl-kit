@@ -27,6 +27,8 @@ from pprl_kit._names import LONGEST
 from pprl_kit._people import MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON, PprlFileError
 from pprl_kit._project import check_project, site_tables
+from pprl_kit._rules import MOST_ONE_OF
+from pprl_kit._settings import LONGEST_VALUE
 from pprl_kit._shared import (
     DISTRIBUTION,
     LONGEST_COLUMN,
@@ -1319,9 +1321,17 @@ tables:
 class TestLongestSettings:
     """The longest settings that a project can have."""
 
-    def _settings(self, length: int) -> dict:
-        """Return a project's settings, with a value of ``length`` in a rule."""
-        keep = [{"one_of": {"score": ["x" * length]}}]
+    def _settings(self, count: int) -> dict:
+        """Return a project's settings, whose rules list ``count`` values.
+
+        Each value is of the longest length, and each rule lists the most
+        values that it may.
+        """
+        values = [f"{n:0{LONGEST_VALUE}}" for n in range(count)]
+        keep = [
+            {"one_of": {"score": values[start : start + MOST_ONE_OF]}}
+            for start in range(0, count, MOST_ONE_OF)
+        ]
         return PROJECT | {"tables": {"scores": MERGE_TABLES["scores"] | {"keep": keep}}}
 
     def _problems(self, project: dict) -> list[str]:
@@ -1332,10 +1342,13 @@ class TestLongestSettings:
 
     def test_accepted_ones_are_written(self, tmp_path: Path) -> None:
         """Settings nearly as long as pprl invite accepts make a readable bundle."""
-        longest = (MAX_JSON - _bundle._ROOM_FOR_KEYS) // 2
-        [problem] = self._problems(self._settings(longest))
+        # Each value takes its length in a bundle, and four characters more
+        # with its quotes and the comma and space after it.
+        room = (MAX_JSON - _bundle._ROOM_FOR_KEYS) // 2
+        most = room // (LONGEST_VALUE + 4)
+        [problem] = self._problems(self._settings(most + 1))
         assert shows(msg.SETTINGS_TOO_LONG, problem)
-        accepted = self._settings(longest - 5_000)
+        accepted = self._settings(most - 50)
         assert self._problems(accepted) == []
         tables = site_tables(accepted["tables"])
         path = tmp_path / "site_a.bundle.pprl"

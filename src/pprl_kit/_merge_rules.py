@@ -111,6 +111,8 @@ def has_value(series: pd.Series) -> pd.Series:
 
 # The settings of a strategy that takes only the column it compares.
 _ONE_COLUMN = ("column",)
+# The most values on a top_ordinal's scale.
+MOST_SCALE = 100
 
 
 class Strategy:
@@ -256,10 +258,7 @@ class _TopOrdinal(Strategy):
         scale = settings["scale"]
         if not isinstance(scale, list) or not scale:
             return msg.SCALE_MISSING(column=column)
-        if problem := values_problem(scale):
-            place = msg.PLACE_SCALE(column=column)
-            return msg.VALUES_INVALID(place=place, problem=problem)
-        return None
+        return values_problem(msg.PLACE_SCALE(column=column), scale, MOST_SCALE)
 
     @override
     def written(self, settings: dict) -> dict:
