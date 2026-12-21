@@ -21,18 +21,20 @@ pytestmark = pytest.mark.reliability
 SITES = ["site_a", "site_b"]
 
 
-def _linked(linked: int, weak: int, records: tuple[int, int]) -> _report._Data:
+def _linked(
+    linked: int, weak: int, records: tuple[int, int], sites: list[str]
+) -> _report._Data:
     """Make a report's data for two sites, of which ``linked`` patients are at both."""
-    of_site = dict(zip(SITES, records, strict=True))
+    of_site = dict(zip(sites, records, strict=True))
     pair = {
-        "sites": SITES,
+        "sites": sites,
         "linked": linked,
         "linked_pairs": linked,
         "weak": weak,
         "bit_correlation": None,
         "records": of_site,
-        "candidates": dict.fromkeys(SITES, linked),
-        "ambiguous": dict.fromkeys(SITES, 0),
+        "candidates": dict.fromkeys(sites, linked),
+        "ambiguous": dict.fromkeys(sites, 0),
         "near": {
             site: {"sample": count, "in_sample": 0, "estimate": 0}
             for site, count in of_site.items()
@@ -58,32 +60,40 @@ def _linked(linked: int, weak: int, records: tuple[int, int]) -> _report._Data:
     }
     return _report._Data(
         project={"output": "merged_dataset", "tables": {}},
-        people=read_people(with_sites(SITES)),
+        people=read_people(with_sites(sites)),
         known={**known, "link": {"linkage": linkage}},
         received=_report._Received({}, [], []),
         coordinator=_report._read_runs([]),
     )
 
 
-def _sections(linked: int, weak: int, records: tuple[int, int]) -> dict[str, str]:
-    data = _linked(linked, weak, records)
+def _sections(
+    linked: int, weak: int, records: tuple[int, int], sites: list[str] = SITES
+) -> dict[str, str]:
+    data = _linked(linked, weak, records, sites)
     return _report._write_sections(
         data, _report._Cells(_report._facts.counts(data.known), set())
     )
 
 
-def test_exact_counts() -> None:
+@pytest.mark.parametrize("sites", [SITES, ["report", "no_row"]])
+def test_exact_counts(sites: list[str]) -> None:
     """Every count is exact, however small or close to its total.
 
-    The share and the warnings follow from them.
+    The share and the warnings follow from them. This holds even for sites
+    whose names are words that the report uses itself.
     """
-    sections = _sections(3, 2, (9, 3000))
-    for shown in (
-        '"site_a, site_b", "3", "33.3%", flag("2"), flag("66.7%")',
-        '"3,003"',
+    small, large = sites
+    sections = _sections(3, 2, (9, 3000), sites)
+    for section, shown in (
+        ("hash", f'"{small}", "9"'),
+        ("hash", f'"{large}", "3,000"'),
+        ("hash", '"Total", "3,009"'),
+        ("link", f'"{small}, {large}", "3", "33.3%", flag("2"), flag("66.7%")'),
+        ("link", '"3,003"'),
     ):
-        assert shown in sections["link"], (shown, sections["link"])
-    link = _sections(1495, 0, (1500, 3000))["link"]
+        assert shown in sections[section], (shown, sections[section])
+    link = _sections(1495, 0, (1500, 3000), sites)["link"]
     assert 'flag("1,495"), flag("99.7%")' in link, link
 
 

@@ -84,8 +84,9 @@ if TYPE_CHECKING:
 
 # A receipt as the coordinator saves it: its participant, then any _2.
 _RECEIPT = re.compile(rf"({_names.PATTERN})\.receipt(?:_\d+)?\.txt")
-# The name of a total that the report adds up itself.
-_OWN = "report"
+# The name that the report's own totals are filed under, in place of a
+# participant's. No participant can have it, since a name has no parentheses.
+_OWN = "(report)"
 # The keys of pprl destroy's data line that name the workspace it destroyed.
 _RECORD = ("project", "bundle_set", "key_fingerprints")
 
