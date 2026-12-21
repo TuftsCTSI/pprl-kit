@@ -68,7 +68,7 @@ from ._rules import (
     repeats_key,
     requirements,
 )
-from ._shared import present
+from ._shared import ROW_COLUMN, present
 from ._ui import (
     ValidationContext,
     add_work,
@@ -90,8 +90,6 @@ if TYPE_CHECKING:
 # A bucket holds the rows from about this many bytes of the largest table's
 # export. That is roughly a million rows, or a few hundred MB once read.
 BUCKET_BYTES = 64 * 1024**2
-# The bucket column that holds each row's row number in the export.
-_ROW = "__row__"
 # Matches a byte that could not be read as UTF-8, as csv_chunks writes it. A
 # value that holds one can't be compared with a list.
 _ESCAPE = r"\\x[0-9a-f]{2}"
@@ -328,7 +326,7 @@ def _read_table(
     table = _Table(
         path,
         settings,
-        Buckets(working, count, [_ROW, *columns]),
+        Buckets(working, count, [ROW_COLUMN, *columns]),
         Buckets(working, count, columns),
     )
     header, has_columns = None, False
@@ -353,7 +351,7 @@ def _read_table(
                 rows = (
                     chunk[columns]
                     .set_axis(chunk.index + FIRST_DATA_ROW)
-                    .reset_index(names=_ROW)
+                    .reset_index(names=ROW_COLUMN)
                 )
                 table.buckets.append(rows, bucket_of(rows[id_column], count))
         if header is None:  # Never: csv_chunks yields at least one chunk.
@@ -412,7 +410,7 @@ def _select(
 
 def _note_rows(found: _wording.Some, rows: pd.DataFrame, bad: pd.Series) -> None:
     """Add to ``found`` the numbers, in the export, of the ``rows`` that are ``bad``."""
-    found.extend(sorted(rows.loc[bad, _ROW].astype(int)))
+    found.extend(sorted(rows.loc[bad, ROW_COLUMN].astype(int)))
 
 
 def _check_kept(ctx: ValidationContext, name: str, table: _Table) -> None:

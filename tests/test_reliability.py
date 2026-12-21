@@ -48,7 +48,7 @@ from pprl_kit._io import (
 from pprl_kit._link import _candidate_pairs, _comparing
 from pprl_kit._project import site_tables
 from pprl_kit._rules import in_order
-from pprl_kit._shared import PERSON_KEY, STUDY_ID, Member
+from pprl_kit._shared import PERSON_KEY, STUDY_ID, WORKING_COLUMNS, Member
 from pprl_kit._workers import worker_pool
 from tests.helpers import (
     CONFIG_DIR,
@@ -1496,7 +1496,8 @@ class TestSelection:
         rows as without it, and the log does not hold its name. A repeated or
         spaced name is still refused in a column that the project uses.
         """
-        unused = ["study_id", "Ward A", " Ward A", "group_id", "__row__", ""]
+        own = ["study_id", "group_id", PERSON_KEY, *sorted(WORKING_COLUMNS)]
+        unused = [*own, "Ward A", " Ward A", ""]
         plain, wide = tmp_path / "plain", tmp_path / "wide"
         for folder in (plain, wide):
             folder.mkdir()
@@ -1511,7 +1512,7 @@ class TestSelection:
         rc, output = run_in(wide, ["hash"])
         assert rc == 0, output
         assert shows(msg.IGNORED_COLUMNS, output), output
-        named = "study_id, Ward A, group_id, __row__"
+        named = ", ".join([*own, "Ward A"])
         for name in exports:
             assert f"the columns {named} of {name}" in " ".join(output.split()), output
         for name, member in ((PREPARED, "residence"), (HASHES, "hashes")):

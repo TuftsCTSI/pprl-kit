@@ -1280,6 +1280,11 @@ ID_COLUMN_IS_FIELD = Message(
     "to another column.",
     kind=SETTINGS,
 )
+FIELD_RESERVED = Message(
+    "`fields` has a field named {field}, a name pprl gives a column of its own.",
+    "Rename it in `fields` and in every site's patient file.",
+    kind=SETTINGS,
+)
 FIELD_BAD_TYPE = Message(
     "The field {field} in `fields` has the type {value}, but the types are {types}.",
     "Give it one of those types.",
@@ -1612,6 +1617,12 @@ PRIMARY_KEY_INVALID = Message(
     "The table {table} needs a `primary_key` list that includes {column}, the "
     "project's `patient_id`.",
     "Add it, such as `primary_key: [{column}]`.",
+    kind=SETTINGS,
+)
+TABLE_COLUMNS_RESERVED = Message(
+    "The table {table} gives the {columns:column(s)} a name that pprl uses for "
+    "a column of its own.",
+    "Rename each one in the table's settings and in every site's export.",
     kind=SETTINGS,
 )
 PRIMARY_KEY_NOT_IN_DATA = Message(

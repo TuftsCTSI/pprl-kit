@@ -50,8 +50,6 @@ from ._io import CHUNK_ROWS
 from ._locking import Compressed
 from ._merge_checks import TableFacts, check_table, check_tables
 from ._merge_rules import (
-    GROUP_COLUMN,
-    SITE_COLUMN,
     Strategy,
     has_value,
     merged_columns,
@@ -60,7 +58,7 @@ from ._merge_rules import (
 )
 from ._messages import Label
 from ._pprl_file import PprlFileError, file_name, lineage_ids
-from ._shared import PERSON_KEY, Role, present
+from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, Role, present
 from ._ui import (
     ValidationContext,
     advance,
