@@ -1306,6 +1306,11 @@ ID_COLUMN_IS_FIELD = Message(
     "to another column.",
     kind=SETTINGS,
 )
+FIELDS_NOT_TEXT = Message(
+    "A field name in `fields` should be text, which these are not: {fields}.",
+    'Write each name in quotes, such as "2024", as it is in the patient files.',
+    kind=SETTINGS,
+)
 FIELD_RESERVED = Message(
     "`fields` has a field named {field}, a name pprl gives a column of its own.",
     "Rename it in `fields` and in every site's patient file.",

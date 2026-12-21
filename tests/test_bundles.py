@@ -10,6 +10,7 @@ is sure the bundle is complete and meant for its release.
 import copy
 import json
 import zlib
+from datetime import date
 from importlib.metadata import version
 from typing import TYPE_CHECKING, ClassVar
 
@@ -992,6 +993,33 @@ tables:
         project = PROJECT | {"patient_id": PERSON_KEY, "tables": tables}
         rc, output = _invite(tmp_path, project)
         assert rc == 0, output
+
+    @pytest.mark.parametrize(
+        ("name", "shown"),
+        [
+            (2024, "2024"),
+            (1.5, "1.5"),
+            (True, "true"),
+            (None, "null"),
+            (date(2024, 1, 1), "2024-01-01"),
+        ],
+        ids=["number", "decimal", "true", "null", "date"],
+    )
+    def test_field_name_not_text(
+        self, tmp_path: Path, name: object, shown: str
+    ) -> None:
+        """Pprl invite refuses a field whose name YAML reads as other than text.
+
+        Each such name is named in the message as it was written, and nothing
+        is made.
+        """
+        fields: dict[object, dict] = dict(SYNTH_FIELDS)
+        fields[name] = fields.pop("city")
+        rc, output = _invite(tmp_path, PROJECT | {"fields": fields})
+        assert rc == 1, output
+        assert shows(msg.FIELDS_NOT_TEXT, output), output
+        assert f"are not: {shown}." in " ".join(output.split()), output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
     @pytest.mark.parametrize(
         ("table", "place"),
