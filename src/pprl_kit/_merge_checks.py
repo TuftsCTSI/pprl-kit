@@ -203,8 +203,7 @@ def _compared(scope: str | None, strategy: Strategy, settings: dict) -> tuple:
     Rules that compare the same thing share one key, so their uncomparable
     values are counted once.
     """
-    scale = tuple(scale_of(settings)) if "scale" in settings else ()
-    return scope, strategy.name, settings["column"], scale
+    return scope, *strategy.key(settings)
 
 
 def _comparisons(
@@ -666,12 +665,18 @@ def _check_prefer(
         )
         ctx.fail(label, problem)
         return
+    first = {}  # The position of the first item with each key
     for position, item in enumerate(prefer, start=1):
         problem = ranking_problem(column, position, item, columns)
         if problem is not None:
             ctx.fail(label, problem)
             continue
         strategy, settings = strategy_of(item)
+        same = first.setdefault(strategy.key(settings), position)
+        if same != position:
+            problem = msg.PREFER_REPEATED(column=column, position=position, first=same)
+            ctx.fail(label, problem)
+            continue
         if part is None or strategy.unreadable is None:
             continue
         count, sites = part.bad(strategy, settings)

@@ -1208,6 +1208,48 @@ INVITE = [
             ),
             (
                 "project",
+                "gave the same keep rule twice",
+                (msg.KEEP_RULE_REPEATED, "Rule 3", "as rule 1."),
+                {
+                    "tables": _scores_rules(
+                        keep=[
+                            {"one_of": {"score": ["1", "2"]}},
+                            {"not_empty": "score"},
+                            {"one_of": {"score": [2, "1"]}},
+                        ]
+                    )
+                },
+            ),
+            (
+                "project",
+                "named the same strategy twice in a prefer",
+                (msg.PREFER_REPEATED, "Item 3 of `prefer` for score", "as item 1."),
+                {
+                    "tables": _scores_rules(
+                        columns={
+                            "score": {
+                                "prefer": [
+                                    {
+                                        "top_ordinal": {
+                                            "column": "score",
+                                            "scale": [1, 2],
+                                        }
+                                    },
+                                    "first_site",
+                                    {
+                                        "top_ordinal": {
+                                            "column": "score",
+                                            "scale": ["1", "2"],
+                                        }
+                                    },
+                                ]
+                            }
+                        }
+                    )
+                },
+            ),
+            (
+                "project",
                 "looked in a table the project does not have",
                 (msg.RULE_INVALID, "looks in visits"),
                 {
@@ -1304,6 +1346,32 @@ INVITE = [
                 ],
             )
             | {"visits": NO_RULES | {"columns": {"ward": {"prefer": ["first_site"]}}}}
+        },
+        accepted=True,
+    ),
+    Case(
+        "invite",
+        "every-choice",
+        "gave different rules and strategies on the same column",
+        INVITED,
+        config={
+            "tables": _scores_rules(
+                keep=[
+                    {"one_of": {"score": ["5", "7"]}},
+                    {"one_of": {"score": ["5"]}},
+                    {"not_empty": "score"},
+                ],
+                columns={
+                    "score": {
+                        "prefer": [
+                            {"top_ordinal": {"column": "score", "scale": ["5", "7"]}},
+                            {"top_ordinal": {"column": "score", "scale": ["7", "5"]}},
+                            {"highest": "score"},
+                            "first_site",
+                        ]
+                    }
+                },
+            )
         },
         accepted=True,
     ),

@@ -60,7 +60,7 @@ from ._settings import value_texts, values_problem
 from ._shared import is_column_name, repeated
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Hashable
     from typing import Any, TypeIs
 
     from ._ui import ValidationContext
@@ -141,6 +141,14 @@ class _Kind[S]:
         """Return ``setting``, which may be wrong, with any listed values as text."""
         return setting
 
+    def key(self, setting: S) -> Hashable:
+        """Return what decides the rows the rule keeps.
+
+        Two rules of a kind with the same key keep the same rows, however
+        they list their values.
+        """
+        raise NotImplementedError
+
     def looks_in(self, setting: S) -> list:  # noqa: ARG002 (subclasses may use it)
         """List the other tables the rule looks in."""
         return []
@@ -162,6 +170,10 @@ class _NotEmpty(_Kind[str]):
     @override
     def kept(self, setting: str, rows: pd.DataFrame, keys: Callable) -> pd.Series:
         return rows[setting] != ""
+
+    @override
+    def key(self, setting: str) -> Hashable:
+        return setting
 
     @override
     def described(self, setting: str) -> str:
@@ -206,6 +218,11 @@ class _OneOf(_Kind[dict]):
             column: value_texts(values) if isinstance(values, list) else values
             for column, values in setting.items()
         }
+
+    @override
+    def key(self, setting: dict) -> Hashable:
+        ((column, values),) = setting.items()
+        return column, frozenset(value_texts(values))
 
     @override
     def kept(self, setting: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
@@ -256,6 +273,10 @@ class _FoundIn(_Kind[dict]):
             if column not in tables[other]["columns"]:
                 return problems["on"](column=column, other=other)
         return None
+
+    @override
+    def key(self, setting: dict) -> Hashable:
+        return setting["table"], frozenset(setting["on"])
 
     @override
     def kept(self, setting: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
@@ -397,6 +418,7 @@ def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]
     if len(keep) > MOST_KEEP:
         return [msg.KEEP_TOO_MANY(table=name, most=MOST_KEEP, count=len(keep))]
     problems = []
+    first = {}  # The position of the first rule with each key
     for n, rule in enumerate(keep, start=1):
         if problem := _rule_problem(rule, name, tables, id_column):
             problems.append(msg.RULE_INVALID(n=n, table=name, problem=problem))
@@ -405,6 +427,10 @@ def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]
         place = msg.PLACE_RULE(n=n, table=name)
         if problem := KINDS[kind].listed_problem(setting, place):
             problems.append(problem)
+            continue
+        same = first.setdefault((kind, KINDS[kind].key(setting)), n)
+        if same != n:
+            problems.append(msg.KEEP_RULE_REPEATED(n=n, table=name, first=same))
     return problems
 
 

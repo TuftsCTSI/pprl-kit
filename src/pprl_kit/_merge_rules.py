@@ -140,6 +140,13 @@ class Strategy:
             return {self.name: settings["column"]}
         return {self.name: settings}
 
+    def key(self, settings: dict) -> tuple:
+        """Return what decides how the strategy ranks rows, with its ``settings``.
+
+        Two items with the same key rank every row the same way.
+        """
+        return self.name, settings.get("column")
+
     def problem(
         self,
         settings: dict,  # noqa: ARG002 (subclasses use it)
@@ -259,6 +266,10 @@ class _TopOrdinal(Strategy):
         if not isinstance(scale, list) or not scale:
             return msg.SCALE_MISSING(column=column)
         return values_problem(msg.PLACE_SCALE(column=column), scale, MOST_SCALE)
+
+    @override
+    def key(self, settings: dict) -> tuple:
+        return *super().key(settings), tuple(scale_of(settings))
 
     @override
     def written(self, settings: dict) -> dict:

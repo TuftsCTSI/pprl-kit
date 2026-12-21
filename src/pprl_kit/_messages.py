@@ -1567,6 +1567,11 @@ RULE_INVALID = Message(
     _SELECT_RULES,
     kind=SETTINGS,
 )
+KEEP_RULE_REPEATED = Message(
+    "Rule {n} of the table {table}'s `keep` keeps the same rows as rule {first}.",
+    "Remove one of them.",
+    kind=SETTINGS,
+)
 # What is wrong with a rule, for RULE_INVALID.
 RULE_PROBLEMS = {
     "form": Message(
@@ -1812,6 +1817,11 @@ PREFER_TOO_MANY = Message(
 PREFER_ITEM = Message(
     "Item {position} of `prefer` for {column} should name one strategy.",
     "Write it like `- highest: score`.",
+    kind=SETTINGS,
+)
+PREFER_REPEATED = Message(
+    "Item {position} of `prefer` for {column} is the same as item {first}.",
+    "Remove one of them.",
     kind=SETTINGS,
 )
 STRATEGY_UNKNOWN = Message(
