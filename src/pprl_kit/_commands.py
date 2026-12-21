@@ -395,7 +395,9 @@ class Command:
     share of the bar. ``run`` imports the module, and adds the provenance and
     the folders.
 
-    A command that can check its inputs before the bundle arrives has the
+    ``merging_steps`` names the steps that only a merged dataset project has.
+
+    A command that can check its inputs before the bundle arrives names the
     steps of that check in ``checks``. It then builds its settings from the
     invitation's, with None for each setting that only the bundle holds,
     and the function is told to ``check_only``.
@@ -407,8 +409,26 @@ class Command:
     reads: tuple[str, ...]
     writes: tuple[str, ...]
     settings: Callable[[dict, Sequence[str]], dict]
-    steps: tuple
-    checks: tuple = ()
+    steps: tuple[tuple[str, float], ...]
+    merging_steps: tuple[str, ...] = ()
+    checks: tuple[str, ...] = ()
+
+    def bar(self, output: str, *, checking: bool) -> list[tuple[str, float]]:
+        """List the steps that a run takes, each with its share of the bar.
+
+        ``output`` is the project's, and ``checking`` tells whether the run
+        only checks the command's inputs. The shares of the steps left out
+        are not made up for: the bar takes the shares as relative.
+
+        >>> COMMANDS["hash"].bar("linkage_report", checking=True)
+        [('Reading patient file', 8), ('Checking patients', 8)]
+        """
+        return [
+            (words, share)
+            for words, share in self.steps
+            if (output == MERGED_DATASET or words not in self.merging_steps)
+            and (not checking or words in self.checks)
+        ]
 
 
 # Listed in the order each role uses them.
@@ -444,11 +464,16 @@ COMMANDS = {
             (msg.STEP_WRITING_PREPARED, 7),
             (msg.STEP_WRITING_HASHES, 5),
         ),
-        (
-            (msg.STEP_READING_TABLES, 30),
-            (msg.STEP_SELECTING, 17),
-            (msg.STEP_READING_PATIENTS, 8),
-            (msg.STEP_CHECKING_PATIENTS, 8),
+        merging_steps=(
+            msg.STEP_READING_TABLES,
+            msg.STEP_SELECTING,
+            msg.STEP_WRITING_PREPARED,
+        ),
+        checks=(
+            msg.STEP_READING_TABLES,
+            msg.STEP_SELECTING,
+            msg.STEP_READING_PATIENTS,
+            msg.STEP_CHECKING_PATIENTS,
         ),
     ),
     "pack": Command(
@@ -612,14 +637,13 @@ def run(command: str, marker: Marker, bundle: dict | None, folder: Path) -> int:
     settings instead.
     """
     role_command = COMMANDS[command]
-    steps = role_command.steps
     checking = bool(role_command.checks) and bundle is None
     checking = checking and marker.bundle_name is not None
     if checking:
         found = check_settings(marker, folder)
         if isinstance(found, int):
             return found
-        bundle, steps = found, role_command.checks
+        bundle = found
     try:
         settings = role_command.settings(bundle or {}, marker.roles)
     except KeyError as e:
@@ -641,6 +665,7 @@ def run(command: str, marker: Marker, bundle: dict | None, folder: Path) -> int:
         raise AssertionError
     if checking:
         settings["check_only"] = True
+    steps = role_command.bar(bundle["project"]["output"], checking=checking)
     with progress(command, steps):
         module = importlib.import_module(f"{__package__}.{role_command.module}")
         return run_command(
