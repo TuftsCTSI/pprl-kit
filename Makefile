@@ -1,4 +1,4 @@
-.PHONY: help synth sweep test update-fixtures coverage coverage-report mutate report try errors demo reset bench pins pins-upgrade audit clean
+.PHONY: help synth sweep test update-fixtures coverage coverage-report mutate mutate-summary report try errors demo reset bench pins pins-upgrade audit clean
 
 help:
 	@echo
@@ -18,6 +18,7 @@ help:
 	@echo "  make bench                                        Measure time and memory usage"
 	@echo "  make coverage                                     Measure what the tests run, in build/coverage"
 	@echo "  make mutate MODULE=_locking [TESTS=...]           Verify that tests detect changes to a module"
+	@echo "  make mutate-summary                               Show report of latest mutation tests"
 	@echo
 	@echo "Maintenance:"
 	@echo "  make report                                       Write build/input-handling.md"
@@ -54,7 +55,7 @@ coverage-report:
 
 # Changes MODULE in small ways, shows each change that no test noticed, and
 # fails if there is any. TESTS names the test files to use. The results stay
-# in build/mutants/MODULE. See tests/mutation.py.
+# in build/mutants/MODULE, with a summary in summary.md. See tests/mutation.py.
 MUTATION = uv run --group mutation python tests/mutation.py --module $(MODULE) $(if $(TESTS),--tests "$(TESTS)" )
 
 mutate:
@@ -62,6 +63,10 @@ mutate:
 	$(MUTATION) run
 	@echo
 	@$(MUTATION) report
+
+# Joins the summaries into one table, also saved as build/mutants/summary.md
+mutate-summary:
+	@uv run python tests/mutation.py summary
 
 report:
 	uv run python -m tests.usability_cases
