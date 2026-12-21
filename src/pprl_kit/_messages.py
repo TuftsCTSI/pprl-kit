@@ -441,6 +441,10 @@ PROJECT_NAME_INVALID = Message(
     "`name` should be the project's name, such as Study 2026, but is {value}.",
     "Write the project's name after `name:` in project.yml.",
 )
+PROJECT_NAME_TOO_LONG = Message(
+    "`name` should have {longest} or fewer characters, but has {count}.",
+    "Shorten the project's name.",
+)
 OUTPUT_INVALID = Message(
     "`output` should be what the project produces, one of {allowed}, but is {value}.",
     "Write `output: merged_dataset` to merge the sites' tables, or `output: "
@@ -486,6 +490,12 @@ PERSON_CONTACT_INVALID = Message(
     "In `people`, {who} should have a name and an email address, such as Ana "
     "Example and ana@example.org.",
     "Correct the person's `name` and `email`.",
+    kind=SETTINGS,
+)
+PERSON_CONTACT_TOO_LONG = Message(
+    "In `people`, {who} should have a name of {longest_name} or fewer "
+    "characters, and an email address of {longest_email} or fewer.",
+    "Shorten the person's `name`, or give another `email`.",
     kind=SETTINGS,
 )
 PERSON_HOLDS_NOTHING = Message(

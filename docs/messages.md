@@ -117,6 +117,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Message | [IDEA] |
 | --- | --- |
 | `name` should be the project's name, such as Study 2026, but is {value}. | Write the project's name after `name:` in project.yml. |
+| `name` should have {longest} or fewer characters, but has {count}. | Shorten the project's name. |
 | `output` should be what the project produces, one of {allowed}, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `output: merged_dataset` to merge the sites' tables, or `output: linkage_report` to stop once they are linked.) |
 | {place} has the {keys:setting(s)}, which a project with `output: {output}` doesn't have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove them, or write another `output`.) |
 | `people` should list each participant, with what they hold, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write one entry for each, such as `- {{name: Ana Example, email: ana@example.org, site: site_a}}`.) |
@@ -128,6 +129,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | In `people`, {who} leaves out the {keys:setting(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add each one.) |
 | In `people`, {who} has the {keys:setting(s)}, which pprl does not read. It may have: {allowed}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove them, or correct their spelling.) |
 | In `people`, {who} should have a name and an email address, such as Ana Example and ana@example.org. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct the person's `name` and `email`.) |
+| In `people`, {who} should have a name of {longest_name} or fewer characters, and an email address of {longest_email} or fewer. | Send {log} to the coordinator by encrypted email. (For the coordinator: Shorten the person's `name`, or give another `email`.) |
 | In `people`, {who} holds no role and no site. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give the person a `role` or a `site`, or remove the entry.) |
 | `role` should be one of {allowed}, but {who} has {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write one role, such as `role: link`.) |
 | More than one person has the same email address, ignoring upper and lower case: {who}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each person once, with every role and site they hold.) |

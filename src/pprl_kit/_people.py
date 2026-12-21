@@ -60,6 +60,10 @@ COMBINATIONS: dict[frozenset[Role], Message | None] = {
 FEWEST_SITES = 2
 MOST_SITES = 50
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# The most characters in a name, the project's included, and in an email
+# address. The guides show each in full, wrapping it across lines if need be.
+LONGEST_NAME = 100
+LONGEST_EMAIL = 200
 
 
 @dataclass(frozen=True)
@@ -135,6 +139,21 @@ def _roles(ctx: ValidationContext, who: str, value: object) -> tuple[Role, ...] 
     return tuple(role for role in HELD_ROLES if role in roles)
 
 
+def _check_contact(
+    ctx: ValidationContext, who: str, name: object, email: object
+) -> None:
+    """Check an entry's `name` and `email`, for the person whom ``who`` names."""
+    if not (is_text(name) and isinstance(email, str) and _EMAIL.fullmatch(email)):
+        ctx.fail(Label.PEOPLE, msg.PERSON_CONTACT_INVALID(who=who))
+    elif len(name) > LONGEST_NAME or len(email) > LONGEST_EMAIL:
+        ctx.fail(
+            Label.PEOPLE,
+            msg.PERSON_CONTACT_TOO_LONG(
+                who=who, longest_name=LONGEST_NAME, longest_email=LONGEST_EMAIL
+            ),
+        )
+
+
 def _person(ctx: ValidationContext, entry: object, number: int) -> Person | None:
     """Check one entry of `people`, and return the person, or None if not valid."""
     who = _who(entry, number)
@@ -156,10 +175,8 @@ def _person(ctx: ValidationContext, entry: object, number: int) -> Person | None
             ),
         )
     name, email = entry.get("name"), entry.get("email")
-    if not missing and not (
-        is_text(name) and isinstance(email, str) and _EMAIL.fullmatch(email)
-    ):
-        ctx.fail(Label.PEOPLE, msg.PERSON_CONTACT_INVALID(who=who))
+    if not missing:
+        _check_contact(ctx, who, name, email)
     if not any(key in entry for key in HOLDING_KEYS):
         ctx.fail(Label.PEOPLE, msg.PERSON_HOLDS_NOTHING(who=who))
     roles = _roles(ctx, who, entry["role"]) if "role" in entry else ()

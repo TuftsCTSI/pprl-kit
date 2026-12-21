@@ -1,3 +1,13 @@
+// Text from project.yml, such as a name or an email address, which may break
+// after an @ or a dot, and anywhere in a long run of other characters, so
+// that it never runs off the page. Each break is an empty box, which adds
+// nothing to the text when it is copied.
+#let wrapping(body) = {
+  show regex("[^\\s@.]{21,}"): it => it.text.clusters().join(box())
+  show regex("[@.]"): it => it + box()
+  body
+}
+
 #set document(title: [$project: guide for $reader], author: "pprl")
 #set page(paper: "us-letter", margin: 0.75in, numbering: "1 of 1")
 #set text(font: "Libertinus Serif", size: 10.5pt, lang: "en")

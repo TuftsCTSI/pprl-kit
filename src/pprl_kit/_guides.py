@@ -191,10 +191,19 @@ def _listed(items: Iterable[str]) -> str:
     return ", ".join(rest) + " and " + last
 
 
+def _wrapped(value: str) -> str:
+    r"""Escape text from project.yml, such as a name, letting it wrap across lines.
+
+    >>> print(_wrapped("Jo_Example"))
+    #wrapping[Jo\_Example]
+    """
+    return f"#wrapping[{_e(value)}]"
+
+
 def _person(person: Person) -> str:
     """Format a person as a name with an email link: Jo Example (jo@example.org)."""
     mailto = _literal(f"mailto:{person.email}")
-    return f"{_e(person.name)} (#link({mailto})[{_e(person.email)}])"
+    return f"{_wrapped(person.name)} (#link({mailto})[{_wrapped(person.email)}])"
 
 
 def _cells(*cells: str) -> str:
@@ -311,14 +320,14 @@ def _values(
     contact = contacts[steps.holder(Role.COORDINATOR)]
     owner, held = person.owner, person.held
     values = {
-        "project": _e(project["name"]),
+        "project": _wrapped(project["name"]),
         "release": _e(release),
         "generated": _e(
             f"{generated:{GENERATED_FORMAT}} {_wording.utc_offset(generated)}"
         ),
-        "reader": _e(person.name),
+        "reader": _wrapped(person.name),
         # The coordinator, whom every role writes to with questions
-        "contact_name": _e(contact.name),
+        "contact_name": _wrapped(contact.name),
         "contact": _person(contact),
         # Whom each role sends files to
         **{
