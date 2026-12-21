@@ -18,6 +18,7 @@ from pprl_kit import _messages as msg
 from pprl_kit._io import write_text
 from pprl_kit._shared import HASH_COLUMNS, Member
 from tests.helpers import (
+    OTHER_CODE,
     PROJECT_SETTINGS,
     TEST_SET,
     coordinator_workspace,
@@ -331,13 +332,15 @@ class TestRefusing:
         """A bad invitation stops init before anything is created.
 
         A bad invitation is one that is not an invitation, is damaged, has no
-        usable signing key, or is for another release.
+        usable signing key, or is from another build.
         """
         path = downloads / INVITATION
         valid = path.read_bytes()
-        rewrite_header(path, release="0.0.1")
-        other_release = path.read_bytes()
-        path.write_bytes(valid)
+        others = []
+        for changes in ({"release": "0.0.1"}, {"code": OTHER_CODE}):
+            rewrite_header(path, **changes)
+            others.append(path.read_bytes())
+            path.write_bytes(valid)
         invitation = _pprl_file.read(path)
         # Its signing key, or its roles: none, one not in a list, one twice,
         # the coordinator's, which nobody is invited to, or an agent's with
@@ -355,7 +358,8 @@ class TestRefusing:
             (b"role: [\n", msg.BUNDLE_REASONS["not an invitation"]()),
             (valid[:-20], msg.BUNDLE_REASONS["not an invitation"]()),
             *((data, msg.BUNDLE_REASONS["not an invitation"]()) for data in unusable),
-            (other_release, "it is for pprl-kit 0.0.1"),
+            (others[0], msg.BUNDLE_REASONS["release"]),
+            (others[1], msg.BUNDLE_REASONS["code"]),
         ):
             path.write_bytes(data)
             rc, output = _init(downloads)

@@ -228,6 +228,11 @@ def call_kwargs(tmp_path: Path, *, output_folder: Path | None = None) -> dict:
 
 
 # The project that every test workspace belongs to, and its bundle set.
+# Another build of pprl, as a header or a marker records it: its code, how it was
+# installed, and how a message names those.
+OTHER_CODE = "0123456789ab" + "0" * 52
+OTHER_INSTALL = {"kind": "pip", "installer": "pip", "source": "pypi"}
+OTHER_BUILD_SHOWN = "(code 0123456789ab, installed with pip, from PyPI"
 TEST_PROJECT = "00000000-0000-4000-8000-000000000000"
 TEST_SET = "00000000-0000-4000-8000-000000000001"
 
@@ -1670,9 +1675,9 @@ def rewrite_header(path: Path, **changes: object) -> None:
     """Rewrite the pprl file at ``path`` with ``changes`` to its header.
 
     The members stay as they were. Only a deliberate edit could do this.
-    Tests use it for a file from another release, project, set or site.
+    Tests use it for a file from another build, project, set or site.
     """
-    original = _pprl_file.read(path, check_release=False)
+    original = _pprl_file.read(path, check_build=False)
     header = original.header | changes
     write_again(path, original.members, header)
 

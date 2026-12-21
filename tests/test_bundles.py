@@ -29,6 +29,7 @@ from tests.helpers import (
     HASHING,
     LINKAGE,
     MERGE_TABLES,
+    OTHER_CODE,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SYNTH_FIELDS,
@@ -353,19 +354,21 @@ class TestReadingBundles:
             "A changed byte"
         )
 
-    def test_other_release(self, tmp_path: Path) -> None:
-        """A bundle for another release is refused.
-
-        A different release may hash differently.
-        """
+    @pytest.mark.parametrize(
+        ("changes", "says"),
+        [
+            ({"release": "0.0.1"}, msg.FILE_OTHER_RELEASE),
+            ({"code": OTHER_CODE}, msg.FILE_OTHER_CODE),
+        ],
+    )
+    def test_other_build(self, tmp_path: Path, changes: dict, says: Message) -> None:
+        """A bundle from another build is refused, since it may hash differently."""
         _coordinator(tmp_path)
         path = _bundle_path(tmp_path, "site_a.bundle.pprl")
-        rewrite_header(path, release="0.0.1")
-        with pytest.raises(_bundle.BundleError) as problem:
+        rewrite_header(path, **changes)
+        with pytest.raises(PprlFileError) as problem:
             _read(path)
-        assert str(problem.value) == msg.BUNDLE_REASONS["release"](
-            release="0.0.1", version=version(DISTRIBUTION)
-        )
+        assert shows(says, str(problem.value))
 
     def test_not_a_bundle(self, tmp_path: Path) -> None:
         """A file that is not a bundle is refused, however it differs from one."""

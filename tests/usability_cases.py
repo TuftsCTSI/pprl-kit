@@ -26,6 +26,9 @@ from tests.helpers import (
     HASHING,
     LINKAGE,
     MERGE_TABLES,
+    OTHER_BUILD_SHOWN,
+    OTHER_CODE,
+    OTHER_INSTALL,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
@@ -1256,10 +1259,10 @@ def pprl_cases(
             msg.FILE_OF_OTHER_SITE,
             repacked(name, site="site_c"),
         ),
-        "pprl-other-release": (
-            "gave a file written by another release",
-            (msg.FILE_OTHER_RELEASE, "pprl-kit 0.0.1"),
-            repacked(name, release="0.0.1"),
+        "pprl-other-build": (
+            "gave a file written by other code of the same release",
+            (msg.FILE_OTHER_CODE, OTHER_BUILD_SHOWN),
+            repacked(name, code=OTHER_CODE, install=OTHER_INSTALL),
         ),
     }
     return [
@@ -2352,10 +2355,21 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "pprl-other-release",
-        "described a file written by another release",
-        described("Release:", "0.0.1"),
-        files={"old.pprl": repacked("site_a.hashes.pprl", release="0.0.1")},
+        "pprl-other-build",
+        "described a file written by another build",
+        (
+            described("Release:", "0.0.1"),
+            described("Code:", "0123456789ab"),
+            described("Installed:", "with pip, from PyPI"),
+        ),
+        files={
+            "old.pprl": repacked(
+                "site_a.hashes.pprl",
+                release="0.0.1",
+                code=OTHER_CODE,
+                install=OTHER_INSTALL,
+            )
+        },
         argv=("inspect", "old.pprl"),
         accepted=True,
     ),

@@ -12,7 +12,9 @@ where it came from, with the same keys for every kind of file:
 
     {"kind": "hashes", "id": "<random id of this file>",
      "project": "<project id>", "bundle_set": "<bundle set id>",
-     "site": "site_a", "release": "3.0.0", "created": "2026-11-16T10:15:02-05:00",
+     "site": "site_a", "release": "3.0.0", "code": "5c1e0f6b...",
+     "install": {"kind": "uv tool", "installer": "uv", "source": "pypi"},
+     "created": "2026-11-16T10:15:02-05:00",
      "members": [{"name": "hashes", "type": "csv", "rows": 812,
                   "columns": ["study_id", "hash"]}],
      "inputs": [{"kind": "prepared", "id": "<its id>", "site": "site_a",
@@ -27,8 +29,11 @@ A file holds no checksum, and nothing computed from the secret except the
 hashes themselves. zlib's own check, together with the row and column
 counts the header gives for each member, catches a damaged file. The
 random ids in ``inputs`` trace which files it was made from. A file is
-read only by the release that wrote it, so the header needs no version of
-its own.
+read only by the build that wrote it (see _shared.Build), so the header needs
+no version of its own. The build is its ``release`` and ``code``. ``install``
+(see _system.install_method) only helps a message say which copy of pprl it
+was, and is null if it could not be found. It never holds a path, since the
+file is sent to others.
 
 A merged dataset file, a tables file, and a hash file that ``pprl hash``
 writes, also have members of the type ``locked``: bytes that pprl encrypted
@@ -52,17 +57,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
+from . import _builds, _system
 from . import _messages as msg
 from ._io import BLOCK, display_name, for_writing, read_strings_csv
 from ._names import SITE, is_name
 from ._shared import (
     HASH_COLUMNS,
     LINKAGE_COLUMNS,
-    RELEASE,
+    Build,
     Member,
     UserFacingError,
     is_text,
     now,
+    running_build,
 )
 from ._ui import add_work, advance
 
@@ -129,8 +136,8 @@ _LOCKABLE_KINDS = {
 RENDER_ROWS = 50_000
 # The header keys every file has.
 _HEADER_KEYS = frozenset(
-    {"kind", "id", "project", "bundle_set", "site", "release", "created"}
-    | {"members", "inputs"}
+    {"kind", "id", "project", "bundle_set", "site"}
+    | {"release", "code", "install", "created", "members", "inputs"}
 )
 # The longest header pprl will read. It is far longer than any header pprl
 # writes, but short enough that a file declaring a huge header can't fill the
@@ -140,6 +147,8 @@ MAX_HEADER = 1 << 20
 # (prepared, hashes, linkage, tables, merged).
 MAX_LINEAGE = 8
 _RELEASE = re.compile(r"[0-9A-Za-z.+!-]{1,64}")
+# A code fingerprint (see _shipped.code_fingerprint): a SHA-256, in hex.
+_CODE = re.compile(r"[0-9a-f]{64}")
 # The most bytes read for a pprl file's first line: a little more than the
 # longest FIRST_LINE, with the longest kind and a release as long as
 # _RELEASE allows. A file whose first line is longer is not a pprl file.
@@ -258,9 +267,19 @@ class PprlFile:
         return self.header["id"]
 
     @property
+    def build(self) -> Build:
+        """Return the build of pprl that wrote the file."""
+        return build_of(self.header)
+
+    @property
     def lineage(self) -> dict:
         """Describe this file as a later file's ``inputs`` records it, by ids only."""
         return lineage_of(self.header)
+
+
+def build_of(header: dict) -> Build:
+    """Return the build of pprl that wrote the file with ``header``."""
+    return Build(release=header["release"], code=header["code"])
 
 
 def lineage_of(header: dict) -> dict:
@@ -322,13 +341,16 @@ def write(
     without compression, since encrypted bytes don't compress.
     """
     described = [_description(name, member) for name, member in members.items()]
+    build = running_build()
     header = {
         "kind": kind,
         "id": str(uuid.uuid4()),
         "project": provenance["project"],
         "bundle_set": provenance["bundle_set"],
         "site": provenance.get("site"),
-        "release": RELEASE,
+        "release": build.release,
+        "code": build.code,
+        "install": _system.known_install(),
         "created": now().isoformat(timespec="seconds"),
         "members": described,
         "inputs": [f.lineage if isinstance(f, PprlFile) else f for f in inputs],
@@ -464,15 +486,15 @@ def read(
     project: str | None = None,
     bundle_set: str | None = None,
     site: str | None = None,
-    check_release: bool = True,
+    check_build: bool = True,
     lazy: bool = False,
     supplied: bool = False,
 ) -> PprlFile:
     """Read and check the pprl file at ``path``.
 
     Check that it is a pprl file, complete and as pprl wrote it, with every
-    member's rows and columns as the header says. Check that it is from this
-    release, unless ``check_release`` is false. For each of ``kind``,
+    member's rows and columns as the header says. Check that this build of
+    pprl wrote it, unless ``check_build`` is false. For each of ``kind``,
     ``project``, ``bundle_set`` (the bundle set) and ``site`` that is given,
     check that the file matches it. A file of a kind in UNSET_KINDS belongs
     to no bundle set, so ``bundle_set`` is not checked for it.
@@ -498,12 +520,8 @@ def read(
                 expected=msg.FILE_KINDS[kind],
             )
         )
-    if check_release and header["release"] != RELEASE:
-        raise PprlFileError(
-            msg.FILE_OTHER_RELEASE(
-                name=name, release=header["release"], version=RELEASE
-            )
-        )
+    if check_build:
+        verify_build(header, name)
     if project is not None and header["project"] != project:
         raise PprlFileError(msg.FILE_OTHER_PROJECT(name=name))
     if (
@@ -517,6 +535,22 @@ def read(
             msg.FILE_OF_OTHER_SITE(name=name, found=header["site"], site=site)
         )
     return pprl_file
+
+
+def verify_build(header: dict, name: str) -> None:
+    """Raise PprlFileError if another build wrote the file with ``header``.
+
+    ``name`` is the file's name, for the message.
+    """
+    problem = _builds.other_build(
+        build_of(header),
+        header["install"],
+        release=msg.FILE_OTHER_RELEASE,
+        code=msg.FILE_OTHER_CODE,
+        name=name,
+    )
+    if problem is not None:
+        raise PprlFileError(problem)
 
 
 def _unpack(path: Path | str, name: str, *, lazy: bool = False) -> PprlFile:
@@ -654,6 +688,9 @@ def _well_formed(header: dict) -> bool:
         and _is_site(header["site"])
         and isinstance(header["release"], str)
         and _RELEASE.fullmatch(header["release"]) is not None
+        and isinstance(header["code"], str)
+        and _CODE.fullmatch(header["code"]) is not None
+        and (header["install"] is None or _system.is_install(header["install"]))
         and _is_moment(header["created"])
         and _are_members(header["members"])
         and _has_its_members(header["kind"], header["members"])

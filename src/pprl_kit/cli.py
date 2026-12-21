@@ -82,7 +82,7 @@ def run_inspect(file_name: str) -> int:
     """Describe a file in the workspace.
 
     For a pprl file, show what kind it is, whose it is, its project, bundle
-    set and release, when it was written, and each member's rows and
+    set, the build of pprl that wrote it and when, and each member's rows and
     columns. Also show a hash file's bits, and an invitation's settings. A
     key or a locked bundle is never shown, and an encrypted table shows only
     its name. For a CSV file, show its rows and
@@ -104,7 +104,7 @@ def run_inspect(file_name: str) -> int:
     if _pprl_file.is_pprl_file(path):
         try:
             pprl_file = _pprl_file.read(
-                path, check_release=False, lazy=True, supplied=True
+                path, check_build=False, lazy=True, supplied=True
             )
             lines = _described(display_name(path, supplied=True), pprl_file)
         except _pprl_file.PprlFileError as e:
@@ -176,6 +176,8 @@ def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
         lines.append((labels["bundle_set"], header["bundle_set"]))
     lines += [
         (labels["release"], header["release"]),
+        (labels["code"], pprl_file.build.short_code),
+        (labels["install"], msg.installed(header["install"])),
         (labels["created"], _wording.when(header["created"])),
     ]
     for member in header["members"]:

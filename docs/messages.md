@@ -67,6 +67,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | --- | --- |
 | This folder is not a pprl workspace. | Open a terminal in your workspace folder, or run pprl init in a new folder holding your invitation. |
 | pprl-workspace.yml in this folder is damaged. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
+| pprl-kit {release} (code {code}, installed {how}) |  |
 | pprl-kit {release} (code {code}, installed {how}, in {location}) |  |
 | This workspace was made by {made_by}, but this is {running}. | Install the release your guide names. |
 | This workspace was made by {made_by}, but this is {running}: the same release with different code. | Install pprl-kit again as your guide says, then run the command again. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
@@ -79,7 +80,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | This folder holds project.yml and no invitation, and a coordinator starts a project with pprl invite. | To start the project, run pprl invite here. To join one, put your invitation in a new folder, and run pprl init there. |
 | This folder holds a bundle but no invitation, and a workspace is made from an invitation. | Put your invitation here in place of the bundle, then run pprl init again. Save the bundle in the workspace once it is made. |
 | This folder holds {count:invitation(s)}, and pprl cannot tell which is yours: {names}. | Remove every invitation but yours, then run pprl init again. |
-| {name} cannot be used: {reason}. | Download it again, or install the release your guide names. |
+| {name} cannot be used: {reason}. | Download it again, or install pprl-kit again as your guide says. |
 | Created the workspace for {owner} in {project}: |  |
 | This folder is the workspace for {owner}: |  |
 | {status}: {what} |  |
@@ -197,7 +198,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | packages: {packages} |  |
 | computer: {cpus:CPU(s)} · {memory} memory |  |
 | read {name}: {size} · {rows:row(s)} · {columns:column(s)} · {encoding} · {endings} line endings |  |
-| read {name}: {size} · {kind} · pprl-kit {release} · file {id} · bundle set {bundle_set} · {members}{inputs} |  |
+| read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id} · bundle set {bundle_set} · {members}{inputs} |  |
 | {name} {rows:row(s)} × {columns:column(s)} |  |
 |  · made from {files} |  |
 | {kind} {id} |  |
@@ -258,7 +259,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} unpacks to far more than any file of its size that pprl writes. | If you received it, download it again, and use it without opening it. If pprl wrote it here, delete it, and run again the command that writes it. |
 | {name} is a bundle, not the file your guide names. | Delete it from this workspace, and wherever you shared it, now. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} is a {found}, not a {expected}. | Use the file your guide names, saved under that name. |
-| {name} was written by pprl-kit {release}, but this is pprl-kit {version}. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
+| {name} was written by {made_by}, but this is {running}. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
+| {name} was written by {made_by}, but this is {running}: the same release with different code. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} is from another project. | Use the file sent for this project. |
 | {name} was made with other bundles than this workspace's: an earlier set, or another project's. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 | {name} holds the records of {found}, not {site}. | Use {site}'s own file, saved under the name your guide gives. |
@@ -464,6 +466,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | inspect, a line it shows | Project: |
 | inspect, a line it shows | Bundle set: |
 | inspect, a line it shows | Release: |
+| inspect, a line it shows | Code: |
+| inspect, a line it shows | Installed: |
 | inspect, a line it shows | Written: |
 | inspect, a line it shows | Holds: |
 | inspect, a line it shows | Bits: |

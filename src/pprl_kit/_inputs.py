@@ -157,7 +157,7 @@ def log_csv(path: Path, rows: int, columns: int, *, supplied: bool = False) -> N
 def log_pprl_file(path: Path, pprl_file: PprlFile) -> None:
     """Log a pprl file that a command read.
 
-    Log the header's kind, release and random ids, the members' shapes, and
+    Log the header's kind, build and random ids, the members' shapes, and
     the files it was made from.
     """
     header = pprl_file.header
@@ -177,6 +177,7 @@ def log_pprl_file(path: Path, pprl_file: PprlFile) -> None:
             size=_wording.size(path.stat().st_size),
             kind=header["kind"],
             release=header["release"],
+            code=pprl_file.build.short_code,
             id=header["id"],
             bundle_set=header["bundle_set"],
             members=members,
@@ -667,7 +668,7 @@ def check_pprl_input(
     """Check the pprl file ``name`` in ``folder``.
 
     Check that the file exists, is complete, and is a file of ``kind`` for
-    this release. With ``provenance`` (a dict of the workspace's ``project``
+    this build of pprl. With ``provenance`` (a dict of the workspace's ``project``
     and ``bundle_set``), also check that the file belongs to this project
     and bundle set, and to ``site`` if given. Return the PprlFile, or None.
     With ``lazy``, only the JSON members are loaded.

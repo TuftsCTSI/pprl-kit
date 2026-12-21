@@ -379,9 +379,9 @@ INPUTS = {
         ),
         Input("pprl-other-site", "pprl files", "Another site's file", ("pack",)),
         Input(
-            "pprl-other-release",
+            "pprl-other-build",
             "pprl files",
-            "A file written by another release",
+            "A file written by another build of pprl",
             ("pack", "inspect"),
         ),
         Input("header-only", "File contents", "Header but no rows", "contents"),
@@ -744,13 +744,13 @@ def repacked(
     ``change``. A tables file's tables and a linkage file's rows are
     locked, so they are unlocked, changed and locked again, as pprl pack
     and pprl link lock them. ``header`` replaces
-    any of the header's project, set, site, kind or release. Only a
+    any of the header's project, set, site, kind or build. Only a
     deliberate edit could produce such a file.
     """
 
     def data(folder: Path) -> bytes:
         path = Path(folder) / name
-        original = _pprl_file.read(path, check_release=False)
+        original = _pprl_file.read(path, check_build=False)
         staged = Path(folder) / ".repacked.pprl"
         kept = ("kind", "project", "bundle_set", "site", "inputs")
         written = {k: original.header[k] for k in kept} | header
