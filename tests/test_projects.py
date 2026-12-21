@@ -8,18 +8,19 @@ and that no workspace ever holds anything that its participant's roles must
 not have.
 """
 
+import contextlib
 import json
 import re
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, override
 from unittest import mock
 
 import pandas as pd
 import pytest
 
-from pprl_kit import _facts, _locking, _pprl_file, _report, _wording
+from pprl_kit import _facts, _locking, _pprl_file, _report, _ui, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
 from pprl_kit._config import read_config
@@ -60,7 +61,7 @@ from tests.project_flow import SITE_ID, STORAGE, Flow
 from tests.test_guides import combined
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Generator, Iterable
     from pathlib import Path
 
     from pprl_kit._process import Protocol, Step
@@ -114,6 +115,38 @@ SCENARIO = {
 RECEIPT_AT_MOST = 100 * 1024
 
 
+@contextlib.contextmanager
+def _whole_bars() -> Generator[None]:
+    """Check that each progress bar in the block has the steps its command takes.
+
+    A step on the bar that the command skips makes the bar jump, and a step
+    that the bar lacks is not shown.
+    """
+    bars = []
+
+    class Bar(_ui._Bar):
+        """A progress bar that keeps the words of the steps it is told of."""
+
+        @override
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            self.told = []
+            bars.append(self)
+
+        @override
+        def step(self, word: str, total: float | None) -> None:
+            self.told.append(word)
+            super().step(word, total)
+
+    with mock.patch.object(_ui, "_Bar", Bar):
+        yield
+    assert bars, "The command has a progress bar"
+    for bar in bars:
+        words = [word for word, _ in bar.steps]
+        assert list(bar.spent) == words, f"{bar.command} skips a step on its bar"
+        assert set(bar.told) <= set(words), f"{bar.command}'s bar lacks a step"
+
+
 class Project:
     """A project in progress: its folder, and every transfer so far."""
 
@@ -125,11 +158,13 @@ class Project:
     def run(self, where: Path, argv: list[str], answers: str = "") -> str:
         """Run pprl in ``where`` and return its output.
 
-        Check that other users have no access to anything it made.
+        Check that other users have no access to anything it made, and that
+        its progress bar has the steps it takes.
         """
         before = files_in(where)
-        rc, output = run_in(where, argv, answers)
-        assert rc == 0, f"{argv} in {where.name}:\n{output}"
+        with _whole_bars():
+            rc, output = run_in(where, argv, answers)
+            assert rc == 0, f"{argv} in {where.name}:\n{output}"
         made = set(files_in(where)) - set(before)
         assert not open_to_others(where, sorted(made)), f"{argv} in {where.name}"
         return output
