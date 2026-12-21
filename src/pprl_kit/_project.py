@@ -133,6 +133,7 @@ from ._shared import (
     PROJECT_FILE,
     RELEASE,
     Role,
+    control_character,
     is_text,
     outbox,
     owner_name,
@@ -180,6 +181,12 @@ def _check_name(ctx: ValidationContext, name: object) -> bool:
         ctx.fail(
             Label.PROJECT_NAME,
             msg.PROJECT_NAME_TOO_LONG(longest=LONGEST_NAME, count=len(name)),
+        )
+        return False
+    if character := control_character(name):
+        ctx.fail(
+            Label.PROJECT_NAME,
+            msg.PROJECT_NAME_CONTROL(character=_wording.written(character, 1)),
         )
         return False
     return True

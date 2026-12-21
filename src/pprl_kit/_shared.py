@@ -334,6 +334,37 @@ def is_text(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 
+# The characters that change how the text after them is shown, though they
+# are not control characters: those that set the direction of text, and the
+# line and paragraph separators, which end a line as a newline does.
+_LAYOUT_CHARACTERS = frozenset(
+    "\u061c\u200e\u200f\u2028\u2029"
+    "\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069"
+)
+
+
+def control_character(value: str) -> str | None:
+    r"""Return the first character of ``value`` that is not shown as it is.
+
+    That is a control character, such as an escape or a newline, which a
+    terminal may act on, or a character that changes the direction of text
+    or ends a line (see _LAYOUT_CHARACTERS). Return None if there is none.
+    Letters from any script are shown as they are.
+
+    >>> [control_character(v) for v in ("Zoë Example", "a\x1b[2J", "a\u202eb")]
+    [None, '\x1b', '\u202e']
+    """
+    return next(
+        (
+            c
+            for c in value
+            if c in _LAYOUT_CHARACTERS or unicodedata.category(c) == "Cc"
+        ),
+        None,
+    )
+
+
 # The most characters in a column's name. PostgreSQL allows 63 and MySQL 64,
 # and a guide shows a name this long in full, beside what the column holds.
 LONGEST_COLUMN = 64
@@ -343,19 +374,19 @@ def is_column_name(value: object) -> TypeGuard[str]:
     r"""Tell whether a config value can name a column of a site's files.
 
     It is text of at most LONGEST_COLUMN characters, with no spaces around
-    it and no control characters, so that it can match a header and a guide
-    can show it.
+    it and no control characters (see control_character), so that it can
+    match a header and a guide can show it.
 
     >>> [is_column_name(v) for v in ("person_id", "first name", "Prénom")]
     [True, True, True]
-    >>> [is_column_name(v) for v in ("", " name", "a\nb", "x" * 65, 2024)]
-    [False, False, False, False, False]
+    >>> [is_column_name(v) for v in ("", " name", "a\nb", "a\u202eb", "x" * 65, 2024)]
+    [False, False, False, False, False, False]
     """
     return (
         isinstance(value, str)
         and 0 < len(value) <= LONGEST_COLUMN
         and value == value.strip()
-        and not any(unicodedata.category(c) == "Cc" for c in value)
+        and control_character(value) is None
     )
 
 
