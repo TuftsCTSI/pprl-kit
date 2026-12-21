@@ -3,7 +3,7 @@
 Every command except check runs in a workspace, which is the current folder
 holding the marker pprl-workspace.yml. The marker is read and checked
 before every command. So a command never runs in a folder that is not a
-workspace, or with another release of pprl-kit.
+workspace, or with another build of pprl.
 """
 
 from importlib.metadata import version
@@ -14,8 +14,9 @@ import yaml
 
 from pprl_kit import _messages as msg
 from pprl_kit import _workspace
+from pprl_kit._installation import CODE
 from pprl_kit._io import read_text, write_text
-from pprl_kit._shared import DISTRIBUTION, Role
+from pprl_kit._shared import DISTRIBUTION, Role, running_build
 from pprl_kit.cli import _COMMANDS
 from tests.helpers import (
     TEST_PROJECT,
@@ -54,6 +55,7 @@ class TestMarker:
             assert _workspace.read(folder) == written
             _workspace.verify(_workspace.read(folder))
             assert written.project == TEST_PROJECT
+            assert written.build == running_build()
             assert written.release == version(DISTRIBUTION)
             assert (written.site is not None) == (role == "site"), role
 
@@ -128,6 +130,14 @@ class TestMarker:
             "a site without a site": yaml.safe_dump(valid | {"site": None}),
             "a site that is not a name": yaml.safe_dump(valid | {"site": "a b"}),
             "a value that is not text": yaml.safe_dump(valid | {"release": 3}),
+            "no code": yaml.safe_dump({k: v for k, v in valid.items() if k != "code"}),
+            "no location": yaml.safe_dump(valid | {"location": None}),
+            "an install that is not a method": yaml.safe_dump(
+                valid | {"install": "uv"}
+            ),
+            "an install with no source": yaml.safe_dump(
+                valid | {"install": {"kind": "uv"}}
+            ),
             "an empty value": yaml.safe_dump(valid | {"created": ""}),
             "not UTF-8": b"role: \xff\n",
         }
@@ -205,22 +215,52 @@ class TestWorkspaceChecks:
         assert shows(msg.NOT_A_WORKSPACE, output), output
         assert files_in(tmp_path / "inside") == [], "Nothing is logged there"
 
-    def test_other_release(self, tmp_path: Path) -> None:
-        """A workspace made with another release of pprl-kit is refused.
+    @pytest.mark.parametrize("release", ["0.0.1", version(DISTRIBUTION)])
+    def test_other_build(self, tmp_path: Path, release: str) -> None:
+        """A workspace made by another build is refused, even one of this release.
 
-        The refusal is logged.
+        The message names both builds, with how each was installed and where.
+        It says so if only the code differs. The refusal is logged, but the
+        log is sent to others, so it doesn't say where either is installed.
         """
         make_workspace(tmp_path)
-        rewrite_marker(tmp_path, release="0.0.1")
+        places = "/home/example/pprl_kit", str(CODE)
+        rewrite_marker(
+            tmp_path,
+            release=release,
+            code="0123456789ab" + "0" * 52,
+            install={"kind": "pip", "installer": "pip", "source": "pypi"},
+            location=places[0],
+        )
         rc, output = run_in(tmp_path, ["inspect", "hashes.csv"])
         assert rc == 1, output
+        same_release = release == version(DISTRIBUTION)
         assert shows(
-            msg.WORKSPACE_OTHER_RELEASE(release="0.0.1", version=version(DISTRIBUTION)),
+            msg.WORKSPACE_OTHER_CODE if same_release else msg.WORKSPACE_OTHER_RELEASE,
             output,
         ), output
+        assert ("same release with different code" in output) == same_release, output
+        for text in (
+            f"pprl-kit {release} (code 0123456789ab, installed with pip, from PyPI",
+            f"pprl-kit {version(DISTRIBUTION)} (code {running_build().short_code}",
+            *places,
+        ):
+            assert text in output, output
         assert not style_problems(output, rejected=True), output
         [(_, _, body, _)] = log_sections(tmp_path)
         assert body == output, body
+        for place in places:
+            assert place not in read_text(tmp_path / "site_a.log"), place
+
+    def test_same_build_elsewhere(self, tmp_path: Path) -> None:
+        """The build that made a workspace works there however it is installed."""
+        make_workspace(tmp_path)
+        rewrite_marker(
+            tmp_path,
+            install={"kind": "pip", "installer": "pip", "source": "pypi"},
+            location="/home/example/pprl_kit",
+        )
+        _workspace.verify(_workspace.read(tmp_path))
 
     def test_damaged_marker(self, tmp_path: Path) -> None:
         """A command in a workspace whose marker is damaged is refused.

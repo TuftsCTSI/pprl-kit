@@ -159,7 +159,11 @@ def _coordinator(
     if not (coordinator / "coordinator.guide.pdf").is_file():
         _fail("pprl invite wrote no guide for the coordinator")
     invitations = sorted((coordinator / OUTBOX).glob("*/*.invitation.pprl"))
-    roles = {_pprl_file.read(i).members["settings"]["role"] for i in invitations}
+    roles = {
+        role
+        for i in invitations
+        for role in _pprl_file.read(i).members["settings"]["roles"]
+    }
     if roles != set(ROLES):
         _fail(f"the invitations are for {sorted(roles)}, not every role")
     return project, coordinator, invitations
@@ -190,6 +194,8 @@ def _every_role(
         marker = yaml.safe_load(read_text(folder / MARKER_NAME))
         if marker["release"] != release:
             _fail(f"{name}'s marker records {marker['release']}")
+        if marker["code"] != _shipped.code_fingerprint(SOURCE_ROOT / "src" / PACKAGE):
+            _fail(f"{name}'s marker records other code than the source's")
     for name in names:
         shutil.copy(
             project / name / OUTBOX / "coordinator" / f"{name}.public_key.pprl",

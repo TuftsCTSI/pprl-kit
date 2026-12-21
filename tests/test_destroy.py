@@ -5,7 +5,7 @@ workspace that it can. It leaves the folder, holding the receipt and
 anything it could not delete, which the receipt lists. It first lists what
 is there, and deletes nothing unless the user types "yes". Any folder with
 a marker can be destroyed, even one whose marker or bundle is damaged, or
-one from another release.
+one from another build.
 """
 
 import contextlib
@@ -19,7 +19,9 @@ import yaml
 
 from pprl_kit import _destroy, _facts, _locking, _pprl_file, _wording
 from pprl_kit import _messages as msg
+from pprl_kit._installation import CODE
 from pprl_kit._io import read_text, write_text
+from pprl_kit._shared import RELEASE
 from tests.commands import DESTROY_YES
 from tests.helpers import (
     Logged,
@@ -223,11 +225,11 @@ class TestListing:
         assert not any(name.startswith("link/") for name in listed)
 
     def test_any_workspace(self, tmp_path: Path, deleted: list[str]) -> None:
-        """Any workspace can be destroyed, even one with a bad bundle or old release.
+        """Any workspace can be destroyed, even one with a bad bundle or another build.
 
-        A workspace from another release, or whose bundle is missing or
-        changed, can still be destroyed. pprl says when the release differs,
-        so the receipt records it.
+        A workspace from another build, or whose bundle is missing or
+        changed, can still be destroyed. pprl names both builds, so the
+        receipt records them.
         """
         study = _study(tmp_path)
         rewrite_marker(study, release="0.0.1")
@@ -235,11 +237,16 @@ class TestListing:
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 0, output
         assert deleted == ["study"], output
-        assert "This workspace was created with pprl-kit 0.0.1" in output, output
+        assert "This workspace was made by pprl-kit 0.0.1 " in output, output
+        assert f"this is pprl-kit {RELEASE} " in output, output
+        rewrite_marker(study, release=RELEASE, code="0" * 64)
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 0, output
+        assert "the same release with different code" in output, output
         (study / "site_a.bundle.pprl").unlink()
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 0, output
-        assert deleted == ["study", "study"], output
+        assert deleted == ["study"] * 3, output
         assert log_of(study).exists(), "Nothing was deleted yet"
 
     def test_damaged_marker(self, tmp_path: Path, deleted: list[str]) -> None:
@@ -326,6 +333,22 @@ class TestDeleting:
         assert canary not in text, text
         assert _wording.WITHHELD in text, text
         assert "patients.csv" in text, text
+
+    def test_receipt_withholds_location(self, tmp_path: Path) -> None:
+        """The receipt of another build's workspace names both, but not where they are.
+
+        The terminal shows the folder that holds each build's code.
+        """
+        study = _study(tmp_path)
+        places = "/home/example/pprl_kit", str(CODE)
+        rewrite_marker(study, release="0.0.1", location=places[0])
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 0, output
+        text = read_text(_receipt(study))
+        assert "made by pprl-kit 0.0.1 " in text, text
+        for place in places:
+            assert place in output, output
+            assert place not in text, text
 
     def test_coordinator_guides_named(self, tmp_path: Path) -> None:
         """The receipt names the guides in the coordinator's workspace.

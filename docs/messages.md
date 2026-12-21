@@ -67,7 +67,9 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | --- | --- |
 | This folder is not a pprl workspace. | Open a terminal in your workspace folder, or run pprl init in a new folder holding your invitation. |
 | pprl-workspace.yml in this folder is damaged. | Send your log (the .log file in this folder) to the coordinator by encrypted email. |
-| This workspace uses pprl-kit {release}, but this is pprl-kit {version}. | Install the release your guide names. |
+| pprl-kit {release} (code {code}, installed {how}, in {location}) |  |
+| This workspace was made by {made_by}, but this is {running}. | Install the release your guide names. |
+| This workspace was made by {made_by}, but this is {running}: the same release with different code. | Install pprl-kit again as your guide says, then run the command again. Send your log (the .log file in this folder) to the coordinator by encrypted email. |
 
 ## Creating a workspace (pprl init)
 
@@ -97,7 +99,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Message | [IDEA] |
 | --- | --- |
 | This folder, {folder}, the workspace for {owner}, holds {count:file(s)}, {size} in all: |  |
-| This workspace was created with pprl-kit {release}; this is pprl-kit {version}. |  |
+| This workspace was made by {made_by}, but this is {running}. |  |
+| This workspace was made by {made_by}, but this is {running}: the same release with different code. |  |
 | Deleted the workspace's files. |  |
 | Nothing was deleted: pprl could not write its receipt in this folder. | Check that you can create files in this folder, then run pprl destroy again. |
 | {count:file(s)} in this folder could not be deleted, and are left: | Close any program that has one of them open, then run pprl destroy again. |

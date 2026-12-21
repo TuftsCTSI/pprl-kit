@@ -4,7 +4,7 @@ The user runs ``pprl destroy`` in the workspace, with no arguments. It does
 the following:
 
 1. Check that the current folder holds a marker, so that it never deletes
-   any other folder. A damaged marker, or one from another release, is
+   any other folder. A damaged marker, or one from another build, is
    enough.
 2. List every file in the folder with its size, and ask the user to type
    "yes". The list includes hidden and system files, whoever made them.
@@ -62,7 +62,6 @@ from ._shared import (
     KEY_ROLES,
     OUTBOX,
     PROJECT_FILE,
-    RELEASE,
     Role,
     guide_name,
     is_text,
@@ -262,14 +261,15 @@ def _settings(folder: Path, marker: Marker | None) -> dict | None:
 def _notes(marker: Marker | None) -> list:
     """Note anything unusual about the workspace being destroyed, for the receipt.
 
-    This is either a marker that cannot be read, or a workspace created with
-    another release.
+    This is either a marker that cannot be read, or a workspace made by
+    another build of pprl.
     """
     if marker is None:
         return [msg.DESTROY_NOTE_MARKER]
-    if marker.release != RELEASE:
-        return [msg.DESTROY_NOTE_RELEASE(release=marker.release, version=RELEASE)]
-    return []
+    note = _workspace.other_build(
+        marker, release=msg.DESTROY_NOTE_RELEASE, code=msg.DESTROY_NOTE_CODE
+    )
+    return [] if note is None else [note]
 
 
 def destroy() -> int:
