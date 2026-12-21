@@ -22,6 +22,7 @@ from pprl_kit._merge import (
     inconsistency,
     merge_table,
 )
+from pprl_kit._merge_rules import LARGEST_NUMBER
 from pprl_kit._names import TABLE, is_name
 from pprl_kit._pprl_file import PprlFileError, file_name
 from pprl_kit._shared import (
@@ -254,6 +255,61 @@ class TestMergeStrategies:
         rules = {"score": ranked("highest", "score")}
         assert case.run({"scores": by_person(rules)}) == 0
         assert case.output("scores")["score"].iloc[0] == "10"
+
+    @pytest.mark.parametrize(
+        ("lower", "higher"),
+        [
+            (str(LARGEST_NUMBER - 1), str(LARGEST_NUMBER)),
+            (str(-LARGEST_NUMBER), str(1 - LARGEST_NUMBER)),
+            ("9", str(LARGEST_NUMBER)),
+            ("99999", "1e5"),
+        ],
+    )
+    def test_highest_range(self, tmp_path: Path, lower: str, higher: str) -> None:
+        """Highest ranks the largest numbers it accepts by size, never as text.
+
+        Other people's scores put a negative number and a decimal in the column.
+        """
+        case = MergeCase(tmp_path).link(
+            *ONE_PERSON, ("2", "site_a", "p3"), ("3", "site_a", "p4")
+        )
+        case.table(
+            "scores",
+            "site_a",
+            study_id=["p1", "p3", "p4"],
+            score=[lower, "-1", "0.5"],
+        )
+        case.table("scores", "site_b", study_id="p2", score=higher)
+        rules = {"score": ranked("highest", "score")}
+        assert case.run({"scores": by_person(rules)}) == 0
+        assert sorted(case.output("scores")["score"]) == sorted([higher, "-1", "0.5"])
+
+    def test_highest_refuses_other_values(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Highest refuses text, infinities and numbers too large to compare."""
+        refused = [
+            str(LARGEST_NUMBER + 1),
+            str(-LARGEST_NUMBER - 1),
+            "1e400",
+            "9" * 5000,
+            "inf",
+            "-Infinity",
+            "nan",
+            "high",
+        ]
+        scores = ["-1", "0.5", "", *refused]
+        people = [f"p{i}" for i in range(len(scores))]
+        case = MergeCase(tmp_path, ["site_a"]).link(
+            *((str(i), "site_a", person) for i, person in enumerate(people))
+        )
+        case.table("scores", "site_a", study_id=people, score=scores)
+        rules = {"score": ranked("highest", "score")}
+        assert case.run({"scores": by_person(rules)}) == 1
+        error = capsys.readouterr().err
+        assert shows(msg.VALUES_NOT_NUMBERS, error), error
+        assert f"has {len(refused)} values" in error, error
+        assert not (tmp_path / "output").exists(), "nothing should be written"
 
     def test_latest(self, tmp_path: Path) -> None:
         """Latest selects the value from the row with the most recent date."""

@@ -1761,11 +1761,11 @@ SAME_ROW_NO_PREFER = Message(
     kind=SETTINGS,
 )
 # The values a strategy needs, in "{column} must be ..." and "... is not ...".
-NEEDS_NUMBER = "a number"
+NEEDS_NUMBER = Message("a number from -{most} to {most}")
 NEEDS_DATE = "a date written yyyy-mm-dd"
 VALUES_NOT_NUMBERS = Message(
-    "highest needs numbers, but {column} has {count:value(s)} other than "
-    "numbers, in {where}.",
+    "highest needs each value to be {needs}, but {column} has {count:value(s)} "
+    "that it can't compare, in {where}.",
     "Correct those values, or use another strategy.",
     kind=SETTINGS,
 )

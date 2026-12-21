@@ -683,7 +683,8 @@ def rendered_requirements(
     ...     "compared": [{"partition": "a",
     ...                   "compare": {"highest": "score"}}],
     ... }, repr, " or ".join)
-    ["'kind' must be one of 'a' or 'b'", "'score' must be a number where 'kind' is 'a'"]
+    ["'kind' must be one of 'a' or 'b'", "'score' must be a number from \
+-10,000,000,000,000 to 10,000,000,000,000 where 'kind' is 'a'"]
     """
     described = []
     for column, values in settings["partitions"].items():

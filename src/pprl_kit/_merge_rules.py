@@ -178,20 +178,37 @@ class Strategy:
         return filled & ~self.comparable(values.where(filled), settings)
 
 
+# The largest number that highest compares, above or below zero. A float holds
+# every whole number up to this exactly, so no two of them tie.
+LARGEST_NUMBER = 10 * 10**12
+
+
+def _as_numbers(values: pd.Series) -> pd.Series:
+    """Convert numbers to floats, and everything else to NaN.
+
+    Without ``errors="coerce"``, pandas returns some columns that hold very
+    large whole numbers as text, and raises an error for very long ones.
+    """
+    return pd.to_numeric(values, errors="coerce").astype(float)
+
+
 class _Highest(Strategy):
-    """``highest: <column>``: keep the largest number."""
+    """``highest: <column>``: keep the largest number.
+
+    A number must be from -LARGEST_NUMBER to LARGEST_NUMBER.
+    """
 
     name = "highest"
     unreadable = msg.VALUES_NOT_NUMBERS
-    needs = msg.NEEDS_NUMBER
+    needs = msg.NEEDS_NUMBER(most=f"{LARGEST_NUMBER:,}")
 
     @override
     def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
-        return pd.to_numeric(values)
+        return _as_numbers(values)
 
     @override
     def comparable(self, values: pd.Series, settings: dict) -> pd.Series:
-        return pd.to_numeric(values, errors="coerce").notna()
+        return _as_numbers(values).abs() <= LARGEST_NUMBER
 
 
 class _Latest(Strategy):
