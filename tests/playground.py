@@ -5,7 +5,7 @@
     uv run python -m tests.playground errors              every error message, in turn
     uv run python -m tests.playground errors hash         ... of one command
     uv run python -m tests.playground demo --size medium  every step, start to finish
-    uv run python -m tests.playground demo --messy        ... with messy raw exports
+    uv run python -m tests.playground demo --messy        ... correcting messy exports
     uv run python -m tests.playground reset               empty the playground
 
 Each command really runs pprl, in your terminal, so you see what a user sees:
@@ -46,7 +46,10 @@ OURS = PLAYGROUND / ".playground"  # Marks the folder as made by the playground
 # The project that the playground's workspaces belong to.
 PROJECT = "00000000-0000-4000-8000-00000000abcd"
 INPUTS = SOURCE_ROOT / "tests" / "tmp" / "playground-inputs"
-INTERRUPTED = 130  # The exit code of a run stopped with Ctrl+C
+# pprl's exit codes
+DONE = 0
+REFUSED = 1
+INTERRUPTED = 130  # Stopped with Ctrl+C
 
 # Individuals per demo size: (at both sites, at only one site, for each site).
 SIZES = {
@@ -90,31 +93,31 @@ def reset() -> None:
 
 
 def _run(
-    folder: Path, *argv: str, answers: str | None = None, stop: bool = False
+    folder: Path, *argv: str, answers: str | None = None, expected: int | None = None
 ) -> str:
     """Run pprl with ``argv`` in ``folder``, as a user would.
 
-    Type ``answers`` if pprl asks. With ``stop``, stop the playground if pprl
-    fails, with pprl's exit code, once pprl has said why. Return the command
-    as shown.
+    Type ``answers`` if pprl asks. If pprl's exit code isn't the ``expected``
+    one, stop the playground, once pprl has said why; None allows any. Return
+    the command as shown.
     """
     if argv and argv[0] in TOOLS:
-        return _run_tool(folder, *argv, stop=stop)
+        return _run_tool(folder, *argv, expected=expected)
     pprl = shutil.which("pprl", path=str(Path(sys.executable).parent))
     if pprl is None:  # Never: it is installed next to this Python, with the project.
         raise AssertionError
     shown = (str(a).replace(str(folder), ".") for a in argv)
     typed = " ".join(["uv run pprl", *shown])
-    _start([pprl, *map(str, argv)], folder, typed, answers=answers, stop=stop)
+    _start([pprl, *map(str, argv)], folder, typed, answers=answers, expected=expected)
     return typed
 
 
-def _run_tool(folder: Path, tool: str, *argv: str, stop: bool) -> str:
+def _run_tool(folder: Path, tool: str, *argv: str, expected: int | None) -> str:
     """Run a developer tool on a file in ``folder``, from the clone (see _run)."""
     files = [Path(os.path.relpath(folder / a, SOURCE_ROOT)).as_posix() for a in argv]
     typed = " ".join(["make", tool, *(f"FILE={file}" for file in files)])
     command = [sys.executable, "-m", f"tools.{tool}", *files]
-    _start(command, SOURCE_ROOT, typed, stop=stop)
+    _start(command, SOURCE_ROOT, typed, expected=expected)
     return typed
 
 
@@ -124,7 +127,7 @@ def _start(
     typed: str,
     *,
     answers: str | None = None,
-    stop: bool,
+    expected: int | None,
 ) -> None:
     """Run ``command`` in ``folder``, shown as ``typed`` (see _run)."""
     print(f"\n\033[1m{_shown(folder)}$ {typed}\033[0m", flush=True)
@@ -142,8 +145,11 @@ def _start(
         signal.signal(signal.SIGINT, previous)
     if result.returncode in (INTERRUPTED, -signal.SIGINT):  # Stopped either way
         sys.exit(INTERRUPTED)
-    if stop and result.returncode != 0:
-        sys.exit(result.returncode)
+    if expected is not None and result.returncode != expected:
+        sys.exit(
+            f"\nThe playground stopped: {typed} ended with exit code "
+            f"{result.returncode}, not {expected}."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +301,7 @@ def _scenario(size: str, sites: list[str]) -> dict:
 
 def _demo_run(folder: Path, argv: list[str], answers: str) -> str:
     """Run one step of the demo, and stop the demo if it fails."""
-    return _run(folder, *argv, answers=answers or None, stop=True)
+    return _run(folder, *argv, answers=answers or None, expected=DONE)
 
 
 def _copy(_sender: str, path: Path, receiver: str, save: bool) -> None:  # noqa: FBT001 (as Flow calls it)
@@ -315,10 +321,10 @@ def demo(size: str, *, messy: bool, keep: bool = False) -> None:
     Every step of the project's protocol runs in turn, from pprl invite to
     the coordinator's pprl destroy, with two sites and every role held by a
     different person. With ``keep``, the demo stops before the first
-    workspace is destroyed. With ``messy``, each site's patient file is a
-    messy raw export.
+    workspace is destroyed. With ``messy``, each site first hashes a messy
+    raw export, which pprl refuses, and then corrects it.
 
-    If a step fails, the demo stops there, after pprl says why.
+    If a step fails, or pprl accepts a messy export, the demo stops there.
     """
     reset()
     settings = PROJECT_SETTINGS | {"name": f"Playground ({size})"}
@@ -344,14 +350,16 @@ def demo(size: str, *, messy: bool, keep: bool = False) -> None:
 
 
 def _demo_messy(flow: Flow) -> None:
-    """Make each site's patient file a messy raw export."""
+    """Have each site hash a messy raw export, which pprl refuses, then correct it."""
+    _say("Each site's export is messy at first, so pprl hash refuses it")
     for i, site in enumerate(flow.sites):
-        _messy(
-            flow.workspace(flow.site_participant(site)) / "patients.csv",
-            seed=i,
-            windows_text=site == "site_b",
-        )
-    print("\n(Each site's patient file is now a messy raw export.)")
+        workspace = flow.workspace(flow.site_participant(site))
+        patients = workspace / "patients.csv"
+        corrected = patients.read_bytes()
+        _messy(patients, seed=i, windows_text=site == "site_b")
+        _run(workspace, "hash", expected=REFUSED)
+        patients.write_bytes(corrected)
+        print(f"\n({site} corrects its export, to hash it again.)")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -371,7 +379,9 @@ def main(argv: list[str] | None = None) -> None:
     trying.add_argument("case", help="a case id from list, such as hash/12")
     demoing = commands.add_parser("demo", help="run every role on demo data")
     demoing.add_argument("--size", choices=SIZES, default="small")
-    demoing.add_argument("--messy", action="store_true", help="raw exports to clean")
+    demoing.add_argument(
+        "--messy", action="store_true", help="have each site correct a messy export"
+    )
     demoing.add_argument("--keep", action="store_true", help="keep the workspaces")
     commands.add_parser("reset", help="empty the playground's workspaces")
     args = parser.parse_args(argv)
