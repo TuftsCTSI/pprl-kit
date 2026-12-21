@@ -62,6 +62,7 @@ command writes belongs to the bundle set of the bundle it ran with, so a
 file from an earlier set is refused once a later bundle replaces it.
 """
 
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -223,6 +224,40 @@ def write_invitation(path: Path, contents: dict) -> None:
     )
 
 
+# The most that a bundle's ``key`` member holds besides its parts' settings, in
+# bytes: the keys in each part, what locking adds to it, and the signature. The
+# link agent's keys take the most, about 5 KB for each site.
+_ROOM_FOR_KEYS = 512 << 10
+
+
+def _settings(contents: dict) -> dict:
+    """Return the ``settings`` member of the part of a bundle with ``contents``."""
+    role, output = contents["role"], contents["project"]["output"]
+    return {
+        "name": contents["project"]["name"],
+        "output": output,
+        "role": str(role),
+        **{name: contents[name] for name in stored_keys(role, output)},
+    }
+
+
+def settings_size(contents: dict) -> int:
+    """Return how many bytes the settings in ``contents`` take in a bundle.
+
+    ``contents`` is one part's, as ``Part`` holds it. A locked part is
+    written in hexadecimal, which doubles its size.
+    """
+    return 2 * len(json.dumps(_settings(contents)).encode("utf-8"))
+
+
+def fits(size: int) -> bool:
+    """Tell whether a bundle can hold parts whose settings take ``size`` bytes.
+
+    ``size`` is the sum of each part's ``settings_size``.
+    """
+    return size + _ROOM_FOR_KEYS <= _pprl_file.MAX_JSON
+
+
 @dataclass(frozen=True)
 class Part:
     """One role's part of a bundle, as ``write`` takes it.
@@ -259,17 +294,7 @@ def write(
     sites = {part.contents.get("site") for part in parts} - {None}
     for part in parts:
         role = part.contents["role"]
-        output = part.contents["project"]["output"]
-        settings = {name: part.contents[name] for name in stored_keys(role, output)}
-        members = {
-            Member.SETTINGS: {
-                "name": part.contents["project"]["name"],
-                "output": output,
-                "role": str(role),
-                **settings,
-            },
-            Member.KEY: part.key,
-        }
+        members = {Member.SETTINGS: _settings(part.contents), Member.KEY: part.key}
         if not _has_key_member(role, members) or role in locked:
             raise ValueError(role)
         locked[role] = (members, part.owner_key)

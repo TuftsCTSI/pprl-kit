@@ -122,7 +122,7 @@ from ._people import (
     read_people,
     sites_of,
 )
-from ._pprl_file import PprlFileError, file_name
+from ._pprl_file import MAX_JSON, PprlFileError, file_name
 from ._process import LINKAGE_REPORT, MERGED_DATASET, OUTPUTS, output_roles
 from ._rules import check_site_tables, keep_as_text
 from ._settings import form_problems
@@ -393,6 +393,21 @@ def _check_form(ctx: ValidationContext, project: dict) -> dict:
     return {key: value for key, value in project.items() if key not in unused}
 
 
+def _check_size(ctx: ValidationContext, project: dict, people: list[Person]) -> None:
+    """Check that the settings fit in the bundle of each of ``people``.
+
+    ``project`` holds valid settings. A bundle for a person with several
+    roles holds the settings of each.
+    """
+    # Every site's settings are the same size, so one site's stand for all.
+    bundles = _bundles(project, sites_of(people), str(uuid.uuid4()))
+    by_role = {contents["role"]: contents for contents in bundles.values()}
+    sizes = {role: _bundle.settings_size(c) for role, c in by_role.items()}
+    largest = max(sum(sizes[r] for r in bundled_roles(p)) for p in bundled(people))
+    if not _bundle.fits(largest):
+        ctx.fail(Label.CONFIG_FILE, msg.SETTINGS_TOO_LONG(most=MAX_JSON >> 20))
+
+
 def check_project(ctx: ValidationContext, project: dict) -> list[Person] | None:
     """Check every setting in project.yml. Return its people, if they are usable.
 
@@ -419,6 +434,8 @@ def check_project(ctx: ValidationContext, project: dict) -> list[Person] | None:
         _check_site_priority(ctx, project["site_priority"], sites)
     if "tables" in project:
         _check_project_tables(ctx, project["tables"], id_column)
+    if people is not None and not ctx.has_failures:
+        _check_size(ctx, project, people)
     return people
 
 

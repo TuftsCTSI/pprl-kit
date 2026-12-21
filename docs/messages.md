@@ -133,6 +133,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | More than one person has the same email address, ignoring upper and lower case: {who}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each person once, with every role and site they hold.) |
 | `people` should name {fewest} or more sites, but names {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each site's participant a `site`, such as `site: site_a`.) |
 | `people` should name {most} or fewer sites, but names {count}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove sites from `people`, or divide them between projects.) |
+| The project's settings are too long for a bundle, which holds at most {most} MiB. | Send {log} to the coordinator by encrypted email. (For the coordinator: Shorten `tables`: remove tables and columns that the study does not need, or values that the rules list.) |
 | Nobody in `people` holds the {roles:role(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each to one person, such as `role: link`.) |
 | `people` gives the {roles:role(s)}, which a project with `output: {output}` doesn't have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove each one from `people`, or write another `output`.) |
 | More than one person in `people` holds the {roles:role(s)}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Give each role to one person only.) |

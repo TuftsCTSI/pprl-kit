@@ -8,6 +8,7 @@ is sure the bundle is complete and meant for its release.
 """
 
 import copy
+import json
 import zlib
 from importlib.metadata import version
 from typing import TYPE_CHECKING, ClassVar
@@ -20,8 +21,10 @@ from pprl_kit import _bundle, _locking, _pprl_file, _wording, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._config import fingerprint
 from pprl_kit._io import load_yaml, read_text, write_text
-from pprl_kit._pprl_file import PprlFileError
-from pprl_kit._project import check_project
+from pprl_kit._names import LONGEST
+from pprl_kit._people import MOST_SITES
+from pprl_kit._pprl_file import MAX_JSON, PprlFileError
+from pprl_kit._project import check_project, site_tables
 from pprl_kit._shared import DISTRIBUTION, PERSON_KEY, WORKING_COLUMNS, Role
 from pprl_kit._ui import ValidationContext
 from tests.helpers import (
@@ -51,6 +54,7 @@ from tests.helpers import (
     save_public_keys,
     shows,
     with_sites,
+    write_bundle_file,
     write_yaml,
 )
 from tests.test_usability import style_problems
@@ -1062,3 +1066,43 @@ tables:
         assert rc == 1, output
         assert shows(message, output), output
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
+
+
+@pytest.mark.reliability
+class TestLongestSettings:
+    """The longest settings that a project can have."""
+
+    def _settings(self, length: int) -> dict:
+        """Return a project's settings, with a value of ``length`` in a rule."""
+        keep = [{"one_of": {"score": ["x" * length]}}]
+        return PROJECT | {"tables": {"scores": MERGE_TABLES["scores"] | {"keep": keep}}}
+
+    def _problems(self, project: dict) -> list[str]:
+        """List the problems that pprl invite finds in ``project``."""
+        ctx = ValidationContext()
+        check_project(ctx, project)
+        return [detail for _label, detail in ctx.rows]
+
+    def test_accepted_ones_are_written(self, tmp_path: Path) -> None:
+        """Settings nearly as long as pprl invite accepts make a readable bundle."""
+        longest = (MAX_JSON - _bundle._ROOM_FOR_KEYS) // 2
+        [problem] = self._problems(self._settings(longest))
+        assert shows(msg.SETTINGS_TOO_LONG, problem)
+        accepted = self._settings(longest - 5_000)
+        assert self._problems(accepted) == []
+        tables = site_tables(accepted["tables"])
+        path = tmp_path / "site_a.bundle.pprl"
+        write_bundle_file(path, "site", site="site_a", tables=tables)
+        assert _read(path)["tables"] == tables
+
+    def test_room_for_every_key(self, tmp_path: Path) -> None:
+        """The room kept for keys holds the most that a project can have.
+
+        They are the link agent's, with the most sites, of the longest names.
+        """
+        sites = [f"{n:0{LONGEST}}" for n in range(MOST_SITES)]
+        coordinator_workspace(tmp_path, **with_sites(sites))
+        path = _bundle_path(tmp_path, "link.bundle.pprl")
+        member = _pprl_file.read(path).members["key"]
+        size = _bundle.settings_size(read_test_bundle(path, "link"))
+        assert len(json.dumps(member)) - size < _bundle._ROOM_FOR_KEYS
