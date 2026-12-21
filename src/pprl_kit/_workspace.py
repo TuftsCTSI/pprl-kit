@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from . import _bundle, _system, _wording
+from . import _builds, _bundle, _system
 from . import _messages as msg
 from ._installation import CODE
 from ._io import YamlParseError, for_writing, load_yaml
@@ -58,7 +58,6 @@ from ._shared import (
     Build,
     Role,
     UserFacingError,
-    is_other_build,
     is_text,
     now,
     ordered_roles,
@@ -206,12 +205,7 @@ def _valid(contents: object) -> bool:
         return False
     if _problem(contents["roles"], contents["site"], contents["settings"]):
         return False
-    install = contents["install"]
-    if install is not None and not (
-        isinstance(install, dict)
-        and is_text(install.get("kind"))
-        and is_text(install.get("source"))
-    ):
+    if contents["install"] is not None and not _system.is_install(contents["install"]):
         return False
     checked = ("roles", "site", "settings", "install")
     return all(is_text(v) for name, v in contents.items() if name not in checked)
@@ -267,23 +261,13 @@ def other_build(marker: Marker, *, release: Message, code: Message) -> str | Non
     """Say that another build made the workspace, or return None if this one did.
 
     ``release`` is the message for a build of another release, and ``code``
-    the one for other code of the same release. Each names both builds.
+    the one for other code of the same release. Each names both builds, with
+    how each was installed and where.
     """
-    if not is_other_build(marker.build):
-        return None
-    running = running_build()
-    message = code if marker.release == running.release else release
-    return message(
-        made_by=_described(marker.build, marker.install, marker.location),
-        running=_described(running, _system.known_install(), str(CODE)),
-    )
-
-
-def _described(build: Build, install: dict | None, location: str) -> str:
-    """Name a build, with how it was installed and where."""
-    return msg.BUILD(
-        release=build.release,
-        code=build.short_code,
-        how=msg.installed(install),
-        location=_wording.supplied(location),
+    return _builds.other_build(
+        marker.build,
+        marker.install,
+        release=release,
+        code=code,
+        location=marker.location,
     )

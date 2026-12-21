@@ -1117,6 +1117,7 @@ class TestInstallMethod:
         method = _system.install_method(tmp_path, _Installed(**files))
         assert (method["kind"], method["source"]) == (kind, source), method
         assert "jdoe" not in repr(method), "No path on the computer"
+        assert _system.is_install(method), "A pprl file can record it"
 
     @pytest.mark.parametrize(
         ("archive", "sha256"),

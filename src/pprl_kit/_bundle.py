@@ -33,8 +33,8 @@ hashes. A linkage report project has no tables:
 A bundle is a pprl file of kind ``bundle``, named for its participant like
 the invitation: site_a.bundle.pprl, link.bundle.pprl, merge.bundle.pprl,
 recipient.bundle.pprl. Its header gives the project, the bundle set (a new
-id each time ``pprl bundles`` writes the bundles), the pprl release it is
-for, and for a site participant's bundle, the site.
+id each time ``pprl bundles`` writes the bundles), the build of pprl that
+wrote it, and for a site participant's bundle, the site.
 
 A bundle has a part for each role of its participant. Each part is locked
 to its role's public key, so only that role's private key opens it, and the
@@ -65,12 +65,12 @@ file from an earlier set is refused once a later bundle replaces it.
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _locking, _pprl_file
+from . import _builds, _locking, _pprl_file
 from . import _messages as msg
+from ._io import display_name
 from ._process import MERGED_DATASET, OUTPUTS
 from ._shared import (
     CHECKED_FIELD_KEYS,
-    RELEASE,
     ROLE_KEYS,
     Member,
     Role,
@@ -360,14 +360,14 @@ _NOT_OF_KIND = {"bundle": "not a bundle", "invitation": "not an invitation"}
 
 
 def _read_kind(path: Path, kind: str) -> tuple[dict, dict]:
-    """Read the pprl file of ``kind`` at ``path``, from any release.
+    """Read the pprl file of ``kind`` at ``path``, from any build.
 
     Return its header and its members. Raise BundleError if it is not a
     complete pprl file of ``kind``, and FileNotFoundError if there is none.
     """
     reason = msg.BUNDLE_REASONS[_NOT_OF_KIND[kind]]
     try:
-        pprl_file = _pprl_file.read(path, check_release=False)
+        pprl_file = _pprl_file.read(path, check_build=False)
     except FileNotFoundError:
         raise
     except OSError, _pprl_file.PprlFileError:
@@ -377,27 +377,31 @@ def _read_kind(path: Path, kind: str) -> tuple[dict, dict]:
     return pprl_file.header, pprl_file.members
 
 
-def _check_release(header: dict) -> None:
-    """Raise BundleError if the file with ``header`` is for another release."""
-    if header["release"] != RELEASE:
-        raise BundleError(
-            msg.BUNDLE_REASONS["release"](release=header["release"], version=RELEASE)
-        )
+def _check_invitation_build(header: dict) -> None:
+    """Raise BundleError if another build wrote the invitation with ``header``."""
+    problem = _builds.other_build(
+        _pprl_file.build_of(header),
+        header["install"],
+        release=msg.BUNDLE_REASONS["release"],
+        code=msg.BUNDLE_REASONS["code"],
+    )
+    if problem is not None:
+        raise BundleError(problem)
 
 
 def read(path: Path, private_key: PprlFile, role: str) -> dict:
     """Read the bundle at ``path``, and open and check its part for ``role``.
 
-    The file must be a complete bundle for this release of pprl, signed by
+    The file must be a complete bundle from this build of pprl, signed by
     the coordinator whose key ``private_key``, the role's private key file,
     keeps, with a part for the role locked to that file's public key. Return
     the project (its id, name and output), the bundle set, the release, the role
     and the role's settings.
 
-    Raise BundleError if the bundle is not valid, PprlFileError if it was
-    not signed by the coordinator or the part was locked to another key, or
-    if ``private_key`` is unusable, and FileNotFoundError if there is no
-    file. The commands that use the settings check the settings themselves,
+    Raise BundleError if the bundle is not valid, PprlFileError if another
+    build wrote it, it was not signed by the coordinator, the part was locked
+    to another key, or ``private_key`` is unusable, and FileNotFoundError if
+    there is no file. The commands that use the settings check the settings themselves,
     and those that use the keys open the part again (see
     _locking.open_bundle).
     """
@@ -410,7 +414,7 @@ def read(path: Path, private_key: PprlFile, role: str) -> dict:
         and sealed["locked"]
     ):
         raise BundleError(msg.BUNDLE_REASONS["not a bundle"]())
-    _check_release(header)
+    _pprl_file.verify_build(header, display_name(path))
     if str(role) not in sealed["locked"]:
         raise BundleError(msg.BUNDLE_REASONS["other workspace"]())
     opened = _locking.open_bundle(
@@ -445,7 +449,7 @@ def _invited_roles(header: dict, settings: dict) -> tuple[Role, ...] | None:
 def read_invitation(path: Path) -> dict:
     """Read and check the invitation at ``path``.
 
-    The file must be a complete invitation for this release of pprl. Return
+    The file must be a complete invitation from this build of pprl. Return
     the project (its id, name and output), the release, the participant's roles, the
     coordinator's public signing key and, for a site's participant, the site
     and its checking settings (see ``check_keys``). The commands that use those
@@ -470,7 +474,7 @@ def read_invitation(path: Path) -> dict:
         or not _locking.is_signing_key(settings["signing"])
     ):
         raise not_one
-    _check_release(header)
+    _check_invitation_build(header)
     return {
         "project": {
             "id": header["project"],

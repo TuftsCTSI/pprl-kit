@@ -19,6 +19,9 @@ from pprl_kit._io import read_text, write_text
 from pprl_kit._shared import DISTRIBUTION, Role, running_build
 from pprl_kit.cli import _COMMANDS
 from tests.helpers import (
+    OTHER_BUILD_SHOWN,
+    OTHER_CODE,
+    OTHER_INSTALL,
     TEST_PROJECT,
     files_in,
     has_log,
@@ -228,8 +231,8 @@ class TestWorkspaceChecks:
         rewrite_marker(
             tmp_path,
             release=release,
-            code="0123456789ab" + "0" * 52,
-            install={"kind": "pip", "installer": "pip", "source": "pypi"},
+            code=OTHER_CODE,
+            install=OTHER_INSTALL,
             location=places[0],
         )
         rc, output = run_in(tmp_path, ["inspect", "hashes.csv"])
@@ -241,7 +244,7 @@ class TestWorkspaceChecks:
         ), output
         assert ("same release with different code" in output) == same_release, output
         for text in (
-            f"pprl-kit {release} (code 0123456789ab, installed with pip, from PyPI",
+            f"pprl-kit {release} {OTHER_BUILD_SHOWN}",
             f"pprl-kit {version(DISTRIBUTION)} (code {running_build().short_code}",
             *places,
         ):
@@ -257,7 +260,7 @@ class TestWorkspaceChecks:
         make_workspace(tmp_path)
         rewrite_marker(
             tmp_path,
-            install={"kind": "pip", "installer": "pip", "source": "pypi"},
+            install=OTHER_INSTALL,
             location="/home/example/pprl_kit",
         )
         _workspace.verify(_workspace.read(tmp_path))

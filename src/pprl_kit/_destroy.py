@@ -350,7 +350,7 @@ def _fingerprints(folder: Path, marker: Marker) -> dict[str, str | None]:
         name = owner_name(role, marker.site)
         path = folder / _pprl_file.file_name("private_key", name)
         try:
-            key = _pprl_file.read(path, "private_key", check_release=False)
+            key = _pprl_file.read(path, "private_key", check_build=False)
             found[str(role)] = fingerprint(key)
         except OSError, _pprl_file.PprlFileError:
             found[str(role)] = None

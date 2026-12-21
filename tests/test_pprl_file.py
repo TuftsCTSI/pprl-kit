@@ -29,8 +29,17 @@ from pprl_kit._pprl_file import (
     MAX_LINEAGE,
     PprlFileError,
 )
-from pprl_kit._shared import LINKAGE_COLUMNS, Member
+from pprl_kit._shared import (
+    LINKAGE_COLUMNS,
+    RELEASE,
+    Build,
+    Member,
+    running_build,
+)
 from tests.helpers import (
+    OTHER_BUILD_SHOWN,
+    OTHER_CODE,
+    OTHER_INSTALL,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
@@ -72,6 +81,8 @@ HEADER_KEYS = (
     "bundle_set",
     "site",
     "release",
+    "code",
+    "install",
     "created",
     "members",
     "inputs",
@@ -87,6 +98,8 @@ WRONG = {
         "id": ("none",),
         "site": ("long",),
         "release": ("none",),
+        "code": ("none",),
+        "install": ("true", "no_keys"),
         "created": ("none",),
         "members": ("no_items",),
         "inputs": ("none",),
@@ -247,6 +260,18 @@ BROKEN = {
     "release with a space": _set("release", "3.0 0", _header),
     "release too long": _set("release", "3" * 65, _header),
     "release not ASCII": _set("release", "3.0.é", _header),
+    "code not a fingerprint": _set("code", "0123abc", _header),
+    "install with a path": _set(
+        "install", OTHER_INSTALL | {"wheel": "/home/a.whl"}, _header
+    ),
+    "install with a Windows path": _set(
+        "install", OTHER_INSTALL | {"wheel": "C:\\a.whl"}, _header
+    ),
+    "install with a control character": _set(
+        "install", OTHER_INSTALL | {"installer": "\x1b[2J"}, _header
+    ),
+    "install too long": _set("install", OTHER_INSTALL | {"installer": LONG}, _header),
+    "install with more": _set("install", OTHER_INSTALL | {"folder": "a"}, _header),
     "created without a time zone": _set("created", "2026-11-16T10:15:02", _header),
     "created only a date": _set("created", "2026-11-16", _header),
     "created not a time": _set("created", "yesterday", _header),
@@ -315,6 +340,8 @@ class TestBrokenHeaders:
             ("site", None),
             ("site", "x" * LONGEST),
             ("release", "1!3.0.0rc1.dev0+local-1"),
+            ("install", None),
+            ("install", {"kind": "new kind", "source": "new source"}),
             ("created", "2026-11-16T15:15:02+00:00"),
             ("inputs", []),
             ("inputs", _nested(MAX_LINEAGE)),
@@ -323,6 +350,8 @@ class TestBrokenHeaders:
             "no site",
             "longest site",
             "every release character",
+            "unknown install",
+            "install unknown to this build",
             "UTC",
             "no inputs",
             "deepest inputs",
@@ -334,11 +363,44 @@ class TestBrokenHeaders:
         header[key] = value
         path = _framed(tmp_path / "allowed.pprl", header, parts)
         for read in (
-            lambda: _pprl_file.read(path, check_release=False),
-            lambda: _pprl_file.read(path, check_release=False, lazy=True),
+            lambda: _pprl_file.read(path, check_build=False),
+            lambda: _pprl_file.read(path, check_build=False, lazy=True),
             lambda: _pprl_file.read_header(path),
         ):
             read()
+
+    @pytest.mark.parametrize("release", ["0.0.1", RELEASE])
+    @pytest.mark.parametrize("kind", ["linkage", "bundle"])
+    def test_other_build(self, tmp_path: Path, kind: str, release: str) -> None:
+        """A file that another build wrote is refused, even one of this release.
+
+        The message names both builds, with how each was installed. The
+        file is read all the same when its build is not to be checked.
+        """
+        header, parts = _valid(tmp_path, kind)
+        header |= {"release": release, "code": OTHER_CODE, "install": OTHER_INSTALL}
+        path = _framed(tmp_path / "other.pprl", header, parts)
+        same_release = release == RELEASE
+        for lazy in (False, True):
+            with pytest.raises(PprlFileError) as problem:
+                _pprl_file.read(path, lazy=lazy)
+            text = str(problem.value)
+            assert shows(
+                msg.FILE_OTHER_CODE if same_release else msg.FILE_OTHER_RELEASE, text
+            ), text
+            assert f"pprl-kit {release} {OTHER_BUILD_SHOWN})" in text, text
+            running = (
+                f"pprl-kit {RELEASE} (code {running_build().short_code}, installed"
+            )
+            assert running in text, text
+            read = _pprl_file.read(path, check_build=False, lazy=lazy)
+            assert read.build == Build(release=release, code=OTHER_CODE)
+
+    def test_same_build_installed_otherwise(self, tmp_path: Path) -> None:
+        """A file is read however the build that wrote it was installed."""
+        header, parts = _valid(tmp_path)
+        header["install"] = OTHER_INSTALL
+        _assert_reads(_framed(tmp_path / "same.pprl", header, parts))
 
     def test_no_rows(self, tmp_path: Path) -> None:
         """A CSV member with no rows is well formed."""

@@ -269,8 +269,9 @@ MARKER_DAMAGED = Message(
     kind=ESCALATES,
 )
 # A build of pprl: its release, the start of its code's fingerprint, how it was
-# installed (see installed), and the folder that holds it.
-BUILD = Message("pprl-kit {release} (code {code}, installed {how}, in {location})")
+# installed (see installed), and in BUILD_AT, the folder that holds it.
+BUILD = Message("pprl-kit {release} (code {code}, installed {how})")
+BUILD_AT = Message("pprl-kit {release} (code {code}, installed {how}, in {location})")
 _OTHER_RELEASE = "This workspace was made by {made_by}, but this is {running}."
 _OTHER_CODE = (
     "This workspace was made by {made_by}, but this is {running}: the same "
@@ -313,7 +314,7 @@ INIT_SEVERAL_INVITATIONS = Message(
 )
 INIT_INVITATION_UNUSABLE = Message(
     "{name} cannot be used: {reason}.",
-    "Download it again, or install the release your guide names.",
+    "Download it again, or install pprl-kit again as your guide says.",
 )
 INIT_CREATED = Message("Created the workspace for {owner} in {project}:")
 # pprl init in an existing workspace lists the same files, each with its status.
@@ -629,11 +630,15 @@ KEY_NOT_SIGNING = Message(
     "this file.",
 )
 
-# Why a bundle can't be used, as a phrase for a message about that bundle.
+# Why a bundle or an invitation can't be used, as a phrase for a message about it.
 BUNDLE_REASONS = {
     "not a bundle": Message("it is not a pprl bundle"),
     "not an invitation": Message("it is not a pprl invitation"),
-    "release": Message("it is for pprl-kit {release}, but this is pprl-kit {version}"),
+    "release": Message("it was written by {made_by}, but this is {running}"),
+    "code": Message(
+        "it was written by {made_by}, but this is {running}: the same release "
+        "with different code"
+    ),
     "other workspace": Message(
         "it is for another project, role or site than this workspace"
     ),
@@ -873,8 +878,8 @@ INFO_INPUT_CSV = Message(
     "{endings} line endings"
 )
 INFO_INPUT_PPRL = Message(
-    "read {name}: {size} · {kind} · pprl-kit {release} · file {id} · bundle set "
-    "{bundle_set} · {members}{inputs}"
+    "read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id} · "
+    "bundle set {bundle_set} · {members}{inputs}"
 )
 INFO_MEMBER = Message("{name} {rows:row(s)} × {columns:column(s)}")
 INFO_FROM = Message(" · made from {files}")
@@ -1095,7 +1100,12 @@ FILE_OTHER_KIND = Message(
     "Use the file your guide names, saved under that name.",
 )
 FILE_OTHER_RELEASE = Message(
-    "{name} was written by pprl-kit {release}, but this is pprl-kit {version}.",
+    "{name} was written by {made_by}, but this is {running}.",
+    kind=ESCALATES,
+)
+FILE_OTHER_CODE = Message(
+    "{name} was written by {made_by}, but this is {running}: the same release "
+    "with different code.",
     kind=ESCALATES,
 )
 FILE_OTHER_PROJECT = Message(
@@ -1871,6 +1881,8 @@ INSPECT_LABELS = {
     "project": "Project:",
     "bundle_set": "Bundle set:",
     "release": "Release:",
+    "code": "Code:",
+    "install": "Installed:",
     "created": "Written:",
     "member": "Holds:",
     "bits": "Bits:",

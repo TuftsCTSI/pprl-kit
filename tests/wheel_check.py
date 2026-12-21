@@ -185,6 +185,7 @@ def _every_role(
     destroyed, leaving its receipt.
     """
     release = wheel.name.split("-")[1]
+    code = _shipped.code_fingerprint(SOURCE_ROOT / "src" / PACKAGE)
     names = [invitation.name.partition(".")[0] for invitation in invitations]
     for invitation, name in zip(invitations, names, strict=True):
         folder = project / name
@@ -194,7 +195,7 @@ def _every_role(
         marker = yaml.safe_load(read_text(folder / MARKER_NAME))
         if marker["release"] != release:
             _fail(f"{name}'s marker records {marker['release']}")
-        if marker["code"] != _shipped.code_fingerprint(SOURCE_ROOT / "src" / PACKAGE):
+        if marker["code"] != code:
             _fail(f"{name}'s marker records other code than the source's")
     for name in names:
         shutil.copy(
@@ -205,6 +206,9 @@ def _every_role(
     for name in names:
         bundle = f"{name}.bundle.pprl"
         shutil.copy(coordinator / OUTBOX / name / bundle, project / name)
+        header = _pprl_file.read_header(project / name / bundle)
+        if (header["release"], header["code"]) != (release, code):
+            _fail(f"{bundle} records another build than the wheel's")
         _run(
             f"pprl inspect in {name}",
             [pprl, "inspect", bundle],

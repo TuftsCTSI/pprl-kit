@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from ._shared import DISTRIBUTION
+from ._shared import DISTRIBUTION, is_text
 
 # The packages whose versions affect what pprl computes or how it reads files.
 PACKAGES = ("bitarray", "numpy", "pandas", "PyYAML")
@@ -33,6 +33,10 @@ PYPI = "pypi.org"
 # The sources (see install_method) that install a published release: from
 # PyPI, or the wheel attached to the release on GitHub.
 RELEASED = frozenset({"pypi", "release wheel"})
+# The keys that install_method may add to the kind and source it always gives.
+_INSTALL_DETAILS = frozenset({"installer", "wheel", "host", "sha256", "commit"})
+# The longest value that is_install allows: the longest name a file can have.
+_LONGEST_DETAIL = 255
 
 
 def packages() -> dict:
@@ -111,12 +115,48 @@ def install_method(prefix: Path | None = None, dist: _Metadata | None = None) ->
 def known_install() -> dict | None:
     """Return how pprl was installed (see ``install_method``), or None if unknown.
 
-    This only describes a build, so failing to find it must never stop a run.
+    It is also unknown if it could not be recorded in a file (see
+    ``is_install``). This only describes a build, so failing to find it must
+    never stop a run.
     """
     try:
-        return install_method()
+        method = install_method()
     except Exception:  # noqa: BLE001 (any failure at all, see above)
         return None
+    return method if is_install(method) else None
+
+
+def is_install(value: object) -> bool:
+    r"""Tell whether ``value`` has the form of what ``install_method`` returns.
+
+    A pprl file from someone else records one, which messages and the log
+    show. So it holds only the keys that ``install_method`` gives, and each
+    value is short, printable, and never a path.
+
+    >>> is_install({"kind": "pip", "source": "local wheel", "sha256": None})
+    True
+    >>> is_install({"kind": "pip", "source": "local wheel", "wheel": "/home/a.whl"})
+    False
+    >>> [is_install(v) for v in (None, {"kind": "pip"}, {"kind": "", "source": "git"})]
+    [False, False, False]
+    """
+    return (
+        isinstance(value, dict)
+        and {"kind", "source"} <= set(value) <= {"kind", "source"} | _INSTALL_DETAILS
+        and is_text(value["kind"])
+        and is_text(value["source"])
+        and all(detail is None or _is_detail(detail) for detail in value.values())
+    )
+
+
+def _is_detail(value: object) -> bool:
+    """Tell whether ``value`` is short, printable text that holds no path."""
+    return (
+        isinstance(value, str)
+        and len(value) <= _LONGEST_DETAIL
+        and value.isprintable()
+        and not {"/", "\\"} & set(value)
+    )
 
 
 def _index(receipt: Path | None) -> dict:
