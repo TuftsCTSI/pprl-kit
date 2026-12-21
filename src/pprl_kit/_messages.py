@@ -268,9 +268,22 @@ MARKER_DAMAGED = Message(
     "pprl-workspace.yml in this folder is damaged.",
     kind=ESCALATES,
 )
+# A build of pprl: its release, the start of its code's fingerprint, how it was
+# installed (see installed), and the folder that holds it.
+BUILD = Message("pprl-kit {release} (code {code}, installed {how}, in {location})")
+_OTHER_RELEASE = "This workspace was made by {made_by}, but this is {running}."
+_OTHER_CODE = (
+    "This workspace was made by {made_by}, but this is {running}: the same "
+    "release with different code."
+)
 WORKSPACE_OTHER_RELEASE = Message(
-    "This workspace uses pprl-kit {release}, but this is pprl-kit {version}.",
+    _OTHER_RELEASE,
     "Install the release your guide names.",
+)
+WORKSPACE_OTHER_CODE = Message(
+    _OTHER_CODE,
+    "Install pprl-kit again as your guide says, then run the command again.",
+    kind=ESCALATES,
 )
 
 # ---------------------------------------------------------------------------
@@ -366,9 +379,8 @@ DESTROY_NOTE_MARKER = (
     "is not known."
 )
 DESTROY_UNKNOWN_OWNER = "an unknown role"
-DESTROY_NOTE_RELEASE = Message(
-    "This workspace was created with pprl-kit {release}; this is pprl-kit {version}."
-)
+DESTROY_NOTE_RELEASE = Message(_OTHER_RELEASE)
+DESTROY_NOTE_CODE = Message(_OTHER_CODE)
 # Who receives what each role sends.
 SENT_TO = {
     "link": "the link agent",
@@ -819,6 +831,7 @@ INSTALL_KINDS = {
     "other": Message("with {installer}"),
     "unknown": Message("by an unknown installer"),
 }
+INSTALL_UNKNOWN = "in an unknown way"
 INSTALL_SOURCES = {
     "pypi": Message("from PyPI"),
     "release wheel": Message("from the release's wheel, {wheel}, on GitHub"),
@@ -830,6 +843,29 @@ INSTALL_SOURCES = {
     "other index": Message("from the package index at {host}"),
     "index": Message("from a package index"),
 }
+
+
+def installed(method: object) -> str:
+    """Say how pprl was installed, for use in a sentence after "installed".
+
+    ``method`` is what _system.install_method found, or what a file recorded
+    of it. If it isn't such a method, the way is unknown.
+
+    >>> installed({"kind": "uv", "source": "git", "commit": "1a2b3c"})
+    'with uv, from git, at commit 1a2b3c'
+    >>> installed(None), installed({"kind": "by hand", "source": "pypi"})
+    ('in an unknown way', 'in an unknown way')
+    """
+    if not isinstance(method, dict):
+        return INSTALL_UNKNOWN
+    kind = INSTALL_KINDS.get(str(method.get("kind")))
+    source = INSTALL_SOURCES.get(str(method.get("source")))
+    if kind is None or source is None:
+        return INSTALL_UNKNOWN
+    values = dict.fromkeys(("installer", "wheel", "host", "commit"), "") | method
+    return f"{kind(**values)}, {source(**values)}"
+
+
 INFO_PACKAGES = Message("packages: {packages}")
 INFO_COMPUTER = Message("computer: {cpus:CPU(s)} · {memory} memory")
 INFO_INPUT_CSV = Message(

@@ -190,6 +190,11 @@ class Build:
     release: str
     code: str
 
+    @property
+    def short_code(self) -> str:
+        """Return the start of the code's fingerprint, enough to tell builds apart."""
+        return self.code[:12]
+
 
 @cache
 def running_build() -> Build:

@@ -44,7 +44,7 @@ from pprl_kit._io import for_appending, read_text, write_text
 from pprl_kit._shared import DISTRIBUTION
 from pprl_kit._ui import ANSI
 from pprl_kit._workers import worker_pool
-from tests.commands import run_text
+from tests.commands import DESTROY_YES, run_text
 from tests.helpers import (
     HASHING,
     PROJECT_SETTINGS,
@@ -54,6 +54,7 @@ from tests.helpers import (
     log_of,
     log_sections,
     make_workspace,
+    rewrite_marker,
     run_in,
     shows,
     strip_ansi,
@@ -999,11 +1000,15 @@ class TestDiagnostics:
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 0, output
         info_lines = log_info_lines(tmp_path)[-1]
-        assert "installed: unknown" in info_lines, info_lines
+        assert "installed: in an unknown way" in info_lines, info_lines
         facts = log_facts(tmp_path)[-1]
         assert facts is not None
         for key in ("install", "code", "packages", "peak_memory"):
             assert facts[key] is None, facts
+        rewrite_marker(tmp_path, release="0.0.1")
+        rc, output = run_in(tmp_path, ["destroy"], DESTROY_YES)
+        assert rc == 0, output
+        assert output.count("installed in an unknown way") == 2, output
 
     @pytest.mark.skipif(sys.platform != "linux", reason="/proc is Linux's")
     def test_peak_memory_own(self) -> None:

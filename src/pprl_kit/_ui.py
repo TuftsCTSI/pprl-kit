@@ -512,18 +512,6 @@ def _safely[T](find: Callable[[], T]) -> T | None:
         return None
 
 
-def _install() -> str:
-    """Describe how pprl was installed, for the log."""
-    method = _safely(_system.install_method)
-    if not isinstance(method, dict):  # None if it could not be found
-        return msg.INFO_UNKNOWN
-    kind = msg.INSTALL_KINDS[method["kind"]](**method)
-    source = msg.INSTALL_SOURCES[method["source"]](
-        **{"wheel": "", "host": "", "commit": ""} | method
-    )
-    return f"{kind}, {source}"
-
-
 def _safely_dict(find: Callable[[], object]) -> dict:
     """Return what ``find()`` finds as a dict, or {} if it fails (see _safely)."""
     found = _safely(find)
@@ -542,7 +530,7 @@ def _run_info() -> tuple[str, ...]:
     )
     memory = _safely(_system.total_memory)
     return (
-        msg.INFO_INSTALL(how=_install()),
+        msg.INFO_INSTALL(how=msg.installed(_system.known_install())),
         msg.INFO_PACKAGES(packages=packages),
         msg.INFO_COMPUTER(
             cpus=_system.cpus(),
@@ -562,7 +550,7 @@ def _data_line(facts: dict, started: float, exit_code: int) -> str:
         facts
         | {
             "release": RELEASE,
-            "install": _safely(_system.install_method),
+            "install": _system.known_install(),
             "code": _safely(lambda: running_build().code),
             "packages": _safely(_system.packages),
             "exit_code": exit_code,

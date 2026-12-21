@@ -13,6 +13,9 @@ Role's order, and their site if they hold one:
     site: site_a
     settings: null
     release: 3.0.0
+    code: 5c1e0f6b...
+    install: {kind: uv tool, installer: uv, source: pypi}
+    location: /home/user/.local/share/uv/tools/pprl-kit/.../pprl_kit
     created: '2026-11-16T09:15:02-05:00'
 
 A participant's own files, such as the log, are named for one of their
@@ -23,12 +26,20 @@ project.yml that ``pprl invite`` checked (see ``_config.fingerprint``). The
 settings are fixed from then on, and the commands that read them refuse a
 file with another fingerprint. Every other marker has none.
 
+The marker records the build of pprl that made the workspace, as its
+``release`` and its ``code`` (see ``_shared.Build``), and no other build works
+there. ``install`` (see ``_system.install_method``) and ``location``, the
+folder that held pprl's code, only help a message say which copy it was: the
+same build may be installed another way, or elsewhere. ``install`` is null if
+it could not be found.
+
 The marker names no bundle set. The workspace is made from an invitation,
 before any bundle is written, and a later set of bundles may replace the
 first. Each command takes the set from the bundle in the workspace.
 
 The marker is kept separate from the log. Users may edit the log before
-they send it, but the marker is never sent.
+they send it, but the marker is never sent. Its location is a path on the
+participant's computer, which messages show but the log withholds.
 """
 
 import uuid
@@ -38,23 +49,28 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from . import _bundle
+from . import _bundle, _system, _wording
 from . import _messages as msg
+from ._installation import CODE
 from ._io import YamlParseError, for_writing, load_yaml
 from ._names import SITE, is_name
 from ._shared import (
-    RELEASE,
+    Build,
     Role,
     UserFacingError,
+    is_other_build,
     is_text,
     now,
     ordered_roles,
     participant_name,
+    running_build,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from typing import IO
+
+    from ._wording import Message
 
 MARKER_NAME = "pprl-workspace.yml"
 MARKER_HEADER = (
@@ -77,7 +93,15 @@ class Marker:
     site: str | None
     settings: str | None
     release: str
+    code: str
+    install: dict | None
+    location: str
     created: str
+
+    @property
+    def build(self) -> Build:
+        """Return the build of pprl that made the workspace."""
+        return Build(release=self.release, code=self.code)
 
     @property
     def owner(self) -> str:
@@ -150,13 +174,17 @@ def create(
     if problem is not None:
         raise ValueError(problem)
     held = tuple(Role(role) for role in listed)
+    build = running_build()
     marker = Marker(
         workspace=str(uuid.uuid4()),
         project=str(project),
         roles=held,
         site=site,
         settings=settings,
-        release=RELEASE,
+        release=build.release,
+        code=build.code,
+        install=_system.known_install(),
+        location=str(CODE),
         created=now().isoformat(timespec="seconds"),
     )
     with for_writing(Path(folder) / MARKER_NAME) as handle:
@@ -178,8 +206,15 @@ def _valid(contents: object) -> bool:
         return False
     if _problem(contents["roles"], contents["site"], contents["settings"]):
         return False
-    optional = ("roles", "site", "settings")
-    return all(is_text(v) for name, v in contents.items() if name not in optional)
+    install = contents["install"]
+    if install is not None and not (
+        isinstance(install, dict)
+        and is_text(install.get("kind"))
+        and is_text(install.get("source"))
+    ):
+        return False
+    checked = ("roles", "site", "settings", "install")
+    return all(is_text(v) for name, v in contents.items() if name not in checked)
 
 
 def is_workspace(folder: Path) -> bool:
@@ -208,6 +243,9 @@ def read(folder: Path) -> Marker:
         site=contents["site"],
         settings=contents["settings"],
         release=contents["release"],
+        code=contents["code"],
+        install=contents["install"],
+        location=contents["location"],
         created=contents["created"],
     )
 
@@ -215,10 +253,37 @@ def read(folder: Path) -> Marker:
 def verify(marker: Marker) -> None:
     """Check that pprl can work in the workspace whose marker is ``marker``.
 
-    The workspace must have been made by this release. Raise WorkspaceError
-    if it was not.
+    The workspace must have been made by the running build. Raise
+    WorkspaceError if it was not.
     """
-    if marker.release != RELEASE:
-        raise WorkspaceError(
-            msg.WORKSPACE_OTHER_RELEASE(release=marker.release, version=RELEASE)
-        )
+    problem = other_build(
+        marker, release=msg.WORKSPACE_OTHER_RELEASE, code=msg.WORKSPACE_OTHER_CODE
+    )
+    if problem is not None:
+        raise WorkspaceError(problem)
+
+
+def other_build(marker: Marker, *, release: Message, code: Message) -> str | None:
+    """Say that another build made the workspace, or return None if this one did.
+
+    ``release`` is the message for a build of another release, and ``code``
+    the one for other code of the same release. Each names both builds.
+    """
+    if not is_other_build(marker.build):
+        return None
+    running = running_build()
+    message = code if marker.release == running.release else release
+    return message(
+        made_by=_described(marker.build, marker.install, marker.location),
+        running=_described(running, _system.known_install(), str(CODE)),
+    )
+
+
+def _described(build: Build, install: dict | None, location: str) -> str:
+    """Name a build, with how it was installed and where."""
+    return msg.BUILD(
+        release=build.release,
+        code=build.short_code,
+        how=msg.installed(install),
+        location=_wording.supplied(location),
+    )

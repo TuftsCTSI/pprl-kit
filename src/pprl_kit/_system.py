@@ -108,6 +108,17 @@ def install_method(prefix: Path | None = None, dist: _Metadata | None = None) ->
     return wheel | {"source": "remote wheel", "host": url.hostname}
 
 
+def known_install() -> dict | None:
+    """Return how pprl was installed (see ``install_method``), or None if unknown.
+
+    This only describes a build, so failing to find it must never stop a run.
+    """
+    try:
+        return install_method()
+    except Exception:  # noqa: BLE001 (any failure at all, see above)
+        return None
+
+
 def _index(receipt: Path | None) -> dict:
     """Say which package index pprl was installed from, by uv's ``receipt``.
 
