@@ -67,6 +67,10 @@ if TYPE_CHECKING:
     from ._wording import Some
     from ._working import Buckets
 
+# The most rules in a table's `keep`, and the most values that a `one_of` lists.
+MOST_KEEP = 50
+MOST_ONE_OF = 10_000
+
 # The settings for each table in a site's bundle.
 SETTINGS_KEYS = (
     "columns",
@@ -106,9 +110,18 @@ class _Kind[S]:
         """Find what is wrong with ``setting``, from a rule of the table ``name``.
 
         Return the problem as the end of a RULE_INVALID message (see
-        ``check_site_tables``), or None if nothing is wrong.
+        ``check_site_tables``), or None if nothing is wrong. The values that
+        the rule lists are checked by ``listed_problem``.
         """
         raise NotImplementedError
+
+    def listed_problem(self, setting: S, place: str) -> str | None:  # noqa: ARG002 (subclasses may use it)
+        """Find what is wrong with the values that ``setting`` lists, if any.
+
+        ``setting`` has no other problem. ``place`` names the rule, at the
+        start of the message. Return None if nothing is wrong.
+        """
+        return None
 
     def kept(self, setting: S, rows: pd.DataFrame, keys: Callable) -> pd.Series:
         """Return which ``rows`` meet the rule, as a boolean Series (see ``kept``)."""
@@ -178,7 +191,12 @@ class _OneOf(_Kind[dict]):
         ):
             return msg.RULE_PROBLEMS[self.name]()
         (column,) = setting
-        return _column_problem(column, name, tables) or values_problem(values)
+        return _column_problem(column, name, tables)
+
+    @override
+    def listed_problem(self, setting: dict, place: str) -> str | None:
+        ((_column, values),) = setting.items()
+        return values_problem(place, values, MOST_ONE_OF)
 
     @override
     def as_text(self, setting: object) -> object:
@@ -376,11 +394,17 @@ def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]
     keep = settings["keep"]
     if not isinstance(keep, list):
         return [msg.KEEP_INVALID(table=name, value=_wording.shown(keep))]
+    if len(keep) > MOST_KEEP:
+        return [msg.KEEP_TOO_MANY(table=name, most=MOST_KEEP, count=len(keep))]
     problems = []
     for n, rule in enumerate(keep, start=1):
-        problem = _rule_problem(rule, name, tables, id_column)
-        if problem:
+        if problem := _rule_problem(rule, name, tables, id_column):
             problems.append(msg.RULE_INVALID(n=n, table=name, problem=problem))
+            continue
+        kind, setting = parts(rule)
+        place = msg.PLACE_RULE(n=n, table=name)
+        if problem := KINDS[kind].listed_problem(setting, place):
+            problems.append(problem)
     return problems
 
 

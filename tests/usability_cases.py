@@ -24,11 +24,18 @@ from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import RECORD_SALT_LENGTH_MAX
 from pprl_kit._io import read_strings_csv, read_text, write_text
-from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
-from pprl_kit._merge_rules import LARGEST_NUMBER
+from pprl_kit._merge_checks import (
+    MOST_COLUMNS,
+    MOST_PARTITIONS,
+    MOST_PREFER,
+    MOST_TABLES,
+)
+from pprl_kit._merge_rules import LARGEST_NUMBER, MOST_SCALE
 from pprl_kit._people import LONGEST_EMAIL, LONGEST_NAME, MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON
+from pprl_kit._rules import MOST_KEEP, MOST_ONE_OF
 from pprl_kit._schema import MOST_FIELDS
+from pprl_kit._settings import LONGEST_VALUE
 from tests.helpers import (
     HASHING,
     LINKAGE,
@@ -325,6 +332,129 @@ def _many_columns(count: int) -> dict:
     """Make a case's `tables`: one with ``count`` columns, and its primary key's."""
     rules = {f"column_{n}": {"prefer": ["first_site"]} for n in range(count - 1)}
     return {"tables": _scores_rules(primary_key=["person_id"], columns=rules)}
+
+
+def _many_rules(count: int) -> dict:
+    """Make a case's `tables`: one whose `keep` has ``count`` different rules."""
+    keep = [{"one_of": {"score": [str(n)]}} for n in range(count)]
+    return {"tables": _scores_rules(keep=keep)}
+
+
+def _many_strategies(count: int) -> dict:
+    """Make a case's `tables`: one whose `prefer` has ``count`` strategies.
+
+    Each compares a column of its own.
+    """
+    compared = [f"column_{n}" for n in range(count)]
+    columns = {
+        "score": {"prefer": [{"highest": column} for column in compared]},
+    } | {column: {"drop": True} for column in compared}
+    return {"tables": _scores_rules(columns=columns)}
+
+
+def _listing(setting: str, values: list[str]) -> dict:
+    """Make a case's `tables`: one whose ``setting`` lists ``values``.
+
+    The setting is `one_of` in a rule, `scale` in a strategy, or `partitions`.
+    """
+    if setting == "one_of":
+        return {"tables": _scores_rules(keep=[{"one_of": {"score": values}}])}
+    if setting == "scale":
+        ranking = {"top_ordinal": {"column": "score", "scale": values}}
+        return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
+    rules = {"columns": {"score": {"prefer": ["first_site"]}}}
+    return {
+        "tables": {
+            "scores": {
+                "primary_key": ["person_id", "kind"],
+                "keep": [],
+                "partition_by": "kind",
+                "partitions": dict.fromkeys(values, rules),
+            }
+        }
+    }
+
+
+# Each setting that lists values, with where a message says it is, and the
+# most values it may list.
+LISTINGS = {
+    "one_of": ("Rule 1 of the table scores's `keep`", MOST_ONE_OF),
+    "scale": ("`scale` in the rule for score", MOST_SCALE),
+    "partitions": ("`partitions` of the table scores", MOST_PARTITIONS),
+}
+
+# Each list in a table's rules, at its limit and one item over it.
+LIST_LIMIT_CASES = [
+    *(
+        case
+        for what, made, most, says in (
+            ("rules in `keep`", _many_rules, MOST_KEEP, msg.KEEP_TOO_MANY),
+            (
+                "strategies in `prefer`",
+                _many_strategies,
+                MOST_PREFER,
+                msg.PREFER_TOO_MANY,
+            ),
+        )
+        for case in (
+            Case(
+                "invite",
+                "project",
+                f"gave the most {what} allowed",
+                INVITED,
+                config=made(most),
+                accepted=True,
+            ),
+            Case(
+                "invite",
+                "project",
+                f"gave too many {what}",
+                (says, f"has {most + 1}."),
+                config=made(most + 1),
+            ),
+        )
+    ),
+    *(
+        case
+        for setting, (place, most) in LISTINGS.items()
+        for case in (
+            Case(
+                "invite",
+                "project",
+                f"listed the most values allowed in `{setting}`",
+                INVITED,
+                config=_listing(setting, [str(n) for n in range(most)]),
+                accepted=True,
+            ),
+            Case(
+                "invite",
+                "project",
+                f"listed too many values in `{setting}`",
+                (msg.VALUES_TOO_MANY, place, f"lists {most + 1:,}."),
+                config=_listing(setting, [str(n) for n in range(most + 1)]),
+            ),
+            Case(
+                "invite",
+                "project",
+                f"listed a value of the longest length allowed in `{setting}`",
+                INVITED,
+                config=_listing(setting, ["x" * LONGEST_VALUE]),
+                accepted=True,
+            ),
+            Case(
+                "invite",
+                "project",
+                f"listed a value that is too long in `{setting}`",
+                (
+                    msg.VALUE_TOO_LONG,
+                    place,
+                    f"a value of {LONGEST_VALUE + 1} characters",
+                ),
+                config=_listing(setting, ["x" * (LONGEST_VALUE + 1)]),
+            ),
+        )
+    ),
+]
 
 
 ANA = {"name": "Ana Example", "email": "ana@example.org"}
@@ -1038,7 +1168,7 @@ INVITE = [
             (
                 "wrong-type",
                 "listed a rule's values as decimal numbers, not in quotes",
-                (msg.RULE_INVALID, "should be in quotes"),
+                (msg.VALUES_INVALID, "Rule 1 of the table scores's", "in quotes"),
                 {"tables": _scores_rules(keep=[{"one_of": {"score": [5.0, 7.5]}}])},
             ),
             (
@@ -1141,13 +1271,25 @@ INVITE = [
         "project",
         "gave more rules than a bundle can hold",
         (msg.SETTINGS_TOO_LONG, f"at most {MAX_JSON >> 20} MiB"),
-        # One rule, repeated by reference, so that project.yml itself is small.
+        # Rules within every limit but the bundle's, each listing the most
+        # values, each of the longest length.
         config={
             "tables": _scores_rules(
-                keep=[{"one_of": {"score": ["5" * (MAX_JSON // 100)]}}] * 60
+                keep=[
+                    {
+                        "one_of": {
+                            "score": [
+                                f"{rule}-{n:0{LONGEST_VALUE - 3}}"
+                                for n in range(MOST_ONE_OF)
+                            ]
+                        }
+                    }
+                    for rule in range(3)
+                ]
             )
         },
     ),
+    *LIST_LIMIT_CASES,
     Case(
         "invite",
         "every-choice",

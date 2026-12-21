@@ -18,6 +18,9 @@ from ._shared import is_whole_number, repeated
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+# The most characters in a listed value.
+LONGEST_VALUE = 200
+
 
 def form_problems(
     place: str,
@@ -94,21 +97,31 @@ def value_texts(values: Iterable) -> list:
     return [value if text is None else text for value, text in texts]
 
 
-def values_problem(values: Iterable) -> str | None:
+def values_problem(place: str, values: list, most: int) -> str | None:
     """Find what is wrong with listed ``values``, or return None if nothing is.
 
-    Each must be text, a whole number or a date, and be listed once. The
-    problem is worded as the end of a message.
+    There may be at most ``most`` of them. Each must be text, a whole number
+    or a date, of at most LONGEST_VALUE characters, and be listed once.
+    ``place`` says where they are listed, at the start of the message.
 
-    >>> values_problem(["a", 1])
-    >>> values_problem(["1", 1])
-    'lists 1 more than once'
+    >>> values_problem("`scale`", ["a", 1], 2)
+    >>> for values in (["1", 1], ["a", "b", "c"]):
+    ...     problem = values_problem("`scale`", values, 2)
+    ...     print(_wording.shown_text(problem.splitlines()[0]))
+    `scale` lists 1 more than once.
+    `scale` should list 2 or fewer values, but lists 3.
     """
-    values = list(values)
+    if len(values) > most:
+        return msg.VALUES_TOO_MANY(place=place, most=most, count=len(values))
     for value in values:
         if value_text(value) is None:
             shown = "null" if value is None else _wording.shown(value)
-            return msg.VALUE_PROBLEMS["form"](value=shown)
-    if twice := repeated(value_texts(values)):
-        return msg.VALUE_PROBLEMS["repeated"](values=_wording.listed(twice))
+            problem = msg.VALUE_PROBLEMS["form"](value=shown)
+            return msg.VALUES_INVALID(place=place, problem=problem)
+    texts = value_texts(values)
+    if (length := max(map(len, texts), default=0)) > LONGEST_VALUE:
+        return msg.VALUE_TOO_LONG(place=place, length=length, longest=LONGEST_VALUE)
+    if twice := repeated(texts):
+        problem = msg.VALUE_PROBLEMS["repeated"](values=_wording.listed(twice))
+        return msg.VALUES_INVALID(place=place, problem=problem)
     return None

@@ -1010,6 +1010,7 @@ PLACE_PARTITION = Message(
 PLACE_COLUMN = Message("The rule for {column}")
 PLACE_PARTITIONS = Message("`partitions` of the table {table}")
 PLACE_SCALE = Message("`scale` in the rule for {column}")
+PLACE_RULE = Message("Rule {n} of the table {table}'s `keep`")
 # What is wrong with a list of values or columns, for VALUES_INVALID and
 # RULE_INVALID.
 VALUE_PROBLEMS = {
@@ -1024,6 +1025,17 @@ VALUES_INVALID = Message(
     "List each value once. Put a value in quotes to use it exactly as written, "
     'such as `"1.50"`. A whole number or a date is the same with or '
     "without quotes.",
+    kind=SETTINGS,
+)
+VALUES_TOO_MANY = Message(
+    "{place} should list {most:,} or fewer values, but lists {count:,}.",
+    "List only the values that the study needs.",
+    kind=SETTINGS,
+)
+VALUE_TOO_LONG = Message(
+    "{place} lists a value of {length:,} characters, but a value should have "
+    "{longest} or fewer.",
+    "List only values that the column holds, each written exactly as in the exports.",
     kind=SETTINGS,
 )
 BLOCK_INVALID = Message(
@@ -1544,6 +1556,12 @@ KEEP_INVALID = Message(
     _SELECT_RULES,
     kind=SETTINGS,
 )
+KEEP_TOO_MANY = Message(
+    "`keep` of the table {table} should have {most} or fewer rules, but has {count}.",
+    "Remove the rules that the study does not need. One `one_of` rule can list "
+    "every value that its column may have.",
+    kind=SETTINGS,
+)
 RULE_INVALID = Message(
     "Rule {n} of the table {table}'s `keep` {problem}.",
     _SELECT_RULES,
@@ -1784,6 +1802,11 @@ COLUMN_BAD_DROP = Message(
 PREFER_NOT_LIST = Message(
     "`prefer` for {column} should be a list of strategies.",
     "Write each strategy on its own line under `prefer`, such as `- highest: score`.",
+    kind=SETTINGS,
+)
+PREFER_TOO_MANY = Message(
+    "`prefer` for {column} should have {most} or fewer strategies, but has {count}.",
+    "Remove the strategies that the merge does not need.",
     kind=SETTINGS,
 )
 PREFER_ITEM = Message(

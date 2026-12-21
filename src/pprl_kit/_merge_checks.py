@@ -55,6 +55,9 @@ _HIDDEN_LEAD = {"prefer", "drop"}
 # primary key's.
 MOST_TABLES = 50
 MOST_COLUMNS = 1_000
+# The most partitions a table can have, and the most strategies in a `prefer`.
+MOST_PARTITIONS = 100
+MOST_PREFER = 20
 
 
 def check_tables(
@@ -657,6 +660,12 @@ def _check_prefer(
     if not isinstance(prefer, list) or not prefer:
         ctx.fail(label, msg.PREFER_NOT_LIST(column=column))
         return
+    if len(prefer) > MOST_PREFER:
+        problem = msg.PREFER_TOO_MANY(
+            column=column, most=MOST_PREFER, count=len(prefer)
+        )
+        ctx.fail(label, problem)
+        return
     for position, item in enumerate(prefer, start=1):
         problem = ranking_problem(column, position, item, columns)
         if problem is not None:
@@ -697,9 +706,10 @@ def _check_partitions(
     partition_by = table_config["partition_by"]
     primary_key = table_config["primary_key"]
 
-    if problem := values_problem(table_config["partitions"]):
-        place = msg.PLACE_PARTITIONS(table=table_name)
-        ctx.fail(label, msg.VALUES_INVALID(place=place, problem=problem))
+    place = msg.PLACE_PARTITIONS(table=table_name)
+    values = list(table_config["partitions"])
+    if problem := values_problem(place, values, MOST_PARTITIONS):
+        ctx.fail(label, problem)
         return
     partitions_config = table_partitions(table_config)
     if facts is not None:
