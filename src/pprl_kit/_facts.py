@@ -17,8 +17,8 @@ hash, and no text the user supplied. Names in it come from pprl or the bundle:
 participants, roles, sites, tables, columns, partitions, rules' positions, and
 merge's strategies.
 
-A reader checks ``release`` first, and treats a line from another release
-as one it cannot read, as every command does with a file.
+A reader checks ``release`` and ``code`` first, and treats a line from another
+build as one it cannot read, as every command does with a file.
 """
 
 import json
@@ -182,7 +182,7 @@ def read(lines: Iterable[str]) -> dict | None:
     """Read the data line among a run's logged ``lines`` (see _ui.logged_runs).
 
     Return None if the run has no data line, or if it is not a JSON object.
-    The dict may be from another release.
+    The dict may be from another build.
     """
     lead = f"{msg.INFO_TAG} {LEAD}"
     found = None

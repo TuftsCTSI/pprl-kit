@@ -25,10 +25,12 @@ A receipt that was not received never stops the report. Each section that
 needs it says so. Where another participant logged the same count (link logs
 each site's records; merge logs the patients that each site packed rows for),
 the report shows that count, marked ‡. A receipt is not used, and the report
-lists it, if it is from another project, from another release, from a
+lists it, if it is from another project, from another build of pprl, from a
 workspace whose bundle is not of the set that the coordinator's last ``pprl
 bundles`` wrote, or from a workspace in which any role's key is not the one
-in the public key file that the coordinator saved for its participant.
+in the public key file that the coordinator saved for its participant. A
+failed run of another build doesn't count against a receipt: pprl refuses to
+work in a workspace that another build made, and logs that it did.
 
 The report holds no identifier, hash or supplied text: its names come from
 pprl, project.yml and the data lines, which hold none.
@@ -55,7 +57,7 @@ from ._pprl_file import PprlFileError, read
 from ._process import MERGED_DATASET
 from ._project import fixed_project
 from ._rules import rendered
-from ._shared import KEY_ROLES, RELEASE, Role, now
+from ._shared import KEY_ROLES, RELEASE, Build, Role, is_other_build, now
 from ._ui import (
     ValidationContext,
     add_work,
@@ -91,7 +93,9 @@ class _Runs:
     workspace's project and bundle set, and ``fingerprints`` the fingerprint
     of each role's key, by role, as any data line gives it, leaving out what
     it could not tell. A key that a command deleted before pprl destroy is
-    given by that command's data line.
+    given by that command's data line. ``other_build`` tells whether any
+    successful run was of another build of pprl. Nothing else is read from
+    another build's runs.
     """
 
     ran: dict[str, dict] = field(default_factory=dict)
@@ -100,7 +104,7 @@ class _Runs:
     owners: set = field(default_factory=set)
     records: dict[str, set] = field(default_factory=dict)
     fingerprints: dict[str, set] = field(default_factory=dict)
-    other_release: bool = False
+    other_build: bool = False
 
 
 def _moment(value: object) -> datetime | None:
@@ -120,8 +124,9 @@ def _read_runs(texts: Iterable[str]) -> _Runs:
             facts = _facts.read(run.lines)
             if facts is None:
                 continue
-            if facts.get("release") != RELEASE:
-                runs.other_release = True
+            build = Build(str(facts.get("release")), str(facts.get("code")))
+            if is_other_build(build):
+                runs.other_build |= facts.get("exit_code") == 0
                 continue
             _read_run(runs, facts)
     return runs
@@ -180,10 +185,10 @@ def _receipts(
 ) -> _Received:
     """Read the receipts saved in ``folder``, for the participants in ``owners``.
 
-    A receipt is used if every data line in it is from this release and
-    names its participant, and the workspace it records belongs to the
-    project ``project``, has a bundle of the ``saved`` bundle set, and has
-    the keys saved for the participant, as far as each is known.
+    A receipt is used if every successful run in it is of the running build,
+    every data line read names its participant, and the workspace it records
+    belongs to the project ``project``, has a bundle of the ``saved`` bundle
+    set, and has the keys saved for the participant, as far as each is known.
     """
     texts: dict[str, list[str]] = {}
     for path in sorted(folder.iterdir()):
@@ -200,8 +205,8 @@ def _receipts(
             value is not None and runs.records.get(key, {value}) != {value}
             for key, value in expected.items()
         )
-        if runs.other_release:
-            unused.append(msg.REPORT_UNUSED["other release"](owner=owner))
+        if runs.other_build:
+            unused.append(msg.REPORT_UNUSED["other build"](owner=owner))
         elif owner not in owners or runs.owners - {owner} or differs:
             unused.append(msg.REPORT_UNUSED["other project"](owner=owner))
         elif _other_keys(runs, saved.fingerprints.get(owner, {})):

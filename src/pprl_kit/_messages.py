@@ -711,7 +711,7 @@ REPORT_UNUSED = {
     "other workspace": Message(
         "{owner}, from a workspace whose keys are not the public keys saved here"
     ),
-    "other release": Message("{owner}, written by another release of pprl-kit"),
+    "other build": Message("{owner}, written by another build of pprl-kit"),
 }
 REPORT_WHOLE_TABLE = "all"
 REPORT_TOTAL = "Total"
