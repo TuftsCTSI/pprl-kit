@@ -195,10 +195,15 @@ LARGEST_NUMBER = 10 * 10**12
 def _as_numbers(values: pd.Series) -> pd.Series:
     """Convert numbers to floats, and everything else to NaN.
 
+    A number with spaces around it is not a number, just as an id or a date
+    with spaces around it is refused, though pandas would read it.
+
     Without ``errors="coerce"``, pandas returns some columns that hold very
     large whole numbers as text, and raises an error for very long ones.
     """
-    return pd.to_numeric(values, errors="coerce").astype(float)
+    text = values.astype(str)
+    padded = text != text.str.strip()
+    return pd.to_numeric(values.mask(padded), errors="coerce").astype(float)
 
 
 class _Highest(Strategy):

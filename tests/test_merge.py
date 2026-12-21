@@ -268,26 +268,24 @@ class TestMergeStrategies:
     def test_highest_range(self, tmp_path: Path, lower: str, higher: str) -> None:
         """Highest ranks the largest numbers it accepts by size, never as text.
 
-        Other people's scores put a negative number and a decimal in the column.
+        Other people's scores put each way of writing a number in the column.
         """
+        others = ["-1", "0.5", "5", "-5", "+5", ".5", "5.", "1e5"]
+        people = [f"p{i}" for i in range(3, 3 + len(others))]
         case = MergeCase(tmp_path).link(
-            *ONE_PERSON, ("2", "site_a", "p3"), ("3", "site_a", "p4")
+            *ONE_PERSON,
+            *((str(i), "site_a", person) for i, person in enumerate(people, 2)),
         )
-        case.table(
-            "scores",
-            "site_a",
-            study_id=["p1", "p3", "p4"],
-            score=[lower, "-1", "0.5"],
-        )
+        case.table("scores", "site_a", study_id=["p1", *people], score=[lower, *others])
         case.table("scores", "site_b", study_id="p2", score=higher)
         rules = {"score": ranked("highest", "score")}
         assert case.run({"scores": by_person(rules)}) == 0
-        assert sorted(case.output("scores")["score"]) == sorted([higher, "-1", "0.5"])
+        assert sorted(case.output("scores")["score"]) == sorted([higher, *others])
 
     def test_highest_refuses_other_values(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Highest refuses text, infinities and numbers too large to compare."""
+        """Highest refuses text, infinities, and too large or space-padded numbers."""
         refused = [
             str(LARGEST_NUMBER + 1),
             str(-LARGEST_NUMBER - 1),
@@ -297,6 +295,9 @@ class TestMergeStrategies:
             "-Infinity",
             "nan",
             "high",
+            " 5",
+            "5 ",
+            "\t5",
         ]
         scores = ["-1", "0.5", "", *refused]
         people = [f"p{i}" for i in range(len(scores))]
