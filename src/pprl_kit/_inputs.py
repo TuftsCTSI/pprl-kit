@@ -37,14 +37,14 @@ from ._schema import (
 )
 from ._shared import (
     CHECKED_FIELD_KEYS,
-    GROUP_ID,
     LONGEST_COLUMN,
+    PERSON_KEY,
     STUDY_ID,
-    WORKING_COLUMNS,
     Member,
     Role,
     is_column_name,
     is_number,
+    is_own_column,
     is_whole_number,
     repeated,
 )
@@ -458,18 +458,14 @@ def check_fields(
     return field_types(fields)
 
 
-# Column names that pprl uses in its own files and as it works. A site's id
-# column may not use them.
-RESERVED_COLUMNS = WORKING_COLUMNS | {STUDY_ID, GROUP_ID, "site", "hash"}
-
-
 def check_id_column(
     ctx: ValidationContext, id_column: object, fields: object = None
 ) -> bool:
     """Check `patient_id`, the column that holds a site's own id.
 
-    It must name a column (see is_column_name), but not one that pprl uses,
-    and may not be a field.
+    It must name a column (see is_column_name), but not one of pprl's own
+    (see is_own_column), and may not be a field. It may be named PERSON_KEY,
+    since pprl pack puts its own person_key in place of the id.
     """
     if not is_column_name(id_column):
         value = _wording.written(id_column, LONGEST_COLUMN)
@@ -477,8 +473,9 @@ def check_id_column(
             Label.ID_COLUMN, msg.ID_COLUMN_INVALID(value=value, longest=LONGEST_COLUMN)
         )
         return False
-    if id_column in RESERVED_COLUMNS:
-        ctx.fail(Label.ID_COLUMN, msg.ID_COLUMN_RESERVED(value=id_column))
+    if is_own_column(id_column) and id_column != PERSON_KEY:
+        value = _wording.supplied(id_column)
+        ctx.fail(Label.ID_COLUMN, msg.ID_COLUMN_RESERVED(value=value))
         return False
     if isinstance(fields, dict) and id_column in fields:
         ctx.fail(

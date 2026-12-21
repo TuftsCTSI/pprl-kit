@@ -8,7 +8,7 @@ from . import _messages as msg
 from . import _wording
 from ._dates import is_date
 from ._settings import form_problems
-from ._shared import LONGEST_COLUMN, STUDY_ID, is_column_name, is_number
+from ._shared import LONGEST_COLUMN, is_column_name, is_number, is_own_column
 
 # Compiled once, because preprocessing calls it for every value.
 _RE_NON_ALNUM = re.compile(r"[^A-Z0-9]")
@@ -131,8 +131,8 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     has exactly ``keys``: without "share", as a site's invitation gives them,
     there are no shares to add up. Each field names a column (see
     is_column_name), whose settings are checked only once its name is good,
-    and no field may be named study_id, the column that pprl hash adds
-    beside the fields.
+    and no field may have a name that pprl keeps for a column of its own (see
+    is_own_column), such as study_id, which pprl hash adds beside the fields.
 
     >>> field = {"type": "date", "share": 0.25, "required": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
@@ -173,7 +173,7 @@ def _field_problems(name: str, field: object, keys: tuple[str, ...]) -> list[str
     """List what is wrong with one field, whose name names a column, as messages."""
     shown_name = _wording.supplied(name)
     place = msg.PLACE_FIELD(field=shown_name)
-    problems = [msg.FIELD_RESERVED(field=name)] if name == STUDY_ID else []
+    problems = [msg.FIELD_RESERVED(field=shown_name)] if is_own_column(name) else []
     problems += form_problems(place, field, keys)
     if isinstance(field, dict):
         problems += _value_problems(shown_name, field)
