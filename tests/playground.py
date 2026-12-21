@@ -2,6 +2,8 @@
 
     uv run python -m tests.playground list                every usability case
     uv run python -m tests.playground try hash/12         set up one case, then run it
+    uv run python -m tests.playground errors              every error message, in turn
+    uv run python -m tests.playground errors hash         ... of one command
     uv run python -m tests.playground demo --size medium  every step, start to finish
     uv run python -m tests.playground demo --messy        ... with messy raw exports
     uv run python -m tests.playground reset               empty the playground
@@ -34,21 +36,13 @@ from tests.helpers import (
     PROJECT_SETTINGS,
     SOURCE_ROOT,
     TOOLS,
-    make_workspace,
 )
 from tests.project_flow import Flow
 from tests.usability_cases import CASES
-from tests.usability_grid import build_inputs, prepare_case, role_of
+from tests.usability_grid import COMMANDS, Case, build_inputs, prepare_case, role_of
 
 PLAYGROUND = SOURCE_ROOT / "build" / "playground"
 OURS = PLAYGROUND / ".playground"  # Marks the folder as made by the playground
-# The workspace that each role's usability cases run in.
-ROLE_WORKSPACES = {
-    "coordinator": "coordinator",
-    "site": "site_a",
-    "link": "link",
-    "merge": "merge",
-}
 # The project that the playground's workspaces belong to.
 PROJECT = "00000000-0000-4000-8000-00000000abcd"
 INPUTS = SOURCE_ROOT / "tests" / "tmp" / "playground-inputs"
@@ -83,7 +77,7 @@ def reset() -> None:
     """Empty the playground.
 
     The demo creates each role's workspace with pprl init, as people will. A
-    usability case creates the workspace it runs in (see try_case).
+    usability case creates the workspace it runs in (see _run_case).
     """
     if PLAYGROUND.exists() and not (OURS.exists() or _ours(PLAYGROUND)):
         sys.exit(
@@ -104,13 +98,13 @@ def _run(
     fails, with pprl's exit code, once pprl has said why. Return the command
     as shown.
     """
-    if argv[0] in TOOLS:
+    if argv and argv[0] in TOOLS:
         return _run_tool(folder, *argv, stop=stop)
-    shown = " ".join(str(a).replace(str(folder), ".") for a in argv)
     pprl = shutil.which("pprl", path=str(Path(sys.executable).parent))
     if pprl is None:  # Never: it is installed next to this Python, with the project.
         raise AssertionError
-    typed = f"uv run pprl {shown}"
+    shown = (str(a).replace(str(folder), ".") for a in argv)
+    typed = " ".join(["uv run pprl", *shown])
     _start([pprl, *map(str, argv)], folder, typed, answers=answers, stop=stop)
     return typed
 
@@ -157,7 +151,7 @@ def _start(
 # ---------------------------------------------------------------------------
 
 
-def _case_ids() -> dict:
+def _case_ids() -> dict[str, Case]:
     """Map each case id to its command and its position among that command's cases."""
     ids, counts = {}, {}
     for case in CASES:
@@ -173,6 +167,37 @@ def list_cases(command: str | None = None) -> None:
             print(f"{case_id:<14} {case.outcome:<10} {case.did}")
 
 
+def _build_inputs() -> None:
+    """Build the files that the cases start from.
+
+    They are built for each run of the playground, because pprl refuses files
+    that another build made.
+    """
+    shutil.rmtree(INPUTS, ignore_errors=True)
+    with silenced():
+        build_inputs(INPUTS)
+
+
+def _run_case(case: Case, answers: str | None = None) -> tuple[Path, str]:
+    """Empty the playground, set it up for ``case``, and run the case.
+
+    Type ``answers`` if pprl asks, or leave that to the user if None. Return
+    the case's folder, and the command as shown.
+    """
+    reset()
+    role = case.role or role_of(case.command)
+    folder = PLAYGROUND / ("site_a" if role == "site" else role)
+    outside_before = {*PLAYGROUND.iterdir(), folder}
+    argv = prepare_case(case, INPUTS, folder)
+    try:
+        shown = _run(folder, *argv, answers=answers)
+    finally:
+        # Cases about paths outside the workspace put a file next to it.
+        for path in set(PLAYGROUND.iterdir()) - outside_before:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    return folder, shown
+
+
 def try_case(case_id: str) -> None:
     """Set up the playground for one usability case, then run it."""
     cases = _case_ids()
@@ -182,28 +207,33 @@ def try_case(case_id: str) -> None:
             "to list them."
         )
     case = cases[case_id]
-    if not INPUTS.exists():
-        print("Building the files the cases start from (once)...")
-        with silenced():
-            build_inputs(INPUTS)
-    reset()
-    role = case.role or role_of(case.command)
-    folder = PLAYGROUND / ROLE_WORKSPACES[role]
-    make_workspace(folder, role=role)
-    outside_before = set(folder.parent.iterdir())
-    argv = prepare_case(case, INPUTS, folder)
+    _build_inputs()
     print(f"\n{case_id}: the user {case.did}.")
     print(f"pprl should say this is {case.outcome}.")
-    try:
-        shown = _run(folder, *argv)
-    finally:
-        # Cases about paths outside the workspace put a file next to it.
-        for path in set(folder.parent.iterdir()) - outside_before:
-            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    folder, shown = _run_case(case)
     print(
         f"\n{_shown(folder)}/ holds this case's files: open a terminal there, "
         f"change one, and run {shown} again."
     )
+
+
+def show_errors(command: str | None = None) -> None:
+    """Run every rejected usability case in turn, only for ``command`` if given.
+
+    Each shows its message as the terminal does, under the case's id and what
+    the user did. Any question is answered as the case says, so the run never
+    waits for the user.
+    """
+    rejected = {
+        case_id: case
+        for case_id, case in _case_ids().items()
+        if case.outcome == "rejected" and command in (None, case.command)
+    }
+    _build_inputs()
+    for case_id, case in rejected.items():
+        print(f"\n== {case_id}: the user {case.did}.")
+        _run_case(case, answers=case.answers)
+    print(f"\nThat was every rejected case ({len(rejected)}).")
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +359,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m tests.playground")
     commands = parser.add_subparsers(dest="command", required=True)
     listing = commands.add_parser("list", help="list the usability cases")
-    listing.add_argument("pprl_command", nargs="?", help="only this command's cases")
+    showing = commands.add_parser("errors", help="run every rejected usability case")
+    for command in (listing, showing):
+        command.add_argument(
+            "pprl_command",
+            nargs="?",
+            choices=COMMANDS,
+            help="only this command's cases",
+        )
     trying = commands.add_parser("try", help="set up one usability case and run it")
     trying.add_argument("case", help="a case id from list, such as hash/12")
     demoing = commands.add_parser("demo", help="run every role on demo data")
@@ -340,6 +377,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "list":
         list_cases(args.pprl_command)
+    elif args.command == "errors":
+        show_errors(args.pprl_command)
     elif args.command == "try":
         try_case(args.case)
     elif args.command == "demo":

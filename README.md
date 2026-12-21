@@ -87,6 +87,8 @@ Each demo runs in `build/playground`, and removes its files at the end unless gi
 | List the example inputs | `uv run python -m tests.playground list` |
 | List the example inputs for one command | `uv run python -m tests.playground list hash` |
 | Run one example, and keep its files | `uv run python -m tests.playground try hash/12` |
+| Show every error message, by running each mistake in turn | `uv run python -m tests.playground errors` |
+| ... for one command | `uv run python -m tests.playground errors hash` |
 | Delete everything in `build/playground` | `uv run python -m tests.playground reset` |
 
 To run the tests:

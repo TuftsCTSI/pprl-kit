@@ -18,7 +18,8 @@ Case records what pprl actually does today. When that is not what pprl
 should do, the Case says so in ``problem``. ``uv run python -m
 tests.usability_cases`` writes the grid and every case into a table for
 review (see ``render_markdown``), and ``uv run python -m tests.playground
-try`` runs a case by hand in the playground.
+try`` runs a case by hand in the playground, and ``errors`` runs every
+rejected one.
 """
 
 import contextlib
@@ -223,6 +224,7 @@ ROLES = {
     "link": "link",
     "merge": "merge",
     "unpack": "recipient",
+    "invite": "coordinator",
     "bundles": "coordinator",
 }
 FIXED_INPUTS = {
@@ -815,13 +817,18 @@ def _fill(value: object, folder: Path) -> object:
 
 
 def prepare_case(case: Case, inputs: Path, folder: Path) -> list[str]:
-    """Fill the workspace ``folder`` for ``case``, and return the command line to run.
+    """Make the workspace ``folder`` for ``case``, and return the command line to run.
 
-    The workspace gets a copy of ``inputs``, with the command's inputs under
-    their fixed names, its bundle or config, and the case's files. The
+    For a command that makes the workspace itself (see STARTING), the folder
+    is not yet one. It gets a copy of ``inputs``, with the command's inputs
+    under their fixed names, its bundle or config, and the case's files. The
     command line leaves out the program's name.
     """
     folder = Path(folder)
+    if case.command in STARTING:
+        folder.mkdir(parents=True)
+    else:
+        make_workspace(folder, role=case.role or role_of(case.command))
     _copy_inputs(case, inputs, folder)
     if "bundle" in COMMANDS[case.command].takes:
         _write_case_bundle(case, folder)
@@ -902,10 +909,6 @@ def run_case(case: Case, inputs: Path, folder: Path) -> tuple[object, str]:
     Return (exit code or exception, everything printed).
     """
     workspace = Path(folder) / "workspace"
-    if case.command in STARTING:
-        workspace.mkdir(parents=True)
-    else:
-        make_workspace(workspace, role=case.role or role_of(case.command))
     argv = prepare_case(case, inputs, workspace)
     out = io.StringIO()
     with (
