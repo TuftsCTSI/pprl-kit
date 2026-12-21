@@ -31,7 +31,7 @@ from . import _wording
 from ._messages import Label
 from ._names import SITE, check_names
 from ._process import OUTPUTS, output_roles
-from ._shared import Role, is_text, participant_name, repeated
+from ._shared import Role, control_character, is_text, participant_name, repeated
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -142,7 +142,25 @@ def _roles(ctx: ValidationContext, who: str, value: object) -> tuple[Role, ...] 
 def _check_contact(
     ctx: ValidationContext, who: str, name: object, email: object
 ) -> None:
-    """Check an entry's `name` and `email`, for the person whom ``who`` names."""
+    """Check an entry's `name` and `email`, for the person whom ``who`` names.
+
+    A control character in either is reported as such, before any other
+    problem, since it may be what keeps an email address from being one.
+    """
+    hidden = {
+        setting: character
+        for setting, value in (("name", name), ("email", email))
+        if isinstance(value, str) and (character := control_character(value))
+    }
+    for setting, character in hidden.items():
+        ctx.fail(
+            Label.PEOPLE,
+            msg.PERSON_CONTACT_CONTROL(
+                who=who, setting=setting, character=_wording.written(character, 1)
+            ),
+        )
+    if hidden:
+        return
     if not (is_text(name) and isinstance(email, str) and _EMAIL.fullmatch(email)):
         ctx.fail(Label.PEOPLE, msg.PERSON_CONTACT_INVALID(who=who))
     elif len(name) > LONGEST_NAME or len(email) > LONGEST_EMAIL:

@@ -1107,6 +1107,7 @@ tables:
             ("name ", '"name "'),
             ("a\nb", r'"a\nb"'),
             ("a\x1b[31mb", r'"a\x1b[31mb"'),
+            ("a\u202eb", r'"a\u202eb"'),
             (2024, "2024"),
         ],
         ids=[
@@ -1116,6 +1117,7 @@ tables:
             "space-after",
             "newline",
             "escape",
+            "right-to-left",
             "number",
         ],
     )
@@ -1131,6 +1133,50 @@ tables:
         assert f"{LONGEST_COLUMN} or fewer characters" in problems, problems
         assert shown in problems, problems
         assert "\x1b" not in problems, "Control characters are escaped"
+
+    @staticmethod
+    def _contact(place: str, text: str) -> dict:
+        """Return the project's settings, with ``text`` in a name or an email.
+
+        ``place`` is project for the project's name, or name or email for the
+        first person's.
+
+        The text goes in the middle of what the setting holds, so that it is
+        still a name, or an email address, once the text is left out.
+        """
+        if place == "project":
+            return PROJECT | {"name": f"Study {text}2026"}
+        first, *others = people(SITES)
+        value = {"name": f"Ana {text}Example", "email": f"ana{text}@example.org"}
+        return PROJECT | {"people": [first | {place: value[place]}, *others]}
+
+    @pytest.mark.parametrize("place", ["project", "name", "email"])
+    @pytest.mark.parametrize(
+        ("character", "shown"),
+        [("\x1b", r'"\x1b"'), ("\n", r'"\n"'), ("\u202e", r'"\u202e"')],
+        ids=["escape", "newline", "right-to-left"],
+    )
+    def test_names_with_control_characters(
+        self, place: str, character: str, shown: str
+    ) -> None:
+        """A name or an email address may not hold a character that isn't shown.
+
+        The character is named, escaped, and only once.
+        """
+        problems = self._problems(self._contact(place, character))
+        assert len(problems) == 1, problems
+        text, _fix = problems[0].split("\n")
+        assert shown in text, problems
+        assert character not in text, "The character is escaped"
+        if place == "project":
+            assert shows(msg.PROJECT_NAME_CONTROL(character=shown), problems[0])
+        else:
+            assert f"the {place} of the person" in text, problems
+
+    @pytest.mark.parametrize("place", ["project", "name", "email"])
+    def test_names_from_any_script(self, place: str) -> None:
+        """A name or an email address may hold letters from outside ASCII."""
+        assert self._problems(self._contact(place, "Zoë-Ελένη-李-")) == []
 
     @pytest.mark.parametrize(
         ("table", "place"),

@@ -445,6 +445,16 @@ PROJECT_NAME_TOO_LONG = Message(
     "`name` should have {longest} or fewer characters, but has {count}.",
     "Shorten the project's name.",
 )
+# A character that a name or an email address may not hold: one that a
+# terminal would act on, or that would change how the text after it is shown
+_HIDDEN = (
+    "a control character or one that changes the direction of text, which "
+    "may not be shown as it is"
+)
+PROJECT_NAME_CONTROL = Message(
+    f"`name` should be plain text, but holds {{character}}, {_HIDDEN}.",
+    "Remove it from the project's name.",
+)
 OUTPUT_INVALID = Message(
     "`output` should be what the project produces, one of {allowed}, but is {value}.",
     "Write `output: merged_dataset` to merge the sites' tables, or `output: "
@@ -490,6 +500,11 @@ PERSON_CONTACT_INVALID = Message(
     "In `people`, {who} should have a name and an email address, such as Ana "
     "Example and ana@example.org.",
     "Correct the person's `name` and `email`.",
+    kind=SETTINGS,
+)
+PERSON_CONTACT_CONTROL = Message(
+    f"In `people`, the {{setting}} of {{who}} holds {{character}}, {_HIDDEN}.",
+    "Remove it from the person's `{setting}`.",
     kind=SETTINGS,
 )
 PERSON_CONTACT_TOO_LONG = Message(
@@ -1296,8 +1311,8 @@ _OWN_NAMES = (
 )
 # What the name of a column must be, in every setting that names one
 _COLUMN_NAME = (
-    "in text of {longest} or fewer characters, without spaces around it or "
-    "control characters"
+    "in text of {longest} or fewer characters, without spaces around it, "
+    "control characters or characters that change the direction of text"
 )
 ID_COLUMN_INVALID = Message(
     f"`patient_id` should name a column, {_COLUMN_NAME}, but is {{value}}.",
