@@ -112,7 +112,7 @@ from ._merge_checks import (
     check_tables,
     site_comparisons,
 )
-from ._merge_rules import table_columns
+from ._merge_rules import rules_as_text, table_columns
 from ._messages import Label
 from ._people import (
     Person,
@@ -124,7 +124,7 @@ from ._people import (
 )
 from ._pprl_file import PprlFileError, file_name
 from ._process import LINKAGE_REPORT, MERGED_DATASET, OUTPUTS, output_roles
-from ._rules import check_site_tables
+from ._rules import check_site_tables, keep_as_text
 from ._settings import form_problems
 from ._shared import (
     AGENTS,
@@ -259,7 +259,7 @@ def site_tables(tables: dict) -> dict:
         name: {
             "columns": table_columns(rules),
             "primary_key": rules["primary_key"],
-            "keep": rules["keep"],
+            "keep": keep_as_text(rules["keep"]),
             **site_comparisons(rules),
         }
         for name, rules in tables.items()
@@ -292,7 +292,11 @@ def _merge_tables(tables: dict) -> dict:
     They are without the selection rules, which only the sites' bundles hold.
     """
     return {
-        name: {key: value for key, value in rules.items() if key not in SELECTION_KEYS}
+        name: {
+            key: value
+            for key, value in rules_as_text(rules).items()
+            if key not in SELECTION_KEYS
+        }
         for name, rules in tables.items()
     }
 

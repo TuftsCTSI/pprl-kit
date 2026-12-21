@@ -869,9 +869,9 @@ INVITE = [
             ),
             (
                 "wrong-type",
-                "listed a rule's values as numbers, not in quotes",
-                (msg.RULE_INVALID, "each in quotes"),
-                {"tables": _scores_rules(keep=[{"one_of": {"score": [5, 7]}}])},
+                "listed a rule's values as decimal numbers, not in quotes",
+                (msg.RULE_INVALID, "should be in quotes"),
+                {"tables": _scores_rules(keep=[{"one_of": {"score": [5.0, 7.5]}}])},
             ),
             (
                 "wrong-type",

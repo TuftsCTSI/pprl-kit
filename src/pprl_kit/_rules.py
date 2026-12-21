@@ -56,6 +56,7 @@ from . import _messages as msg
 from . import _wording
 from ._merge_rules import has_value, ranking_problem, scale_of, strategy_of
 from ._messages import Label
+from ._settings import value_texts, values_problem
 from ._shared import is_text
 
 if TYPE_CHECKING:
@@ -123,6 +124,10 @@ class _Kind[S]:
         """Describe what a row needs to meet the rule, for a guide."""
         raise NotImplementedError
 
+    def as_text(self, setting: object) -> object:
+        """Return ``setting``, which may be wrong, with any listed values as text."""
+        return setting
+
     def looks_in(self, setting: S) -> list:  # noqa: ARG002 (subclasses may use it)
         """List the other tables the rule looks in."""
         return []
@@ -170,11 +175,19 @@ class _OneOf(_Kind[dict]):
             and len(setting) == 1
             and isinstance(values := next(iter(setting.values())), list)
             and values
-            and all(isinstance(v, str) for v in values)
         ):
             return msg.RULE_PROBLEMS[self.name]()
         (column,) = setting
-        return _column_problem(column, name, tables)
+        return _column_problem(column, name, tables) or values_problem(values)
+
+    @override
+    def as_text(self, setting: object) -> object:
+        if not isinstance(setting, dict):
+            return setting
+        return {
+            column: value_texts(values) if isinstance(values, list) else values
+            for column, values in setting.items()
+        }
 
     @override
     def kept(self, setting: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
@@ -379,6 +392,27 @@ def _rule_problem(
         return msg.RULE_PROBLEMS["form"]()
     kind, setting = parts(rule)
     return KINDS[kind].problem(setting, name, tables, id_column)
+
+
+def keep_as_text(keep: object) -> object:
+    """Return ``keep``, which may be wrong, with each rule's listed values as text.
+
+    A bundle holds them only as text, since it can't hold a date.
+
+    >>> keep_as_text([{"one_of": {"year": [2024, "2025"]}}, {"not_empty": "year"}])
+    [{'one_of': {'year': ['2024', '2025']}}, {'not_empty': 'year'}]
+    """
+    if not isinstance(keep, list):
+        return keep
+    return [
+        {
+            kind: KINDS[kind].as_text(setting) if kind in KINDS else setting
+            for kind, setting in rule.items()
+        }
+        if isinstance(rule, dict)
+        else rule
+        for rule in keep
+    ]
 
 
 def _looks_in(settings: dict) -> list[str]:

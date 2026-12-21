@@ -23,8 +23,7 @@ from ._merge_rules import (
 from ._messages import Label
 from ._names import TABLE, check_names
 from ._pprl_file import file_name
-from ._settings import form_problems
-from ._shared import repeated
+from ._settings import form_problems, values_problem
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -617,13 +616,9 @@ def _check_partitions(
     partition_by = table_config["partition_by"]
     primary_key = table_config["primary_key"]
 
-    if twice := repeated(str(value) for value in table_config["partitions"]):
-        ctx.fail(
-            label,
-            msg.PARTITIONS_REPEATED(
-                table=table_name, values=_wording.listed(twice), column=partition_by
-            ),
-        )
+    if problem := values_problem(table_config["partitions"]):
+        place = msg.PLACE_PARTITIONS(table=table_name)
+        ctx.fail(label, msg.VALUES_INVALID(place=place, problem=problem))
         return
     partitions_config = table_partitions(table_config)
     if facts is not None:

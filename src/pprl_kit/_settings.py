@@ -1,17 +1,22 @@
-"""Check the form of a block of settings: that it holds the settings it should.
+"""Check the form of settings: of a block, and of a list of a column's values.
 
 Every setting is written, even one that a project does not use, so a block
 that leaves one out is refused, and so is one with a setting that pprl does
 not read. The settings' values are checked where they are used.
+
+Some settings list values that a column may have. Every value in the data is
+text, so each listed value is used as text too (see ``value_text``).
 """
 
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _wording
+from ._shared import is_whole_number, repeated
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 
 def form_problems(
@@ -57,3 +62,53 @@ def form_problems(
             )
         )
     return problems
+
+
+def value_text(value: object) -> str | None:
+    """Return a listed value as text, or None if it can't be used.
+
+    YAML reads a value such as 1 or 2024-01-01, written without quotes, as a
+    number or a date. Those two have the same form as text. Any other value
+    may not: 1.50 would become 1.5, and an empty value None.
+
+    >>> [value_text(v) for v in ("a", 1, date(2024, 1, 1))]
+    ['a', '1', '2024-01-01']
+    >>> [value_text(v) for v in (None, True, 1.5, datetime(2024, 1, 1), [1])]
+    [None, None, None, None, None]
+    """
+    if isinstance(value, str):
+        return value
+    is_date = isinstance(value, date) and not isinstance(value, datetime)
+    return str(value) if is_date or is_whole_number(value) else None
+
+
+def value_texts(values: Iterable) -> list:
+    """Return listed ``values`` as text.
+
+    A value that can't be used stays as it is, for ``values_problem`` to find.
+
+    >>> value_texts(["a", 1, 1.5])
+    ['a', '1', 1.5]
+    """
+    texts = ((value, value_text(value)) for value in values)
+    return [value if text is None else text for value, text in texts]
+
+
+def values_problem(values: Iterable) -> str | None:
+    """Find what is wrong with listed ``values``, or return None if nothing is.
+
+    Each must be text, a whole number or a date, and be listed once. The
+    problem is worded as the end of a message.
+
+    >>> values_problem(["a", 1])
+    >>> values_problem(["1", 1])
+    'lists 1 more than once'
+    """
+    values = list(values)
+    for value in values:
+        if value_text(value) is None:
+            shown = "null" if value is None else _wording.shown(value)
+            return msg.VALUE_PROBLEMS["form"](value=shown)
+    if twice := repeated(value_texts(values)):
+        return msg.VALUE_PROBLEMS["repeated"](values=_wording.listed(twice))
+    return None

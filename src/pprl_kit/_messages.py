@@ -972,6 +972,24 @@ PLACE_PARTITION = Message(
     "The entry for {value} under `partitions` of the table {table}"
 )
 PLACE_COLUMN = Message("The rule for {column}")
+PLACE_PARTITIONS = Message("`partitions` of the table {table}")
+PLACE_SCALE = Message("`scale` in the rule for {column}")
+# What is wrong with a list of a column's values, for VALUES_INVALID and
+# RULE_INVALID.
+VALUE_PROBLEMS = {
+    "form": Message(
+        "lists {value}, which is not text, a whole number or a date, and should "
+        "be in quotes"
+    ),
+    "repeated": Message("lists {values} more than once"),
+}
+VALUES_INVALID = Message(
+    "{place} {problem}.",
+    "List each value once. Put a value in quotes to use it exactly as written, "
+    'such as `"1.50"`. A whole number or a date is the same with or '
+    "without quotes.",
+    kind=SETTINGS,
+)
 BLOCK_INVALID = Message(
     "{place} should be a block of settings, but is {value}. The settings are: "
     "{allowed}.",
@@ -1473,9 +1491,7 @@ RULE_PROBLEMS = {
         "should be one of `not_empty`, `one_of` or `found_in`, with its settings"
     ),
     "column": Message("names {column}, which is not a column of {table}"),
-    "one_of": Message(
-        "should give one column, with a list of its values, each in quotes"
-    ),
+    "one_of": Message("should give one column, with a list of its values"),
     "found_in": Message(
         "should give the `table` to look in, and the columns `on` which "
         "to match its rows, {id} among them"
@@ -1620,12 +1636,6 @@ PARTITIONS_NOT_SETTINGS = Message(
     "value of the column that `partition_by` names.",
     "Write `partitions` as a block with an entry for each value, each with its "
     "rules under `columns`.",
-    kind=SETTINGS,
-)
-PARTITIONS_REPEATED = Message(
-    "`partitions` of the table {table} gives {values} more than once, once as "
-    "text and once as a number or a date.",
-    "Give each value of {column} one entry under `partitions`.",
     kind=SETTINGS,
 )
 PARTITION_VALUES_EMPTY = Message(

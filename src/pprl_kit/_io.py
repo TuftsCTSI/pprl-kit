@@ -477,7 +477,7 @@ class _Loader(yaml.SafeLoader):
     As in YAML 1.2, only true and false are booleans. So `on` (a key in
     found_in rules), `yes`, `no` and `off` stay text. Only a number written
     plainly, in base 10, is read as one. So a time such as 11:00, and a code
-    such as 010, stay text too.
+    such as 010 or +5, stay text too.
     """
 
     def construct_object(self, node: yaml.Node, deep: bool = False) -> object:  # noqa: FBT001, FBT002 (as SafeLoader has it)
@@ -538,7 +538,7 @@ _Loader.add_implicit_resolver(
     _BOOL, re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF")
 )
 _Loader.add_implicit_resolver(
-    _INT, re.compile(r"^[-+]?(?:0|[1-9][0-9]*)$"), list("-+0123456789")
+    _INT, re.compile(r"^(?:0|-?[1-9][0-9]*)$"), list("-0123456789")
 )
 _Loader.add_implicit_resolver(
     _FLOAT,
