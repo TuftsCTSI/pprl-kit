@@ -29,7 +29,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Left out {count:row(s)} of {name}, whose {id} is in no row kept from the tables. |  |
 | Where the sites' values tie, the first site's is kept, in this order: {sites}. |  |
 | {table}: {rows_in:row(s)} from the sites, merged into {rows_out:row(s)}. |  |
-| {column}: {conflicts:merged row(s)} where the sites differed{how}; {changed:site value(s)} not kept; {empty:merged row(s)} with no value. |  |
+| {column}: {conflicts:merged row(s)} where the sites differed{how}; {changed:site value(s)} not kept; {empty:merged row(s)} with no value{no_lead}. |  |
+| {count:merged row(s)} where two or more sites had no value |  |
 | {count:,} by {criterion} |  |
 | {strategy} on {column} |  |
 | each from the row its {lead} came from |  |

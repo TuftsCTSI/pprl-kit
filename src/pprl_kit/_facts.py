@@ -107,6 +107,8 @@ DEFINED = {
         "or more sites (several_sites), and for each "
         "column, the merged rows whose sites differed (conflicts), the sites' "
         "values not kept (changed), the merged rows with no value (empty), "
+        "the merged rows from two or more sites with no value in a column "
+        "with prefer, whose row its other criteria chose (no_lead), "
         "and what decided the conflicts (decided: each strategy, the column "
         "it ranks by or null, and its count; the strategy 'sites' is the "
         "order of the sites)"

@@ -2,7 +2,9 @@
 
 This is the reference that the faster merge in pprl must match, row for
 row (the merge tests compare them). It is copied unchanged, except for this
-docstring and ``_as_dates``, which reads only dates without a time.
+docstring, ``_as_dates``, which reads only dates without a time, and
+``_winning_row``, which ranks every row of a group that has no value in the
+column.
 """
 
 import pandas as pd
@@ -56,14 +58,17 @@ def _winning_row(
     criteria: list[tuple[str, dict]],
     site_order: list[str],
 ) -> object:
-    """Find the index label of the row whose ``column`` value wins, or None.
+    """Find the index label of the row whose ``column`` value wins.
 
-    Only rows with a value in ``column`` take part. Each strategy in turn
+    Only rows with a value in ``column`` take part, or every row if none has
+    one. Each strategy in turn
     keeps the rows it ranks highest (see ``_ranks``), so a tie under one
     goes to the next; a tie under all of them goes to the first site in
     ``site_order``. Rows that one strategy cannot rank at all stay tied.
     """
     candidates = group[_filled(group[column])]
+    if not len(candidates):
+        candidates = group
     for strategy, settings in criteria:
         if len(candidates) <= 1:
             break
@@ -72,7 +77,7 @@ def _winning_row(
         if not pd.isna(best):
             candidates = candidates[ranks == best]
     if len(candidates) <= 1:
-        return candidates.index[0] if len(candidates) else None
+        return candidates.index[0]
     for site in site_order:
         match = candidates[candidates["__site__"] == site]
         if len(match) > 0:
@@ -100,15 +105,14 @@ def _resolve_columns(
     """Resolve all non-drop columns for a single primary-key group.
 
     Each lead column takes the value of its winning row, and the columns
-    tethered to it take theirs from the same row; with no winner (every
-    value empty), they are all empty. Returns {column_name: value}.
+    tethered to it take theirs from the same row. Returns {column_name: value}.
     """
     results = {}
     for lead, rule in leads.items():
         winner = _winning_row(group, lead, rule["criteria"], site_order)
         for column in (lead, *rule["followers"]):
             if not column_config[column].get("drop", False):
-                results[column] = "" if winner is None else group.loc[winner, column]
+                results[column] = group.loc[winner, column]
     return results
 
 

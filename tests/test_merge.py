@@ -1796,19 +1796,88 @@ class TestMergeReport:
             differ = int((first[column] != second[column]).sum())
             assert differ <= by_sites, (column, differ, by_sites)
 
-    def test_follower_without_lead(self) -> None:
-        """A column that follows an empty one keeps no value.
+    def test_no_lead_value_ranks_every_row(self) -> None:
+        """A group with no lead value still has a winning row.
 
-        If the lead column is empty in a row, the following value in that row is
-        not kept, because no row wins. The merged row has no value, which
-        merge's checks allow.
+        The strategy on another column chooses it, and every follower takes
+        its value from that row. The report counts the merged row.
         """
-        df = _rows(("1", "site_a", "", "", "x"))  # A note, but no score
+        df = _rows(
+            ("1", "site_a", "", "2024-01-01", "x"),
+            ("1", "site_b", "", "2024-02-01", "y"),  # Later date: wins
+        )
         merged, report = merge_table(df, _RULES, ["site_a", "site_b"], "person_id")
-        note = report[None].columns["note"]
-        assert merged["note"].tolist() == [""]
-        assert (note.changed, note.empty) == (1, 1)
+        assert merged[["score", "date", "note"]].to_numpy().tolist() == [
+            ["", "2024-02-01", "y"]
+        ]
+        assert report[None].columns["score"].no_lead == 1
         assert inconsistency(merged, ["person_id"], report) is None
+
+    def test_no_lead_value_ties_go_to_the_first_site(self) -> None:
+        """With nothing else to compare, the first site's row wins."""
+        df = _rows(
+            ("1", "site_a", "", "", "x"),
+            ("1", "site_b", "", "", "y"),
+        )
+        merged, report = merge_table(df, _RULES, ["site_b", "site_a"], "person_id")
+        assert merged["note"].tolist() == ["y"]
+        assert report[None].columns["score"].no_lead == 1
+
+    def test_one_site_keeps_its_row(self) -> None:
+        """A person seen at one site keeps every value, even with no lead value."""
+        df = _rows(("1", "site_a", "", "2024-01-01", "x"))
+        merged, report = merge_table(df, _RULES, ["site_a", "site_b"], "person_id")
+        assert merged[["score", "date", "note"]].to_numpy().tolist() == [
+            ["", "2024-01-01", "x"]
+        ]
+        score, note = report[None].columns["score"], report[None].columns["note"]
+        assert (score.no_lead, note.changed, note.empty) == (0, 0, 0)
+        assert inconsistency(merged, ["person_id"], report) is None
+
+    def test_rows_with_a_lead_value_win(self) -> None:
+        """A row with a lead value wins over a row without one.
+
+        The other row's later date does not count.
+        """
+        df = _rows(
+            ("1", "site_a", "", "2024-03-01", "x"),
+            ("1", "site_b", "5", "2024-01-01", "y"),
+        )
+        merged, report = merge_table(df, _RULES, ["site_a", "site_b"], "person_id")
+        assert merged[["score", "date", "note"]].to_numpy().tolist() == [
+            ["5", "2024-01-01", "y"]
+        ]
+        assert report[None].columns["score"].no_lead == 0
+
+    def test_no_lead_value_in_partitions_and_dropped_leads(self) -> None:
+        """The same holds in each partition, and for a lead left out of the table."""
+        df = pd.DataFrame(
+            {
+                GROUP_COLUMN: ["1", "1", "1", "1"],
+                SITE_COLUMN: ["site_a", "site_b", "site_a", "site_b"],
+                "kind": ["a", "a", "b", "b"],
+                "score": ["", "", "", "3"],
+                "date": ["2024-01-01", "2024-02-01", "2024-05-01", "2024-01-01"],
+                "note": ["x", "y", "z", "w"],
+            }
+        )
+        columns = {
+            "score": {"prefer": [{"latest": "date"}], "drop": True},
+            "date": {"same_row_as": "score"},
+            "note": {"same_row_as": "score"},
+        }
+        config = {
+            "primary_key": ["person_id", "kind"],
+            "partition_by": "kind",
+            "partitions": {"a": {"columns": columns}, "b": {"columns": columns}},
+        }
+        merged, report = merge_table(df, config, ["site_a", "site_b"], "person_id")
+        assert "score" not in merged.columns
+        assert merged[["kind", "date", "note"]].to_numpy().tolist() == [
+            ["a", "2024-02-01", "y"],  # No score: the later date wins
+            ["b", "2024-01-01", "w"],  # The row with a score wins
+        ]
+        assert inconsistency(merged, ["person_id", "kind"], report) is None
 
     @pytest.mark.parametrize(
         ("check", "counts"),
@@ -1816,7 +1885,8 @@ class TestMergeReport:
             ("rows", {"rows_out": 10}),
             ("conflicts", {"conflicts": 4}),
             ("changed", {"changed": 3}),
-            ("changed", {"changed": 4, "empty": 1, "lead": "date"}),
+            ("changed", {"changed": 3, "empty": 1, "lead": "date"}),
+            ("sites", {"site_twice": 1}),
             ("empty", {"empty": 4}),
             ("decided", {"decided": {"x": 1}}),
         ],
@@ -1824,8 +1894,13 @@ class TestMergeReport:
     def test_checks(self, check: str, counts: dict) -> None:
         """Merge's checks of its own counts catch each impossible count."""
         counts = dict(counts)  # The parameter is shared by every run of the test.
-        rows = {k: counts.pop(k) for k in ("rows_out",) if k in counts}
-        part = PartCounts(rows_in=5, rows_out=rows.get("rows_out", 3), columns={})
+        rows = {k: counts.pop(k) for k in ("rows_out", "site_twice") if k in counts}
+        part = PartCounts(
+            rows_in=5,
+            rows_out=rows.get("rows_out", 3),
+            site_twice=rows.get("site_twice", 0),
+            columns={},
+        )
         part.columns["score"] = ColumnCounts(counts.pop("lead", None), **counts)
         result = pd.DataFrame({"person_id": ["1", "2", "3"]})
         found = inconsistency(result, ["person_id"], {None: part})
@@ -1944,6 +2019,9 @@ class TestBuckets:
                 "partition_by": "kind",
                 "partitions": {k: {"columns": _random_rules(rng)} for k in "abc"},
             }
+        # pprl hash refuses two rows of a site with the same primary key.
+        key = [GROUP_COLUMN if c == "person_id" else c for c in config["primary_key"]]
+        table = table.drop_duplicates([*key, SITE_COLUMN])
         case = _at_sites(MergeCase(tmp_path, sites), table)
         merged = {}
         for buckets, rows in (("one", 10**9), ("many", 7)):

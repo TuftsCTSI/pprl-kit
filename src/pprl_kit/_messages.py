@@ -137,8 +137,12 @@ MERGE_TABLE_REPORT = Message(
 )
 MERGE_COLUMN_REPORT = Message(
     "{column}: {conflicts:merged row(s)} where the sites differed{how}; "
-    "{changed:site value(s)} not kept; {empty:merged row(s)} with no value."
+    "{changed:site value(s)} not kept; {empty:merged row(s)} with no value"
+    "{no_lead}."
 )
+# Merged rows from two or more sites, none with a value in the column, whose
+# row the column's other criteria chose.
+MERGE_NO_LEAD = Message("{count:merged row(s)} where two or more sites had no value")
 # What decided a column's value where the sites differed, shown in brackets.
 MERGE_DECIDED = Message("{count:,} by {criterion}")
 MERGE_BY_STRATEGY = Message("{strategy} on {column}")
@@ -152,6 +156,7 @@ MERGE_INCONSISTENT = Message(
 MERGE_CHECKS = {
     "key": Message("two of its rows have the same primary key"),
     "rows": Message("it has more rows than the sites gave"),
+    "sites": Message("it merged two rows from the same site into one"),
     "conflicts": Message("{column} has more rows where the sites differed than rows"),
     "changed": Message("{column} has more values not kept than it can have"),
     "empty": Message("{column} has more rows with no value than rows"),

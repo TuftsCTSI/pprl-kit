@@ -6,7 +6,8 @@ partition column (``partition_by`` and ``partitions``). A column's rule is
 one of:
 
 * ``prefer: [<item>, ...]``: keep one site's value. Each item is a strategy,
-  and a tie under one goes to the next.
+  and a tie under one goes to the next. Rows with a value come first, and a
+  tie under every strategy goes to the first site.
 * ``same_row_as: <column>``: take the value from the row that another column's
   value came from. That column's rule must be ``prefer``.
 * ``drop: true``: leave the column out of the merged table. With ``prefer``,
