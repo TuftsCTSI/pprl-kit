@@ -35,6 +35,10 @@ hashing:  # each an input to hashing, in the order hashing uses them
   bits: 1024  # the bits that each record is hashed into
   fill: 0.5  # the share of those bits that a record with every field sets
   xor_folds: 0  # how many times each hash is then folded in half
+  # Only records with the same salt value can match, so a patient whose value
+  # differs between sites (a move, a typo) is not linked. The field must be
+  # required for hashing. A length cuts a date, zip or state field; a text
+  # field salts by its whole value, with `length: null`.
   record_salt: null  # or a field whose value is, as in {field: zip, length: 3}
 linkage:
   threshold: 0.90

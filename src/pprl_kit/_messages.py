@@ -1466,6 +1466,21 @@ RECORD_SALT_NOT_A_FIELD = Message(
     "Name one of the fields to hash.",
     kind=SETTINGS,
 )
+RECORD_SALT_LENGTH_TEXT = Message(
+    "`record_salt` cuts {field}, a `text` field, to `length: {length}`. Its "
+    "words are sorted before hashing, so the salt is the start of whichever "
+    "word sorts first, and one word more or less can change it.",
+    "Write `length: null` to salt by the whole value, or salt by a `date`, "
+    "`zip` or `state` field.",
+    kind=SETTINGS,
+)
+RECORD_SALT_NOT_REQUIRED = Message(
+    "The `field` of `record_salt`, {field}, is not required for hashing. A "
+    "record without a value in it could match only other records without one.",
+    "Write `required_for_hashing: true` for {field}, so that a patient without "
+    "the value is not hashed.",
+    kind=SETTINGS,
+)
 WORKERS_INVALID = Message(
     "`workers` should be a whole number of 1 or more, but is {value}.",
     "Remove the line to use every processor, or give a number such as `workers: 4`.",

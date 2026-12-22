@@ -973,14 +973,34 @@ INVITE = [
             f"gave a record salt of {what}",
             INVITED,
             config={
-                "hashing": HASHING | {"record_salt": {"field": "zip", "length": length}}
+                **_fields_with(field, required_for_hashing=True),
+                "hashing": HASHING
+                | {"record_salt": {"field": field, "length": length}},
             },
             accepted=True,
         )
-        for what, length in (
-            ("the most characters allowed", RECORD_SALT_LENGTH_MAX),
-            ("the whole value", None),
+        for what, field, length in (
+            ("the most characters allowed", "zip", RECORD_SALT_LENGTH_MAX),
+            ("the whole value", "zip", None),
+            ("a whole text value", "name", None),
         )
+    ),
+    Case(
+        "invite",
+        "out-of-range",
+        "gave a record salt of the first characters of a text field",
+        (msg.RECORD_SALT_LENGTH_TEXT, "cuts name", "`length: 1`", "`length: null`"),
+        config={
+            **_fields_with("name", required_for_hashing=True),
+            "hashing": HASHING | {"record_salt": {"field": "name", "length": 1}},
+        },
+    ),
+    Case(
+        "invite",
+        "out-of-range",
+        "gave a record salt of a field that is not required for hashing",
+        (msg.RECORD_SALT_NOT_REQUIRED, "`required_for_hashing: true` for zip"),
+        config={"hashing": HASHING | {"record_salt": {"field": "zip", "length": None}}},
     ),
     Case(
         "invite",

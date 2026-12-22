@@ -65,6 +65,7 @@ from tests.helpers import (
     read_test_bundle,
     rewrite_header,
     run_in,
+    salt_fields,
     save_public_keys,
     shows,
     with_sites,
@@ -203,7 +204,7 @@ class TestBundleContents:
             "xor_folds": 3,
             "record_salt": {"field": "zip", "length": 3},
         }
-        _coordinator(tmp_path, hashing=given)
+        _coordinator(tmp_path, fields=salt_fields("zip"), hashing=given)
         for path in _outbox(tmp_path).glob("*/*.pprl"):
             bundle = _read(path)
             site = bundle["role"] == "site"
@@ -982,6 +983,7 @@ tables:
         scores = MERGE_TABLES["scores"] | {"keep": []}
         salted = HASHING | {"record_salt": {"field": "zip", "length": None}}
         whole = PROJECT | {
+            "fields": salt_fields("zip"),
             "hashing": salted,
             "tables": {"scores": scores, "kinds": partitioned},
         }

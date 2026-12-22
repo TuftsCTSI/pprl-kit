@@ -57,6 +57,7 @@ from tests.helpers import (
     make_workspace,
     rewrite_marker,
     run_in,
+    salt_fields,
     shows,
     strip_ansi,
     synthesize_exports,
@@ -859,6 +860,7 @@ class TestWithheld:
         folder = tmp_path / "workspace"
         make_workspace(
             folder,
+            fields=salt_fields("zip"),
             hashing=folded_hashing(3) | {"record_salt": {"field": "zip", "length": 3}},
         )
         assert synthesize_exports(folder, n=30) == 0

@@ -278,6 +278,11 @@ def hashed_field(share: float, kind: str = "text", *, required: bool = False) ->
     return {"type": kind, "share": share, "required_for_hashing": required}
 
 
+def salt_fields(field: str, fields: dict = SYNTH_FIELDS) -> dict:
+    """Return ``fields`` with ``field`` required for hashing, as a record salt needs."""
+    return fields | {field: fields[field] | {"required_for_hashing": True}}
+
+
 def role_settings(role: str, site: str | None = None) -> dict:
     """Return the test settings of ``role``'s bundle, for ``site`` if a site's."""
     return {

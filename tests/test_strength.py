@@ -37,6 +37,7 @@ from tests.helpers import (
     provenance,
     records_name,
     run_in,
+    salt_fields,
     shows,
     strip_ansi,
     synthesize_sites,
@@ -698,17 +699,19 @@ class TestSameSecret:
         secret.
         """
         other_secret = "fedcba9876543210" * 4
-        for secret, record_salt, same in (
+        for secret, salted, same in (
             (other_secret, None, False),
-            (SYNTH_SECRET, {"field": "zip", "length": None}, False),
-            (SYNTH_SECRET, {"field": "state", "length": None}, True),
+            (SYNTH_SECRET, "zip", False),
+            (SYNTH_SECRET, "state", True),
         ):
+            record_salt = salted and {"field": salted, "length": None}
+            fields = salt_fields(salted) if salted else SYNTH_FIELDS
             for site, site_secret in zip(SITES, (SYNTH_SECRET, secret), strict=True):
                 assert (
                     hash_records(
                         patients=records_name(site),
                         secret=site_secret,
-                        fields=SYNTH_FIELDS,
+                        fields=fields,
                         output=file_name("hashes", site),
                         hashing=HASHING | {"record_salt": record_salt},
                         provenance=provenance(site),
