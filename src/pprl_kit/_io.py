@@ -735,6 +735,13 @@ def resolve_in_workspace(path: Path | str) -> Path:
 # DataFrame row with index i is row i + FIRST_DATA_ROW.
 FIRST_DATA_ROW = 2
 
+# The longest value that a CSV file may hold, in characters. Python's csv
+# module refuses a longer one, and by default that is 131,072 characters,
+# which a note in an export can pass. This is the most that it allows on
+# every platform. It is set for the whole process when this module loads.
+LONGEST_CSV_VALUE = 2**31 - 1
+csv.field_size_limit(LONGEST_CSV_VALUE)
+
 
 def spreadsheet_rows(index: Iterable[int]) -> list[int]:
     """Return the row numbers a spreadsheet shows for DataFrame index labels.

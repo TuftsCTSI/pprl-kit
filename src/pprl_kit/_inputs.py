@@ -596,7 +596,6 @@ def check_patients(
     name: str | None,
     fields: object,
     *,
-    ignore_other_columns: bool = False,
     id_column: str = STUDY_ID,
     allow_unhashed: bool = False,
 ) -> pd.DataFrame | None:
@@ -604,10 +603,9 @@ def check_patients(
 
     ``df`` is None if the file could not be read.
 
-    The rows must have exactly the columns study_id and the fields. Any other
-    column is an error, so that a file that doesn't match the fields is
-    refused. ``ignore_other_columns`` allows other columns, and
-    ``id_column`` allows an id column other than study_id. Rows that pprl
+    The rows must have the columns study_id and the fields, and any other
+    column is left out. ``id_column`` allows an id column other than
+    study_id. Rows that pprl
     hash would not hash (see Unhashed) are an error, unless
     ``allow_unhashed`` is set and other rows remain.
 
@@ -620,8 +618,7 @@ def check_patients(
 
     if df is None:
         return None
-    check = check_columns if ignore_other_columns else check_exact_columns
-    columns_ok = types is not None and check(
+    columns_ok = types is not None and check_columns(
         ctx, Label.COLUMNS, df, [id_column, *types], name
     )
     if id_column in df.columns:

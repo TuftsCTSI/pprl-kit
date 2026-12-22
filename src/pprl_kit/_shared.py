@@ -17,7 +17,6 @@ from pprl, so any module can use it.
 import errno
 import re
 import sys
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -342,6 +341,9 @@ _LAYOUT_CHARACTERS = frozenset(
     "\u202a\u202b\u202c\u202d\u202e"
     "\u2066\u2067\u2068\u2069"
 )
+# Those characters, with every control character: Unicode's category Cc is
+# U+0000 to U+001F and U+007F to U+009F.
+_UNSHOWN = re.compile(f"[\x00-\x1f\x7f-\x9f{''.join(sorted(_LAYOUT_CHARACTERS))}]")
 
 
 def control_character(value: str) -> str | None:
@@ -355,14 +357,8 @@ def control_character(value: str) -> str | None:
     >>> [control_character(v) for v in ("Zoë Example", "a\x1b[2J", "a\u202eb")]
     [None, '\x1b', '\u202e']
     """
-    return next(
-        (
-            c
-            for c in value
-            if c in _LAYOUT_CHARACTERS or unicodedata.category(c) == "Cc"
-        ),
-        None,
-    )
+    found = _UNSHOWN.search(value)
+    return found.group() if found else None
 
 
 # The most characters in a column's name. PostgreSQL allows 63 and MySQL 64,

@@ -311,6 +311,18 @@ def _form_problems(
             yield from _column_form_problems(part, spec["columns"])
 
 
+def _well_formed(rule: object) -> bool:
+    """Tell whether a column's rule has one of _COLUMN_KEYS, or is a _HIDDEN_LEAD.
+
+    >>> [_well_formed(r) for r in ({"prefer": []}, {}, {"keep": True}, None)]
+    [True, False, False, False]
+    """
+    return isinstance(rule, dict) and (
+        (len(rule) == 1 and set(rule) <= set(_COLUMN_KEYS))
+        or rule.keys() == _HIDDEN_LEAD
+    )
+
+
 def _column_form_problems(
     part_name: str, column_config: object
 ) -> Iterator[tuple[str, str]]:
@@ -327,6 +339,8 @@ def _column_form_problems(
         )
         return
     for column, rule in column_config.items():
+        if _well_formed(rule):
+            continue
         label = Label.TABLE_COLUMN(table=part_name, column=column)
         place = msg.PLACE_COLUMN(column=column)
         problems = form_problems(place, rule, (), _COLUMN_KEYS)
@@ -334,13 +348,12 @@ def _column_form_problems(
             yield label, problem
         if problems or not isinstance(rule, dict):
             continue
-        if len(rule) != 1 and rule.keys() != _HIDDEN_LEAD:
-            yield (
-                label,
-                msg.COLUMN_RULE_INVALID(
-                    column=column, found=_wording.listed(rule) or "none of them"
-                ),
-            )
+        yield (
+            label,
+            msg.COLUMN_RULE_INVALID(
+                column=column, found=_wording.listed(rule) or "none of them"
+            ),
+        )
 
 
 def _named(config: object) -> list:

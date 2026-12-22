@@ -59,8 +59,10 @@ def merged_columns(primary_key: list[str], rules: list[dict]) -> list[str]:
 def table_columns(config: dict) -> list:
     """List the columns that a table's merge rules name, in order.
 
-    These are the primary key, then every column with a rule. A site's table
-    has exactly these columns, with a study_id in place of the id.
+    These are the primary key, then every column with a rule. A site's
+    export needs these columns, and may have others, which pprl hash leaves
+    out. So the table a site packs has exactly these columns, with a
+    study_id in place of the id.
 
     >>> table_columns({"primary_key": ["person_id"], "columns": {"score": {}}})
     ['person_id', 'score']
