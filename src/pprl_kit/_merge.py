@@ -609,12 +609,11 @@ def inconsistency(
 
     - Each primary key appears once.
     - No more rows come out than went in.
+    - No merged row holds two rows from the same site.
     - For each column, the rows that differed, and the rows with no value,
       are each no more than the number of rows.
     - The values not kept are no more than the rows merged into others,
-      since each merged row keeps one of its values if it has one. For a
-      column that follows another, the limit also includes the rows with no value,
-      because none of their values are kept.
+      since each merged row keeps every value of its winning row.
     - Every row that differed has a recorded decision.
     """
     if len(result.columns) and result.duplicated(primary_key).any():
@@ -622,10 +621,10 @@ def inconsistency(
     for part in report.values():
         if part.rows_out > part.rows_in:
             return msg.MERGE_CHECKS["rows"]()
+        if part.site_twice:
+            return msg.MERGE_CHECKS["sites"]()
         for column, counts in part.columns.items():
             merged_away = part.rows_in - part.rows_out
-            if counts.lead is not None:
-                merged_away += counts.empty
             for check, broken in (
                 ("conflicts", counts.conflicts > part.rows_out),
                 ("changed", counts.changed > merged_away),
@@ -668,6 +667,13 @@ def _how(counts: ColumnCounts) -> str:
     )
 
 
+def _no_lead(counts: ColumnCounts) -> str:
+    """Describe the merged rows whose sites had no value in a column, if any."""
+    if not counts.no_lead:
+        return ""
+    return f"; {msg.MERGE_NO_LEAD(count=counts.no_lead)}"
+
+
 def _part_facts(part: PartCounts) -> dict:
     """Write a table's or partition's counts for the run's data line."""
     return {
@@ -682,6 +688,7 @@ def _part_facts(part: PartCounts) -> dict:
                 "conflicts": counts.conflicts,
                 "changed": counts.changed,
                 "empty": counts.empty,
+                "no_lead": counts.no_lead,
                 "decided": [
                     [strategy, on, count]
                     for (strategy, on), count in counts.decided.items()
@@ -710,6 +717,7 @@ def _log_report(table_name: str, report: dict[str | None, PartCounts]) -> None:
                 how=_how(counts),
                 changed=counts.changed,
                 empty=counts.empty,
+                no_lead=_no_lead(counts),
             )
         )
 
@@ -792,24 +800,31 @@ def _winners(
     column: str,
     criteria: list[tuple[Strategy, dict]],
     site_order: list[str],
-) -> tuple[pd.Series, pd.Series]:
+) -> tuple[pd.Series, pd.Series, int]:
     """Find the row whose ``column`` value wins in each group, and why.
 
     ``groups`` gives each row's group number. Return two Series, keyed by
-    group. The first gives the index label of each group's winning row; a
-    group with no values at all has none. The second says, for each group
-    whose values differ, what decided it (see BY_SITES).
+    group. The first gives the index label of each group's winning row:
+    every group has one. The second says, for each group whose values
+    differ, what decided it (see BY_SITES). Also return the number of
+    groups with two or more rows and no value in ``column``.
 
-    Only rows with a value in ``column`` take part. Each strategy in turn
-    keeps the rows it ranks highest, in every group at once, so a tie under
-    one strategy goes to the next. Rows that a strategy cannot rank at all
-    stay tied. A tie under every strategy goes to the first site in
-    ``site_order``, then to the first row.
+    The rows of each group are ranked by, in order: whether they have a
+    value in ``column``; each strategy; the site's place in ``site_order``.
+    The first row wins. So in a group with no value in ``column``, every row
+    takes part, and the strategies that rank by other columns still decide.
+    Each strategy in turn keeps the rows it ranks highest, in every group at
+    once, so a tie under one strategy goes to the next. Rows that a strategy
+    cannot rank at all stay tied. A group holds at most one row from each
+    site, so the order of the sites settles every tie that is left.
     """
     filled = has_value(df[column])
-    rows, keys = df[filled], groups[filled]
-    differ = rows[column].groupby(keys).nunique() > 1  # noqa: PD101 (per group)
+    any_filled = filled.groupby(groups).transform("any")
+    taking_part = filled | ~any_filled
+    rows, keys = df[taking_part], groups[taking_part]
+    differ = df.loc[filled, column].groupby(groups[filled]).nunique() > 1  # noqa: PD101 (per group)
     decided = pd.Series(BY_SITES, index=differ.index[differ], dtype=object)
+    no_lead = int((groups[~any_filled].value_counts() > 1).sum())
     for position, (strategy, settings) in enumerate(criteria):
         ranks = strategy.ranks(rows, settings, site_order)
         best = ranks.groupby(keys).transform("max")
@@ -829,7 +844,7 @@ def _winners(
     ).sort_values(["group", "site", "position"], kind="stable")
     first = ~order["group"].duplicated()
     winners = pd.Series(order.index[first], index=order["group"][first].to_numpy())
-    return winners, decided
+    return winners, decided, no_lead
 
 
 def _lead_rules(column_config: dict) -> dict:
@@ -856,6 +871,8 @@ class ColumnCounts:
     - ``decided``: for a column with prefer, how many conflicts each
       criterion decided, keyed by (strategy, the column it ranks by or None).
       The order of the sites is (BY_SITES, None).
+    - ``no_lead``: for a column with prefer, merged rows from two or more
+      sites, none with a value in it, whose row the other criteria chose.
     - ``lead``: for a column that follows another, the column whose row its value
       comes from.
     """
@@ -865,12 +882,14 @@ class ColumnCounts:
     changed: int = 0
     empty: int = 0
     decided: dict = field(default_factory=dict)
+    no_lead: int = 0
 
     def add(self, other: ColumnCounts) -> None:
         """Add the counts from ``other``, the same column in another partition."""
         self.conflicts += other.conflicts
         self.changed += other.changed
         self.empty += other.empty
+        self.no_lead += other.no_lead
         for reason, count in other.decided.items():
             self.decided[reason] = self.decided.get(reason, 0) + count
 
@@ -882,7 +901,9 @@ class PartCounts:
     It holds the rows read and written, and each column's counts. It also
     holds each site's rows (``rows_by_site``), the people with rows
     (``people``), each site's people with rows (``people_by_site``), and
-    the people with rows from two or more sites (``several_sites``).
+    the people with rows from two or more sites (``several_sites``), and
+    the rows that another row of the same site merges into (``site_twice``),
+    which only a fault in pprl can make.
 
     The counts of people add up across buckets, which hold different
     people, but not across partitions, which may hold the same people.
@@ -895,6 +916,7 @@ class PartCounts:
     people: int = 0
     people_by_site: dict = field(default_factory=dict)
     several_sites: int = 0
+    site_twice: int = 0
 
     def add(self, other: PartCounts) -> None:
         """Add the counts from ``other``.
@@ -913,6 +935,7 @@ class PartCounts:
                 mine[site] = mine.get(site, 0) + count
         self.people += other.people
         self.several_sites += other.several_sites
+        self.site_twice += other.site_twice
 
 
 def _criterion(
@@ -1052,9 +1075,12 @@ def _merge_simple_table(
     result = df.loc[~groups.duplicated(), group_cols].reset_index(drop=True)
     counts = _site_counts(df, site_order)
     counts.rows_out = len(result)
+    counts.site_twice = int(df.duplicated([*group_cols, SITE_COLUMN]).sum())
 
     for lead, rule in _lead_rules(column_config).items():
-        winners, decided = _winners(df, groups, lead, rule["criteria"], site_order)
+        winners, decided, no_lead = _winners(
+            df, groups, lead, rule["criteria"], site_order
+        )
         for column in (lead, *rule["followers"]):
             if "drop" in column_config[column]:
                 continue
@@ -1071,6 +1097,7 @@ def _merge_simple_table(
                     decided=decided,
                     criteria=rule["criteria"],
                 )
+                found.no_lead = no_lead
             else:
                 found = _counted(df, groups, column, merged, lead)
             counts.columns[column] = found
