@@ -142,6 +142,9 @@ branch = true
 # Also measure the pprl commands that tests run in a subprocess, and the
 # worker processes that pprl link starts.
 patch = ["subprocess"]
+# A copy of the package that a test runs from a temporary folder, which is
+# gone by the time of the report.
+omit = ["*/copy/pprl_kit/*"]
 # Paths relative to the project, so that the data from every platform combine.
 relative_files = true
 data_file = "build/coverage/.coverage"
