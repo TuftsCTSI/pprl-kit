@@ -6,6 +6,7 @@ there to start the project:
     name: Study 2026
     pprl_version: 5.0.0              # the pprl-kit that everyone installs
     output: merged_dataset           # what the project produces
+    sites: [site_a, site_b]          # every site, the one merge prefers first
     people:                          # each participant, and what they hold
       - {name: Jo Example, email: jo@example.org, role: coordinator}
       - {name: Ana Example, email: ana@example.org, site: site_a}
@@ -13,26 +14,24 @@ there to start the project:
     waive_role_separation: false     # true only for a combination of roles
     patient_id: person_id            # each site's id column
     fields:                          # what is hashed; shares add up to 1
-      dob: {type: date, share: 0.25, required: false}
+      dob: {type: date, share: 0.25, required_for_hashing: false}
     hashing:
-      hash_length: 1024              # bits in each hash
-      fill: 0.5                      # the share of bits a full record sets
-      xor_folds: 0
+      bits: 1024                     # bits each record is hashed into
+      fill: 0.5                      # the share of them a full record sets
+      xor_folds: 0                   # folds in half, after hashing
       record_salt: null
     linkage:
       threshold: 0.80
-    site_priority: [site_a, site_b]  # merge's tie-breaking order, the
-                                     # definitive site first
     tables: {...}                    # each table's selection and merge rules
 
 It gives every setting, even one that the project does not use, so nothing
 about the project is left to a default. A project with `output:
 linkage_report` stops once the sites are linked, and its output is the
-report. It has no merge agent, recipient, `site_priority` or `tables`, and
-pprl refuses them. `pprl_version` is the release of
-pprl-kit that is running, and that every guide installs from PyPI. The
-sites are in the order of
-`people`, which only `site_priority` overrides, for the merge.
+report. It has no merge agent, recipient or `tables`, and pprl refuses
+them. `pprl_version` is the release of pprl-kit that is running, and that
+every guide installs from PyPI. Every list of the sites, in the guides, the
+bundles and the report, is in the order of `sites`, which is also the order
+in which merge breaks ties.
 
 ``pprl invite`` checks every setting, then makes the workspace, with one
 invitation for each participant but the coordinator in the outbox, in the
@@ -120,8 +119,8 @@ from ._people import (
     bundled,
     bundled_roles,
     check_people,
+    check_sites,
     read_people,
-    sites_of,
 )
 from ._pprl_file import MAX_JSON, PprlFileError, file_name
 from ._process import LINKAGE_REPORT, MERGED_DATASET, OUTPUTS, output_roles
@@ -155,6 +154,7 @@ COMMON_KEYS = (
     "name",
     "pprl_version",
     "output",
+    "sites",
     "people",
     "waive_role_separation",
     "patient_id",
@@ -162,7 +162,7 @@ COMMON_KEYS = (
     "hashing",
     "linkage",
 )
-MERGE_KEYS = ("site_priority", "tables")
+MERGE_KEYS = ("tables",)
 # The settings of a project with each output, every one of them required
 OUTPUT_KEYS = {MERGED_DATASET: (*COMMON_KEYS, *MERGE_KEYS), LINKAGE_REPORT: COMMON_KEYS}
 PROJECT_KEYS = (*COMMON_KEYS, *MERGE_KEYS)
@@ -206,7 +206,7 @@ def _check_output(ctx: ValidationContext, output: object) -> bool:
 
 
 def _check_participants(ctx: ValidationContext, project: dict) -> list[Person] | None:
-    """Check `output`, `people` and `waive_role_separation`.
+    """Check `output`, `sites`, `people` and `waive_role_separation`.
 
     Return the people, or None if they can't be used; ``ctx`` records each
     problem.
@@ -214,31 +214,12 @@ def _check_participants(ctx: ValidationContext, project: dict) -> list[Person] |
     output = project.get("output")
     if "output" in project:
         _check_output(ctx, output)
+    sites = check_sites(ctx, project["sites"]) if "sites" in project else None
     if "people" not in project:
         return None
     # A missing waiver is reported with the other missing settings.
     waive = project.get("waive_role_separation", False)
-    return check_people(ctx, project["people"], waive, output)
-
-
-def _check_site_priority(
-    ctx: ValidationContext, priority: object, sites: list[str] | None
-) -> None:
-    """Check `site_priority`: every one of ``sites`` once, in any order.
-
-    ``sites`` is None if the sites in `people` can't be used, and then only
-    the form of the list is checked.
-    """
-    names = isinstance(priority, list) and all(isinstance(s, str) for s in priority)
-    if names and (sites is None or sorted(priority) == sorted(sites)):
-        return
-    ctx.fail(
-        Label.SITE_PRIORITY,
-        msg.SITE_PRIORITY_INVALID(
-            value=_wording.shown(priority),
-            sites=_wording.listed(sites or ["those in `people`"]),
-        ),
-    )
+    return check_people(ctx, project["people"], waive, output, sites)
 
 
 def _check_pprl_version(ctx: ValidationContext, version: object) -> None:
@@ -321,9 +302,9 @@ def _bundles(project: dict, sites: list[str], project_id: str) -> dict[str, dict
 
     Each bundle holds its role's settings from project.yml. A site's bundle
     also holds the site's own name. Each bundle holds only the table rules
-    that its role applies. The link agent's bundle lists ``sites``, in the
-    order of `people`, and the merge agent's lists them in `site_priority`'s.
-    A linkage report project has no tables, merge agent or recipient.
+    that its role applies. The link agent's and the merge agent's bundles
+    list the sites, in the order of `sites`. A linkage report project has no
+    tables, merge agent or recipient.
     """
     output = project["output"]
     common = {
@@ -341,7 +322,7 @@ def _bundles(project: dict, sites: list[str], project_id: str) -> dict[str, dict
     bundles = {}
     for role, site in roles_sent_to(sites, roles):
         settings = project | {
-            "sites": project["site_priority"] if role == Role.MERGE else sites,
+            "sites": sites,
             "site": site,
             "tables": tables.get(role),
         }
@@ -415,7 +396,7 @@ def _check_size(ctx: ValidationContext, project: dict, people: list[Person]) -> 
     roles holds the settings of each.
     """
     # Every site's settings are the same size, so one site's stand for all.
-    bundles = _bundles(project, sites_of(people), str(uuid.uuid4()))
+    bundles = _bundles(project, project["sites"], str(uuid.uuid4()))
     by_role = {contents["role"]: contents for contents in bundles.values()}
     sizes = {role: _bundle.settings_size(c) for role, c in by_role.items()}
     largest = max(sum(sizes[r] for r in bundled_roles(p)) for p in bundled(people))
@@ -444,9 +425,6 @@ def check_project(ctx: ValidationContext, project: dict) -> list[Person] | None:
         _encoding.check_settings(ctx, project["hashing"], [fields])
     if "linkage" in project:
         _check_linkage(ctx, project["linkage"])
-    if "site_priority" in project:
-        sites = sites_of(people) if people is not None else None
-        _check_site_priority(ctx, project["site_priority"], sites)
     if "tables" in project:
         _check_project_tables(ctx, project["tables"], id_column)
     if people is not None and not ctx.has_failures:
@@ -636,7 +614,7 @@ def write_bundles(marker: Marker, folder: Path) -> int:
 
     ctx = ValidationContext()
     people = read_people(project)
-    sites = sites_of(people)
+    sites = project["sites"]
     paths = {person.owner: bundle_path(person) for person in bundled(people)}
     _refuse_existing(ctx, folder, paths, (Label.BUNDLE, msg.BUNDLE_EXISTS))
     found = _public_keys(ctx, people, folder, marker.project)

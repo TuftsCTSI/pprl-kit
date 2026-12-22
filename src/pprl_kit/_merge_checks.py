@@ -47,10 +47,10 @@ SELECTION_KEYS = ("keep",)
 _RULES = ("columns",)
 _PARTITIONED_RULES = ("partition_by", "partitions")
 # A column's rule has exactly one of these, or the two in _HIDDEN_LEAD.
-_COLUMN_KEYS = ("prefer", "same_row_as", "drop")
+_COLUMN_KEYS = ("prefer", "same_row_as", "drop_after_merge")
 # A column left out of the merged table can still choose the row that other
 # columns take their values from.
-_HIDDEN_LEAD = {"prefer", "drop"}
+_HIDDEN_LEAD = {"prefer", "drop_after_merge"}
 # The most tables a project can have, and the most columns in each, with its
 # primary key's.
 MOST_TABLES = 50
@@ -634,10 +634,12 @@ def _check_column(
             )
         elif "prefer" not in column_config[lead]:
             ctx.fail(label, msg.SAME_ROW_NO_PREFER(column=column, target=lead))
-    if "drop" in rule and rule["drop"] is not True:
+    if "drop_after_merge" in rule and rule["drop_after_merge"] is not True:
         ctx.fail(
             label,
-            msg.COLUMN_BAD_DROP(column=column, value=_wording.shown(rule["drop"])),
+            msg.COLUMN_BAD_DROP(
+                column=column, value=_wording.shown(rule["drop_after_merge"])
+            ),
         )
 
 
@@ -656,7 +658,7 @@ def _check_prefer(
     A strategy may compare any of ``columns``. Given ``part``, every value
     it compares there must be one it can compare.
     """
-    if not isinstance(prefer, list) or not prefer:
+    if not isinstance(prefer, list):
         ctx.fail(label, msg.PREFER_NOT_LIST(column=column))
         return
     if len(prefer) > MOST_PREFER:

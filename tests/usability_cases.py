@@ -330,7 +330,7 @@ def _many_tables(count: int) -> dict:
 
 def _many_columns(count: int) -> dict:
     """Make a case's `tables`: one with ``count`` columns, and its primary key's."""
-    rules = {f"column_{n}": {"prefer": ["first_site"]} for n in range(count - 1)}
+    rules = {f"column_{n}": {"prefer": []} for n in range(count - 1)}
     return {"tables": _scores_rules(primary_key=["person_id"], columns=rules)}
 
 
@@ -348,7 +348,7 @@ def _many_strategies(count: int) -> dict:
     compared = [f"column_{n}" for n in range(count)]
     columns = {
         "score": {"prefer": [{"highest": column} for column in compared]},
-    } | {column: {"drop": True} for column in compared}
+    } | {column: {"drop_after_merge": True} for column in compared}
     return {"tables": _scores_rules(columns=columns)}
 
 
@@ -362,7 +362,7 @@ def _listing(setting: str, values: list[str]) -> dict:
     if setting == "scale":
         ranking = {"top_ordinal": {"column": "score", "scale": values}}
         return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
-    rules = {"columns": {"score": {"prefer": ["first_site"]}}}
+    rules = {"columns": {"score": {"prefer": []}}}
     return {
         "tables": {
             "scores": {
@@ -482,8 +482,8 @@ def _long_email(length: int) -> str:
     return ("lee." * length)[: length - len(domain) - 1] + "x" + domain
 
 
-# The mistakes in `people`, `waive_role_separation`, `output` and
-# `site_priority`, which pprl invite checks.
+# The mistakes in `sites`, `people`, `waive_role_separation` and `output`,
+# which pprl invite checks.
 PEOPLE_CASES = [
     Case(
         "invite",
@@ -600,7 +600,7 @@ PEOPLE_CASES = [
         "asked for a linkage report, with the settings and roles of a merge",
         (
             msg.OUTPUT_SETTINGS_UNUSED,
-            "settings site_priority, tables,",
+            "setting tables,",
             msg.ROLE_NOT_IN_OUTPUT,
             "roles merge, recipient,",
         ),
@@ -774,16 +774,23 @@ PEOPLE_CASES = [
     Case(
         "invite",
         "project",
-        "left a site out of the site priority",
-        (msg.SITE_PRIORITY_INVALID, "is [site_a]. The sites are: site_a, site_b."),
-        config={"site_priority": ["site_a"]},
+        "gave a participant a site that `sites` does not list",
+        (msg.SITE_NOT_LISTED, "the person with `site: site_b`"),
+        config={"sites": ["site_a", "site_c"]},
     ),
     Case(
         "invite",
         "project",
-        "listed a site twice in the site priority",
-        msg.SITE_PRIORITY_INVALID,
-        config={"site_priority": ["site_a", "site_b", "site_a"]},
+        "listed a site that nobody holds",
+        (msg.SITES_NOT_HELD, "holds site_c,"),
+        config={"sites": ["site_a", "site_b", "site_c"]},
+    ),
+    Case(
+        "invite",
+        "project",
+        "wrote the sites as one name",
+        (msg.SITES_NOT_LIST, "but is site_a."),
+        config={"sites": "site_a"},
     ),
     Case(
         "invite",
@@ -796,9 +803,9 @@ PEOPLE_CASES = [
     Case(
         "invite",
         "every-choice",
-        "put the second site first in the site priority",
+        "put the second site first in `sites`",
         INVITED,
-        config={"site_priority": ["site_b", "site_a"]},
+        config={"sites": ["site_b", "site_a"]},
         accepted=True,
     ),
 ]
@@ -832,7 +839,10 @@ INVITE = [
                 "a field's type, for a field that is text",
                 "The field name in `fields`",
                 "type",
-                {"fields": FIELDS | {"name": {"share": 0.36, "required": False}}},
+                {
+                    "fields": FIELDS
+                    | {"name": {"share": 0.36, "required_for_hashing": False}}
+                },
             ),
             (
                 "the rule for what merge does with a table's columns",
@@ -873,23 +883,23 @@ INVITE = [
     Case(
         "invite",
         "out-of-range",
-        "gave a hash length that is not a whole number of bytes",
-        (msg.HASH_LENGTH_INVALID, "is 1020"),
-        config={"hashing": HASHING | {"hash_length": 1020}},
+        "gave a number of bits that is not a whole number of bytes",
+        (msg.BITS_INVALID, "is 1020"),
+        config={"hashing": HASHING | {"bits": 1020}},
     ),
     Case(
         "invite",
         "out-of-range",
-        "gave a hash length that is a multiple of 8, but not a power of 2",
-        (msg.HASH_LENGTH_INVALID, "is 1000"),
-        config={"hashing": HASHING | {"hash_length": 1000}},
+        "gave a number of bits that is a multiple of 8, but not a power of 2",
+        (msg.BITS_INVALID, "is 1000"),
+        config={"hashing": HASHING | {"bits": 1000}},
     ),
     Case(
         "invite",
         "out-of-range",
-        "gave a hash length too short for its fields",
-        (msg.HASH_LENGTH_INVALID, "is 32"),
-        config={"hashing": HASHING | {"hash_length": 32}},
+        "gave too few bits for its fields",
+        (msg.BITS_INVALID, "is 32"),
+        config={"hashing": HASHING | {"bits": 32}},
     ),
     Case(
         "invite",
@@ -932,9 +942,9 @@ INVITE = [
     Case(
         "invite",
         "out-of-range",
-        "asked for more XOR folds than the hash length allows",
-        (msg.XOR_FOLDS_TOO_MANY, "at most 6"),
-        config={"hashing": HASHING | {"xor_folds": 7}},
+        "asked for more XOR folds than the bits allow",
+        (msg.XOR_FOLDS_TOO_MANY, "at most 4", "at least 64 bits"),
+        config={"hashing": HASHING | {"xor_folds": 5}},
     ),
     *(
         Case(
@@ -1096,7 +1106,7 @@ INVITE = [
                 "wrong-type",
                 "made a field required with a word other than true",
                 (msg.FIELD_BAD_REQUIRED, "the field dob"),
-                _fields_with("dob", required="always"),
+                _fields_with("dob", required_for_hashing="always"),
             ),
             (
                 "wrong-type",
@@ -1150,7 +1160,11 @@ INVITE = [
                 "project",
                 "named a table's column with a tab inside it",
                 (msg.TABLE_COLUMN_NAMES_INVALID, r'are not: "best\tscore"'),
-                {"tables": _scores_rules(columns={"best\tscore": {"drop": True}})},
+                {
+                    "tables": _scores_rules(
+                        columns={"best\tscore": {"drop_after_merge": True}}
+                    )
+                },
             ),
             (
                 "project",
@@ -1246,7 +1260,7 @@ INVITE = [
                                             "scale": [1, 2],
                                         }
                                     },
-                                    "first_site",
+                                    {"highest": "score"},
                                     {
                                         "top_ordinal": {
                                             "column": "score",
@@ -1356,7 +1370,7 @@ INVITE = [
                     {"found_in": {"table": "visits", "on": ["person_id"]}},
                 ],
             )
-            | {"visits": NO_RULES | {"columns": {"ward": {"prefer": ["first_site"]}}}}
+            | {"visits": NO_RULES | {"columns": {"ward": {"prefer": []}}}}
         },
         accepted=True,
     ),
@@ -1378,7 +1392,6 @@ INVITE = [
                             {"top_ordinal": {"column": "score", "scale": ["5", "7"]}},
                             {"top_ordinal": {"column": "score", "scale": ["7", "5"]}},
                             {"highest": "score"},
-                            "first_site",
                         ]
                     }
                 },
@@ -1398,7 +1411,7 @@ INVITE = [
         "invite",
         "too-few",
         "named one site",
-        (msg.SITES_TOO_FEW, "names 1."),
+        (msg.SITES_TOO_FEW, "lists 1."),
         config=with_sites(["site_a"]),
     ),
     Case(
@@ -1413,7 +1426,7 @@ INVITE = [
         "invite",
         "project",
         "named too many sites",
-        (msg.SITES_TOO_MANY, f"names {MOST_SITES + 1}."),
+        (msg.SITES_TOO_MANY, f"lists {MOST_SITES + 1}."),
         config=with_sites([f"site_{n}" for n in range(MOST_SITES + 1)]),
     ),
     Case(
@@ -1421,7 +1434,14 @@ INVITE = [
         "project",
         "gave a site to two people",
         (msg.NAMES_REPEATED, "site_a"),
-        config=with_sites(["site_a", "site_b", "site_a"]),
+        config={"people": people(["site_a", "site_b", "site_a"])},
+    ),
+    Case(
+        "invite",
+        "project",
+        "listed a site twice",
+        (msg.NAMES_REPEATED, "site_a"),
+        config={"sites": ["site_a", "site_b", "site_a"]},
     ),
     Case(
         "invite",
@@ -1750,7 +1770,7 @@ def pprl_cases(
 HASHED = "from site_a to outbox/link/site_a.hashes.pprl."
 PREPARED = "Wrote site_a.prepared.pprl, which pprl pack reads"
 PREPARED_FILE = "site_a.prepared.pprl"
-DOB_REQUIRED = FIELDS | {"dob": FIELDS["dob"] | {"required": True}}
+DOB_REQUIRED = FIELDS | {"dob": FIELDS["dob"] | {"required_for_hashing": True}}
 
 
 def exported(text: str) -> dict:
@@ -2530,9 +2550,9 @@ MERGE = [
     Case(
         "merge",
         "merge-config",
-        "used first_site",
+        "used no strategy",
         MERGED,
-        bundle=scores_config({"prefer": ["first_site"]}),
+        bundle=scores_config({"prefer": []}),
         accepted=True,
     ),
     Case(
@@ -2711,7 +2731,7 @@ MERGE = [
                     "primary_key": ["person_id"],
                     "columns": {
                         "score": {"prefer": [{"highest": "score"}]},
-                        "ward": {"drop": True},
+                        "ward": {"drop_after_merge": True},
                     },
                 }
             }
@@ -2750,7 +2770,9 @@ MERGE = [
         "merge-config",
         "left out primary_key",
         msg.PRIMARY_KEY_INVALID,
-        bundle={"tables": {"scores": {"columns": {"score": {"drop": True}}}}},
+        bundle={
+            "tables": {"scores": {"columns": {"score": {"drop_after_merge": True}}}}
+        },
     ),
     Case(
         "merge",

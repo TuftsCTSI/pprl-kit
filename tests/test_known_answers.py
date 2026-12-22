@@ -57,10 +57,11 @@ def test_hashes(workers: int, case: str) -> None:
 
     Hashed in worker processes, each record's hash is still in its place.
     """
-    # The answers give each field a weight, and the positions that all fields
-    # write as a multiple of the hash length (fill_ratio). A field's share is
-    # its weight over all weights, and fill is the share of bits that those
-    # positions set.
+    # The answers give each field a weight, the length of the folded hash, and
+    # the positions that all fields write as a multiple of that length
+    # (fill_ratio). A field's share is its weight over all weights. The record
+    # is hashed into 2 ** xor_folds times the length, and fill is the share of
+    # those bits that the positions set.
     weights = {
         name: spec["weight"] if isinstance(spec, dict) else spec
         for name, spec in CLKHASH["fields"].items()
@@ -72,7 +73,15 @@ def test_hashes(workers: int, case: str) -> None:
     # The answers give only the settings that a case uses.
     settings = dict(CLKHASH["cases"][case]["settings"])
     fill_ratio = settings.pop("fill_ratio")
-    hashing: dict = HASHING | settings | {"fill": 1 - math.exp(-fill_ratio)}
+    folds = settings.get("xor_folds", 0)
+    hashing: dict = (
+        HASHING
+        | settings
+        | {
+            "bits": settings.pop("hash_length") << folds,
+            "fill": 1 - math.exp(-fill_ratio / 2**folds),
+        }
+    )
     if hashing["record_salt"] is not None:
         hashing["record_salt"] = {"length": None} | hashing["record_salt"]
     rows = pd.DataFrame(CLKHASH["records"], columns=list(fields))

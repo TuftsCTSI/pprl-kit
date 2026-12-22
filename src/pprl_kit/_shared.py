@@ -53,7 +53,7 @@ class Role(StrEnum):
 
 # The keys of each field in a site's invitation, which only checks the
 # exports. A bundle's fields also give each field's share.
-CHECKED_FIELD_KEYS = ("type", "required")
+CHECKED_FIELD_KEYS = ("type", "required_for_hashing")
 
 # The settings that each role's bundle holds, beyond those every bundle holds.
 ROLE_KEYS = {

@@ -16,13 +16,17 @@ of bytes. Two sites' hashes can be compared only if both were made with the
 same secret, fields and settings.
 
 The scheme is a Bloom filter for each record, scored by the Dice coefficient.
-Its settings, which the coordinator writes in project.yml, are:
+Its settings, which the coordinator writes in project.yml, are each an input
+to hashing, in the order that hashing uses them:
 
-- `hash_length`, the number of bits in each hash, and `fill`, the share of
-  them that a record with every field is expected to set (see
+- `bits`, the number of bits each record is hashed into, and `fill`, the
+  share of them that a record with every field is expected to set (see
   ``_field_bits``). Like the fields' shares, a project chooses its own.
-- `xor_folds`, to fold the hashes, or 0 (see ``settle``). Folded hashes score
-  lower, so they need their own threshold.
+- `xor_folds`, the number of times each hash is then folded in half, or 0
+  (see ``settle``). The link agent compares hashes of `bits` / 2 **
+  `xor_folds` bits. Folding clears the bits set in both halves, so folded
+  hashes have fewer bits set (see ``after_folding``) and score lower, and
+  need their own threshold.
 - `record_salt`, to salt each record by its own value of a field (see
   ``_record_salt_values``), or null.
 
@@ -56,13 +60,12 @@ if TYPE_CHECKING:
 
     from ._ui import ValidationContext
 
-SETTINGS = ("hash_length", "fill", "xor_folds", "record_salt")
+SETTINGS = ("bits", "fill", "xor_folds", "record_salt")
 RECORD_SALT_KEYS = ("field", "length")
 
-# The limits of `hash_length` and `fill`. A hash's length is a power of
-# 2, and so is the length it is hashed into before folding, hash_length × 2 **
-# xor_folds, which can be at most HASH_LENGTH_MAX: clkhash's MAX_LENGTH (see
-# derived.data61.clkhash).
+# The limits of `bits` and `fill`. A record is hashed into a power of 2 of
+# bits, at most HASH_LENGTH_MAX: clkhash's MAX_LENGTH (see derived.data61.
+# clkhash). Folded, the hash is still at least HASH_LENGTH_MIN bits long.
 HASH_LENGTH_MIN = 64
 HASH_LENGTH_MAX = 65_536
 FILL_MAX = 0.98
@@ -109,27 +112,38 @@ def check_settings(ctx: ValidationContext, hashing: object, share_sets: list) ->
     if not isinstance(hashing, dict):
         return
     share_sets = [fields for fields in share_sets if isinstance(fields, dict)]
-    if "hash_length" in hashing:
-        _check_hash_length(ctx, hashing["hash_length"], share_sets)
+    least = _least_length(share_sets)
+    if "bits" in hashing:
+        _check_bits(ctx, hashing["bits"], least)
     if "fill" in hashing:
         _check_fill(ctx, hashing["fill"])
     if "xor_folds" in hashing:
-        _check_xor_folds(ctx, hashing["xor_folds"], hashing.get("hash_length"))
+        _check_xor_folds(ctx, hashing["xor_folds"], hashing.get("bits"), least)
     if "record_salt" in hashing:
         _check_record_salt(ctx, hashing["record_salt"], share_sets)
 
 
-def _check_hash_length(ctx: ValidationContext, value: object, share_sets: list) -> None:
-    """Check `hash_length`, the number of bits in each hash.
+def _least_length(share_sets: list) -> int:
+    """Return the fewest bits a hash may have once folded: 8 for each field.
 
-    It must be a power of 2 within the limits above, and leave at least 8
-    bits for each field.
+    It is never below HASH_LENGTH_MIN.
+
+    >>> _least_length([{"a": {}, "b": {}}]), _least_length([dict.fromkeys(range(9))])
+    (64, 72)
     """
-    count = max(map(len, share_sets), default=0)
-    if not (_is_hash_length(value) and max(HASH_LENGTH_MIN, 8 * count) <= value):
+    return max(HASH_LENGTH_MIN, 8 * max(map(len, share_sets), default=0))
+
+
+def _check_bits(ctx: ValidationContext, value: object, least: int) -> None:
+    """Check `bits`, the number of bits each record is hashed into.
+
+    It must be a power of 2 within the limits above, and at least ``least``
+    (see ``_least_length``).
+    """
+    if not (_is_bit_count(value) and least <= value):
         ctx.fail(
-            Label.HASH_LENGTH_SETTING,
-            msg.HASH_LENGTH_INVALID(
+            Label.BITS,
+            msg.BITS_INVALID(
                 value=_wording.supplied(_wording.shown(value)),
                 lo=HASH_LENGTH_MIN,
                 hi=HASH_LENGTH_MAX,
@@ -148,10 +162,10 @@ def _check_fill(ctx: ValidationContext, value: object) -> None:
         )
 
 
-def _is_hash_length(value: object) -> TypeGuard[int]:
+def _is_bit_count(value: object) -> TypeGuard[int]:
     """Tell whether ``value`` is a power of 2 within the limits above.
 
-    >>> [_is_hash_length(v) for v in (1024, 1000, 32, 2**17, True)]
+    >>> [_is_bit_count(v) for v in (1024, 1000, 32, 2**17, True)]
     [True, False, False, False, False]
     """
     return (
@@ -162,13 +176,13 @@ def _is_hash_length(value: object) -> TypeGuard[int]:
 
 
 def _check_xor_folds(
-    ctx: ValidationContext, value: object, hash_length: object
+    ctx: ValidationContext, value: object, bits: object, least: int
 ) -> None:
     """Check `xor_folds`, which must be a whole number >= 0.
 
-    Each fold doubles the number of bits hashed into, which can be at most
-    HASH_LENGTH_MAX, so a usable ``hash_length`` limits the folds.
-    ``hash_length`` itself may be unusable; _check_hash_length reports that.
+    Each fold halves the hash, which must keep at least ``least`` bits (see
+    ``_least_length``), so a usable ``bits`` limits the folds. ``bits``
+    itself may be unusable; _check_bits reports that.
     """
     if type(value) is not int or value < 0:
         ctx.fail(
@@ -176,15 +190,13 @@ def _check_xor_folds(
             msg.XOR_FOLDS_INVALID(value=_wording.supplied(_wording.shown(value))),
         )
         return
-    if not _is_hash_length(hash_length):
+    if not (_is_bit_count(bits) and least <= bits):
         return
-    most = (HASH_LENGTH_MAX // hash_length).bit_length() - 1
+    most = (bits // least).bit_length() - 1
     if value > most:
         ctx.fail(
             Label.XOR_FOLDS,
-            msg.XOR_FOLDS_TOO_MANY(
-                value=value, length=hash_length, most=most, hi=HASH_LENGTH_MAX
-            ),
+            msg.XOR_FOLDS_TOO_MANY(value=value, bits=bits, most=most, least=least),
         )
 
 
@@ -221,20 +233,20 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
         )
 
 
-def _field_bits(fields: dict, hash_length: int, fill: float) -> dict:
+def _field_bits(fields: dict, bits: int, fill: float) -> dict:
     """Return the number of bit positions that each field writes.
 
     A record writes positions at random, so some are written more than once:
-    writing ``n`` × ``hash_length`` positions sets about 1 - e ** -``n`` of
-    the bits. The record writes enough for ``fill`` of them to be set, and
-    each field writes its share of those, at least 1. A record with an empty
+    writing ``n`` × ``bits`` positions sets about 1 - e ** -``n`` of the
+    bits. The record writes enough for ``fill`` of them to be set, and each
+    field writes its share of those, at least 1. A record with an empty
     field, or with repeated bigrams, sets fewer.
 
     >>> fields = {"name": {"share": 0.75}, "dob": {"share": 0.25}}
     >>> _field_bits(fields, 1024, 0.5)
     {'name': 532, 'dob': 177}
     """
-    positions = -math.log1p(-fill) * hash_length
+    positions = -math.log1p(-fill) * bits
     return {
         name: max(1, round(share * positions))
         for name, share in field_shares(fields).items()
@@ -246,10 +258,10 @@ class Encoding:
     """How every record is hashed: what ``settle`` derives from the settings.
 
     ``fields`` are the fields hashed, in order, and ``bits`` the number of
-    bits each one sets (see ``_field_bits``). Each hash is ``hash_length``
-    bits long, after ``xor_folds`` folds. ``record_salt`` is the setting
-    that salts each record's keys separately, if any (see
-    ``_record_salt_values``).
+    bit positions each one writes (see ``_field_bits``). Each record is
+    hashed into `bits` bits, which ``xor_folds`` folds make ``hash_length``
+    bits long. ``record_salt`` is the setting that salts each record's keys
+    separately, if any (see ``_record_salt_values``).
     """
 
     fields: tuple[str, ...]
@@ -263,28 +275,46 @@ def settle(fields: dict, hashing: dict) -> Encoding:
     """Settle how records are hashed, from ``fields`` and the hashing settings.
 
     ``fields`` and ``hashing``, which holds every one of SETTINGS, must already
-    be checked. Each field's bits come from `hash_length` and `fill` (see
+    be checked. Each field's bits come from `bits` and `fill` (see
     ``_field_bits``).
 
-    Records are hashed into `hash_length` × 2 ** `xor_folds` bits, which are
-    then folded down to `hash_length`. This way each field gets the same
-    number of bits however many folds there are.
+    Records are hashed into `bits` bits, which are then folded in half
+    `xor_folds` times.
 
-    >>> hashing = {"hash_length": 512, "fill": 0.5, "xor_folds": 0,
+    >>> hashing = {"bits": 1024, "fill": 0.5, "xor_folds": 1,
     ...            "record_salt": None}
     >>> fields = {"name": {"share": 0.5}, "dob": {"share": 0.5}}
     >>> settled = settle(fields, hashing)
-    >>> settled.fields, settled.bits
-    (('name', 'dob'), (177, 177))
+    >>> settled.fields, settled.bits, settled.hash_length
+    (('name', 'dob'), (355, 355), 512)
     """
-    bits = _field_bits(fields, hashing["hash_length"], hashing["fill"])
+    bits = _field_bits(fields, hashing["bits"], hashing["fill"])
     return Encoding(
         fields=tuple(bits),
         bits=tuple(bits.values()),
-        hash_length=hashing["hash_length"],
+        hash_length=hashing["bits"] >> hashing["xor_folds"],
         xor_folds=hashing["xor_folds"],
         record_salt=hashing["record_salt"],
     )
+
+
+def after_folding(hashing: dict) -> tuple[int, float]:
+    """Return the length of the hashes that link compares, and their share set.
+
+    ``hashing`` must already be checked. The share is that of a record with
+    every field, as `fill` is before folding. A fold keeps a bit where
+    exactly one of the two halves has it, so a share p becomes 2 × p ×
+    (1 - p), and `xor_folds` folds give (1 - (1 - 2 × `fill`) ** (2 **
+    `xor_folds`)) / 2.
+
+    >>> hashing = {"bits": 4096, "fill": 0.159, "xor_folds": 2, "record_salt": None}
+    >>> length, share = after_folding(hashing)
+    >>> length, round(share, 2)
+    (1024, 0.39)
+    """
+    folds = hashing["xor_folds"]
+    share = (1 - (1 - 2 * hashing["fill"]) ** (2**folds)) / 2
+    return hashing["bits"] >> folds, share
 
 
 # ---------------------------------------------------------------------------

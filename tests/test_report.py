@@ -138,7 +138,7 @@ def test_participant_with_roles() -> None:
     }
     data = _report._Data(
         project={"output": "merged_dataset", "tables": {}},
-        people=read_people({"people": entries}),
+        people=read_people({"sites": list(SITES), "people": entries}),
         known=known,
         received=_report._Received({}, ["merge"], []),
         coordinator=_report._read_runs([]),

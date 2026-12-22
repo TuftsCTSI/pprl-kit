@@ -185,7 +185,7 @@ class TestSecurity:
             f"All hashes must be fixed-length Bloom filters."
         )
 
-        expected_length = HASHING["hash_length"]
+        expected_length = HASHING["bits"]
         actual_length = bit_lengths.pop()
         assert actual_length == expected_length, (
             f"Hash length {actual_length} != expected {expected_length} bits."
@@ -661,7 +661,7 @@ class TestSecurity:
         ):
             rules = {
                 "score": {"prefer": [strategy]},
-                "date": {"drop": True},
+                "date": {"drop_after_merge": True},
             }
             if compared == "date":
                 rules["date"] = {"same_row_as": "score"}

@@ -21,13 +21,13 @@ which ``pprl init`` keeps to check the bundle with:
      "roles": ["merge", "recipient"], "signing": "..."}
 
 A site participant's also holds the site's checking settings, as its bundle
-holds them, but with only each field's type and whether it is required. It
-holds no share and no hashing setting, so it says nothing of how the site
-hashes. A linkage report project has no tables:
+holds them, but with only each field's type and whether it is required for
+hashing. It holds no share and no hashing setting, so it says nothing of how
+the site hashes. A linkage report project has no tables:
 
     {"name": "Study 2026", "output": "merged_dataset", "roles": ["site"],
      "signing": "...", "patient_id": "person_id",
-     "fields": {"dob": {"type": "date", "required": false}, ...},
+     "fields": {"dob": {"type": "date", "required_for_hashing": false}, ...},
      "tables": {...}}
 
 A bundle is a pprl file of kind ``bundle``, named for its participant like
@@ -46,7 +46,8 @@ settings, which in a linkage report project leave out the tables:
 
     {"name": "Study 2026", "output": "merged_dataset", "role": "site",
      "patient_id": "person_id",
-     "fields": {"dob": {"type": "date", "share": 0.3, "required": false}, ...},
+     "fields": {"dob": {"type": "date", "share": 0.3,
+                        "required_for_hashing": false}, ...},
      "hashing": {...}, "tables": {...}}
 
 ``key`` holds the keys the role needs (see ``key_members``): a site's, the

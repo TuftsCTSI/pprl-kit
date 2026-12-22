@@ -13,7 +13,6 @@ generated histories are checked to be split between sites as their
 scenario says.
 """
 
-import dataclasses
 import re
 import shutil
 import signal
@@ -32,6 +31,7 @@ from pprl_kit import _messages as msg
 from pprl_kit._encoding import (
     HASH_LENGTH_MAX,
     HASH_LENGTH_MIN,
+    after_folding,
     check_settings,
     hash_from_text,
     hash_text,
@@ -71,6 +71,7 @@ from tests.helpers import (
     assert_text_matches,
     call_kwargs,
     files_in,
+    folded_hashing,
     groups_of,
     hash_both_sites,
     hash_records,
@@ -481,18 +482,19 @@ class TestReliability:
             assert [list(a) for a in found[2]] == [list(a) for a in expected[2]], case
 
     def test_accepted_settings_hash(self) -> None:
-        """Every hash length and number of folds that the checks accept can be hashed.
+        """Every number of bits and of folds that the checks accept can be hashed.
 
-        One fold more is refused, by the checks and by hashing itself, as are
-        lengths that are not a power of 2 or are too long. Shorter lengths are
-        refused by the checks.
+        Folded, a hash keeps at least the fewest bits a hash may have, and one
+        fold more is refused. Numbers of bits that are not a power of 2 or are
+        too many are refused, by the checks and by hashing itself. Too few
+        are refused by the checks.
         """
         rows = pd.DataFrame({STUDY_ID: ["1"], "name": ["XQ ZV"]})
         fields = {"name": hashed_field(1)}
 
         def problems(length: int, folds: int) -> list:
             ctx = _ui.ValidationContext()
-            settings = HASHING | {"hash_length": length, "xor_folds": folds}
+            settings = HASHING | {"bits": length, "xor_folds": folds}
             check_settings(ctx, settings, [fields])
             return ctx.rows
 
@@ -503,20 +505,13 @@ class TestReliability:
             folds = 0
             while not problems(length, folds + 1):
                 folds += 1
-            settled = settle(
-                fields,
-                HASHING | {"hash_length": length, "xor_folds": folds},
-            )
+            settled = settle(fields, HASHING | {"bits": length, "xor_folds": folds})
             (clk,) = hash_all(rows, SYNTH_SECRET, settled, workers=1)
-            assert len(clk) == length
-            assert length * 2 ** (folds + 1) > HASH_LENGTH_MAX
-            refused = dataclasses.replace(settled, xor_folds=folds + 1)
-            with pytest.raises(ValueError, match="power of 2"):
-                hash_all(rows, SYNTH_SECRET, refused, workers=1)
+            assert len(clk) == length >> folds == HASH_LENGTH_MIN
         assert problems(HASH_LENGTH_MIN // 2, 0)
         for length in (1000, HASH_LENGTH_MAX * 2):
             assert problems(length, 0), length
-            settled = settle(fields, HASHING | {"hash_length": length})
+            settled = settle(fields, HASHING | {"bits": length})
             with pytest.raises(ValueError, match="power of 2"):
                 hash_all(rows, SYNTH_SECRET, settled, workers=1)
 
@@ -528,7 +523,7 @@ class TestReliability:
         rows = pd.DataFrame("XQ ZV", index=range(MOST_FIELDS + 1), columns=names)
         for place, name in enumerate(names):
             rows.loc[place, name] = "WK JB"
-        settled = settle(fields, HASHING | {"hash_length": 4096})
+        settled = settle(fields, HASHING | {"bits": 4096})
         clks = hash_all(rows, SYNTH_SECRET, settled, workers=1)
         assert len({clk.tobytes() for clk in clks}) == len(rows)
 
@@ -931,7 +926,7 @@ class TestReliability:
         patients.loc[patients.index[:5], "dob"] = ""
         path.unlink()
         write_csv_frame(patients, path)
-        required = SYNTH_FIELDS["dob"] | {"required": True}
+        required = SYNTH_FIELDS["dob"] | {"required_for_hashing": True}
         write_yaml(
             tmp_path / "sweep.yml",
             {
@@ -986,7 +981,8 @@ class TestReliability:
     def test_sweep_of_folded_hashes(self, tmp_path: Path) -> None:
         """A sweep folds hashes as its xor_folds says.
 
-        Folding lowers the hashes' density.
+        Folding lowers the hashes' density, and the results give the folded
+        hashes' length and expected density.
         """
         rc = run_scenario(
             tmp_path, two_site_scenario(shared=100, only_a=20, only_b=20), "sites"
@@ -1001,7 +997,7 @@ class TestReliability:
                     "patients": [f"sites/{site}/patients.csv" for site in SITES],
                     "patient_id": SYNTH_ID,
                     "fields": SYNTH_FIELDS,
-                    "hashing": HASHING | {"xor_folds": folds},
+                    "hashing": folded_hashing(folds),
                     "thresholds": [0.95],
                     "output": f"assessed_{folds}.csv",
                     "assessment": True,
@@ -1011,6 +1007,9 @@ class TestReliability:
             assert rc == 0, output
             assessed = read_csv_frame(tmp_path / f"assessed_{folds}.csv")
             densities.append(float(assessed["density_mean"][0]))
+            length, share = after_folding(folded_hashing(folds))
+            assert int(assessed["compared_bits"][0]) == length == HASHING["bits"]
+            assert float(assessed["expected_density"][0]) == pytest.approx(share)
         assert densities[1] < densities[0] - 0.1, densities
 
     @pytest.mark.slow
@@ -1658,7 +1657,7 @@ class TestSelection:
             "scores": scores,
         }
         fields = {
-            name: spec | {"required": name in ("name", "dob")}
+            name: spec | {"required_for_hashing": name in ("name", "dob")}
             for name, spec in SYNTH_FIELDS.items()
         }
         make_workspace(tmp_path, tables=tables, fields=fields)
@@ -1921,6 +1920,26 @@ class TestLinkageRules:
 
         hashes.append(_hash_file(tmp_path, "site_d", [(60, 159)]))
         assert _groups(tmp_path, hashes, 0.7) == [chain], "site_d stays apart"
+
+    def test_site_order_breaks_ties(self, tmp_path: Path) -> None:
+        """Of two pairs with the same score, the one between earlier sites joins first.
+
+        site_b's record scores 0.8 with both site_a's and site_c's, and site_c's
+        is already grouped with site_d's (0.9). Whichever pair joins first, the
+        chain rule then keeps the other record out.
+        """
+        ranges = {
+            "site_a": (0, 99),
+            "site_b": (20, 119),
+            "site_c": (40, 139),
+            "site_d": (50, 149),
+        }
+        hashes = {s: _hash_file(tmp_path, s, [r]) for s, r in ranges.items()}
+        a, b, c, d = (("site_" + s, "1") for s in "abcd")
+        in_order = _groups(tmp_path, list(hashes.values()), 0.75)
+        assert sorted(in_order) == sorted([[a, b], [c, d]])
+        reversed_order = _groups(tmp_path, list(hashes.values())[::-1], 0.75)
+        assert sorted(reversed_order) == [sorted([b, c, d])]
 
     def test_chain_rule_set(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

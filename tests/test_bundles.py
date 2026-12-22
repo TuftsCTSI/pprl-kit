@@ -198,7 +198,7 @@ class TestBundleContents:
         They are there as project.yml writes them.
         """
         given = {
-            "hash_length": 512,
+            "bits": 4096,
             "fill": 0.75,
             "xor_folds": 3,
             "record_salt": {"field": "zip", "length": 3},
@@ -299,16 +299,16 @@ class TestBundleContents:
         assert first["bundle_set"] != second["bundle_set"], "A new set"
 
     def test_sites_in_order(self, tmp_path: Path) -> None:
-        """The link agent's bundle lists the sites in the order of `people`.
+        """Both agents' bundles list the sites in the order of `sites`.
 
-        The merge agent's lists them in the order of `site_priority`, which
-        breaks the merge's ties.
+        The order of `people` does not change it.
         """
-        order = ["site_b", "site_c", "site_a"]
-        priority = ["site_c", "site_a", "site_b"]
-        _coordinator(tmp_path, people=people(order), site_priority=priority)
+        order = ["site_c", "site_a", "site_b"]
+        _coordinator(
+            tmp_path, people=people(["site_b", "site_c", "site_a"]), sites=order
+        )
         assert _read(_bundle_path(tmp_path, "link.bundle.pprl"))["sites"] == order
-        assert _read(_bundle_path(tmp_path, "merge.bundle.pprl"))["sites"] == priority
+        assert _read(_bundle_path(tmp_path, "merge.bundle.pprl"))["sites"] == order
 
     def test_people_only_in_guides(self, tmp_path: Path) -> None:
         """No file but a guide holds a participant's name or email address.
@@ -499,13 +499,15 @@ class TestProjectCommands:
         """Pprl invite next to project.yml makes the coordinator's workspace.
 
         The workspace is for a new project, holds every invitation and guide,
-        records project.yml's fingerprint, and logs the run.
+        records project.yml's fingerprint, and logs the run. Invite notes what
+        the hashing settings give once hashes are folded.
         """
         for name in ("one", "two"):
             folder = tmp_path / name
             rc, output = _invite(folder, PROJECT)
             assert rc == 0, output
             assert shows(msg.INVITE_STARTED, output), output
+            assert shows(msg.INVITE_HASHES, output), output
             marker = _workspace.read(folder)
             assert marker.roles == ("coordinator",)
             assert marker.site is None
@@ -709,7 +711,7 @@ tables:
     keep:
       - one_of: {smoker: [yes, no]}
     columns:
-      smoker: {prefer: [first_site]}
+      smoker: {prefer: []}
   scores:
     primary_key: [person_id]
     keep:
@@ -735,7 +737,7 @@ tables:
     LISTED_VALUES: ClassVar = {
         "one_of": """
     keep: [{one_of: {kind: [VALUES]}}]
-    columns: {score: {prefer: [first_site]}}
+    columns: {score: {prefer: []}}
 """,
         "scale": """
     keep: []
@@ -750,7 +752,7 @@ tables:
 
     def _listing(self, setting: str, values: list[str]) -> str:
         """Write a project.yml whose ``setting`` lists ``values``, as YAML text."""
-        rules = "{columns: {score: {prefer: [first_site]}}}"
+        rules = "{columns: {score: {prefer: []}}}"
         if setting == "partitions":
             values = [f"{value}: {rules}" for value in values]
         listed = self.LISTED_VALUES[setting].replace("VALUES", ", ".join(values))
@@ -943,7 +945,7 @@ tables:
         own = {k: v for k, v in PROJECT.items() if k not in ("tables", "fields")}
         text = yaml_text(own) + (
             "fields:\n"
-            "  name: {share: 1, type: text, required: false}\n"
+            "  name: {share: 1, type: text, required_for_hashing: false}\n"
             "tables:\n"
             "  visits:\n"
             "    primary_key: [person_id]\n"
@@ -1029,7 +1031,7 @@ tables:
     @pytest.mark.parametrize("place", ["key", "columns", "partition"])
     def test_own_columns_refused(self, tmp_path: Path, place: str, column: str) -> None:
         """Pprl invite refuses a table's column with a name that pprl keeps."""
-        rules = {"columns": {column: {"drop": True}}}
+        rules = {"columns": {column: {"drop_after_merge": True}}}
         table = {
             "key": {"primary_key": ["person_id", column], "columns": {}},
             "columns": {"primary_key": ["person_id"], **rules},
@@ -1123,12 +1125,16 @@ tables:
             fields[name] = fields.pop("city")
             return PROJECT | {"fields": fields}
         if place == "columns":
-            table["columns"] = {name: {"drop": True}}
+            table["columns"] = {name: {"drop_after_merge": True}}
         if place in {"primary_key", "partition_by"}:
             table["primary_key"] = [*key, name]
         if place in {"partition_by", "partition"}:
             del table["columns"]
-            rules = {"columns": {name: {"drop": True}} if place == "partition" else {}}
+            rules = {
+                "columns": {name: {"drop_after_merge": True}}
+                if place == "partition"
+                else {}
+            }
             by = name if place == "partition_by" else "kind"
             if place == "partition":
                 table["primary_key"] = [*key, "kind"]
@@ -1236,13 +1242,13 @@ tables:
     @pytest.mark.parametrize(
         ("table", "place"),
         [
-            ({"columns": {"kind": {"drop": True}}}, "scores"),
+            ({"columns": {"kind": {"drop_after_merge": True}}}, "scores"),
             (
                 {
                     "partition_by": "kind",
                     "partitions": {
-                        "a": {"columns": {"score": {"drop": True}}},
-                        "b": {"columns": {"kind": {"prefer": ["first_site"]}}},
+                        "a": {"columns": {"score": {"drop_after_merge": True}}},
+                        "b": {"columns": {"kind": {"prefer": []}}},
                     },
                 },
                 "scores[b]",
@@ -1270,8 +1276,8 @@ tables:
                 {
                     "columns": {
                         "score": {
-                            "prefer": ["first_site"],
-                            "drop": False,
+                            "prefer": [],
+                            "drop_after_merge": False,
                         }
                     }
                 },
@@ -1292,9 +1298,11 @@ tables:
             ),
             (
                 {
-                    "columns": {"score": {"drop": True}},
+                    "columns": {"score": {"drop_after_merge": True}},
                     "partition_by": "person_id",
-                    "partitions": {"a": {"columns": {"score": {"drop": True}}}},
+                    "partitions": {
+                        "a": {"columns": {"score": {"drop_after_merge": True}}}
+                    },
                 },
                 msg.COLUMNS_AND_PARTITIONS,
             ),
@@ -1365,7 +1373,7 @@ class TestLongestSettings:
         table = {
             "primary_key": [PROJECT["patient_id"]],
             "keep": [],
-            "columns": {name: {"drop": True} for name in names},
+            "columns": {name: {"drop_after_merge": True} for name in names},
         }
         tables = {f"{n:0{LONGEST}}": table for n in range(MOST_TABLES)}
         accepted = PROJECT | {"tables": tables}

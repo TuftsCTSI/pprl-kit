@@ -515,8 +515,8 @@ class TestRankBy:
         prefer = [{"latest": "date"}]
         assert self._merge_status(tmp_path, rows, prefer) == ("low", "2024-06-01")
 
-    def test_first_site_fills_gaps(self, tmp_path: Path) -> None:
-        """first_site takes each value from the first site that has one.
+    def test_no_strategy_fills_gaps(self, tmp_path: Path) -> None:
+        """``prefer: []`` takes each value from the first site that has one.
 
         Sites are taken in the order of `sites`, and columns that follow another come
         along with the value.
@@ -530,10 +530,10 @@ class TestRankBy:
         for site, values in rows.items():
             case.link(("1", site, f"p_{site}"))
             case.table("places", site, study_id=f"p_{site}", **values)
-        first_site = {"prefer": ["first_site"]}
+        by_sites = {"prefer": []}
         rules = {
-            "label": first_site,
-            "region": first_site,
+            "label": by_sites,
+            "region": by_sites,
             "code": {"same_row_as": "region"},
         }
         assert case.run({"places": by_person(rules)}) == 0, "merge failed"
@@ -689,7 +689,7 @@ class TestPartitionedTables:
                 }
             )
             case.table("metrics", site, exported.head(rows))
-        drop = {"drop": True}
+        drop = {"drop_after_merge": True}
         partitions = {
             "CVR": {"grade": ranked("highest", "grade"), "status": drop},
             "PS": {"grade": drop, "status": ranked("highest", "status")},
@@ -826,9 +826,8 @@ class TestValidationErrors:
                 msg.SCALE_MISSING,
             ),
             ([on_scale("status", ["Low", "Low"])["prefer"][0]], msg.VALUES_INVALID),
-            ([{"first_site": {"column": "status"}}], msg.STRATEGY_NO_SETTINGS),
-            ([{"first_site": None}], msg.STRATEGY_NO_SETTINGS),
-            ([], msg.PREFER_NOT_LIST),
+            (["first_site"], msg.STRATEGY_UNKNOWN),
+            ("highest", msg.PREFER_NOT_LIST),
             (["highest"], msg.STRATEGY_COLUMN),
             ([["highest", "status"]], msg.PREFER_ITEM),
             ([{"highest": "status"}], msg.VALUES_NOT_NUMBERS),
@@ -890,19 +889,28 @@ class TestValidationErrors:
                 msg.SAME_ROW_NO_PREFER,
             ),
             (
-                {"status": {"same_row_as": "status"}, "score": {"drop": True}},
+                {
+                    "status": {"same_row_as": "status"},
+                    "score": {"drop_after_merge": True},
+                },
                 msg.SAME_ROW_NO_PREFER,
             ),
             ({"status": "same_row_as"}, msg.BLOCK_INVALID),
             ({"status": {"same_row_as": "score"}, "score": 3}, msg.BLOCK_INVALID),
-            ({"status": {}, "score": {"drop": True}}, msg.COLUMN_RULE_INVALID),
             (
-                {"status": {"drop": True, "same_row_as": "score"}},
+                {"status": {}, "score": {"drop_after_merge": True}},
                 msg.COLUMN_RULE_INVALID,
             ),
-            ({"status": {"drop": False}}, msg.COLUMN_BAD_DROP),
             (
-                {"status": {"same_row_as": ["score"]}, "score": {"drop": True}},
+                {"status": {"drop_after_merge": True, "same_row_as": "score"}},
+                msg.COLUMN_RULE_INVALID,
+            ),
+            ({"status": {"drop_after_merge": False}}, msg.COLUMN_BAD_DROP),
+            (
+                {
+                    "status": {"same_row_as": ["score"]},
+                    "score": {"drop_after_merge": True},
+                },
                 msg.SAME_ROW_UNKNOWN,
             ),
         ],
@@ -1134,14 +1142,14 @@ class TestNewIds:
 
 @pytest.mark.reliability
 class TestDropColumns:
-    """Columns marked drop: true are excluded from output."""
+    """Columns marked drop_after_merge: true are excluded from output."""
 
     def test_drop_removes_from_output(self, tmp_path: Path) -> None:
         """A dropped column does not appear in the output CSV."""
         case = _one_site(tmp_path, "data", keep_col="7", drop_col="secret")
         rules = {
             "keep_col": ranked("highest", "keep_col"),
-            "drop_col": {"drop": True},
+            "drop_col": {"drop_after_merge": True},
         }
         assert case.run({"data": by_person(rules)}) == 0
         result = case.output("data")
@@ -1171,7 +1179,7 @@ class TestDropColumns:
             city="Salem",
         )
         rules = {
-            "day": ranked("latest", "day") | {"drop": True},
+            "day": ranked("latest", "day") | {"drop_after_merge": True},
             "clinic": {"same_row_as": "day"},
             "city": {"same_row_as": "day"},
         }
@@ -1269,7 +1277,7 @@ class TestMergedFile:
         for name in names:
             case.table(name, "site_a", study_id="p1", score=name)
             case.table(name, "site_b", study_id="p2", score="")
-        rules = by_person({"score": {"prefer": ["first_site"]}})
+        rules = by_person({"score": {"prefer": []}})
         assert case.run(dict.fromkeys(names, rules)) == 0
         for name in names:
             assert case.output(name)["score"].tolist() == [name]
@@ -1574,15 +1582,14 @@ _SCALE = ["low", "medium", "high"]
 
 
 def _random_prefer(rng: np.random.Generator) -> list:
-    """Draw one to three strategies, each comparing a column of the random table."""
+    """Draw up to three strategies, each comparing a column of the random table."""
     choices = [
         {"highest": "score"},
         {"latest": "date"},
         {"earliest": "date"},
         {"top_ordinal": {"column": "level", "scale": _SCALE}},
-        "first_site",
     ]
-    picked = rng.choice(len(choices), size=rng.integers(1, 4), replace=False)
+    picked = rng.choice(len(choices), size=rng.integers(0, 4), replace=False)
     return [choices[i] for i in picked]
 
 
@@ -1600,9 +1607,9 @@ def _random_rules(rng: np.random.Generator) -> dict:
         "note": {"same_row_as": "score" if rng.random() < 0.5 else "date"},
     }
     if rng.random() < 0.3:
-        rules["level"] = {"drop": True}
+        rules["level"] = {"drop_after_merge": True}
     if rng.random() < 0.3:
-        rules["date"] = rules["date"] | {"drop": True}
+        rules["date"] = rules["date"] | {"drop_after_merge": True}
     return rules
 
 
@@ -1644,12 +1651,12 @@ def _earlier_rules(config: dict) -> dict:
         return {f"take_{name}": settings}
 
     def rule(settings: dict) -> dict:
+        drop = {"drop": True} if "drop_after_merge" in settings else {}
         if "prefer" in settings:
-            kept = {k: v for k, v in settings.items() if k != "prefer"}
-            return {"rank_by": [item(s) for s in settings["prefer"]]} | kept
+            return {"rank_by": [item(s) for s in settings["prefer"]]} | drop
         if "same_row_as" in settings:
             return {"tether": settings["same_row_as"]}
-        return settings
+        return drop
 
     def part(settings: dict) -> dict:
         return {"column": {c: rule(r) for c, r in settings["columns"].items()}}
@@ -1780,8 +1787,7 @@ class TestMergeReport:
         """Reversing the sites changes only the rows that their order decided.
 
         A ranked column's value changes only in rows counted as decided by the
-        order of the sites. The exception is a column ranked by
-        first_site, which also compares the sites.
+        order of the sites.
         """
         rng = np.random.default_rng(seed)
         table = _random_table(rng, ["site_a", "site_b"]).drop(columns="kind")
@@ -1789,8 +1795,7 @@ class TestMergeReport:
         first, report = merge_table(table, config, ["site_a", "site_b"], "person_id")
         second, _ = merge_table(table, config, ["site_b", "site_a"], "person_id")
         for column, counts in report[None].columns.items():
-            prefer = config["columns"][column].get("prefer", [])
-            if counts.lead or "first_site" in prefer:
+            if counts.lead:
                 continue
             by_sites = counts.decided.get((BY_SITES, None), 0)
             differ = int((first[column] != second[column]).sum())
@@ -1862,7 +1867,7 @@ class TestMergeReport:
             }
         )
         columns = {
-            "score": {"prefer": [{"latest": "date"}], "drop": True},
+            "score": {"prefer": [{"latest": "date"}], "drop_after_merge": True},
             "date": {"same_row_as": "score"},
             "note": {"same_row_as": "score"},
         }

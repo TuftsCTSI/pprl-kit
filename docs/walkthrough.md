@@ -31,6 +31,7 @@ Create `coordinator/project.yml`:
 name: Walkthrough project
 pprl_version: 5.0.0.dev0
 output: merged_dataset
+sites: [site_a, site_b]
 people:
   - {name: Jo Example, email: jo@example.org, role: coordinator}
   - {name: Ana Example, email: ana@example.org, site: site_a}
@@ -41,26 +42,25 @@ people:
 waive_role_separation: false
 patient_id: person_id
 fields:
-  name: {type: text, share: 0.45, required: false}
-  city: {type: text, share: 0.10, required: false}
-  state: {type: state, share: 0.05, required: false}
-  zip: {type: zip, share: 0.15, required: false}
-  dob: {type: date, share: 0.25, required: false}
+  name: {type: text, share: 0.45, required_for_hashing: false}
+  city: {type: text, share: 0.10, required_for_hashing: false}
+  state: {type: state, share: 0.05, required_for_hashing: false}
+  zip: {type: zip, share: 0.15, required_for_hashing: false}
+  dob: {type: date, share: 0.25, required_for_hashing: false}
 hashing:
-  hash_length: 1024
+  bits: 1024
   fill: 0.5
   xor_folds: 0
   record_salt: null
 linkage:
   threshold: 0.90
-site_priority: [site_a, site_b]
 tables:
   person:
     primary_key: [person_id]
     keep:
       - not_empty: year_of_birth
     columns:
-      year_of_birth: {prefer: [first_site]}
+      year_of_birth: {prefer: []}
       gender_concept_id: {same_row_as: year_of_birth}
       race_concept_id: {same_row_as: year_of_birth}
       ethnicity_concept_id: {same_row_as: year_of_birth}
@@ -72,19 +72,19 @@ What these settings mean:
 
 - **`pprl_version`** is the version of pprl-kit that every participant installs, from PyPI. It must be the version the coordinator is running.
 - **`output`** is what the project produces: here, a merged dataset.
-- **`people`** lists each participant, with their name, their email address, and the role or site they hold. A project has from 2 to 50 sites. Only the guides show the names and addresses.
+- **`sites`** lists every site once. A project has from 2 to 50 sites. Their order is used throughout: in the guides, the bundles and the report, and when the merge agent breaks ties between a person's rows, the first site first.
+- **`people`** lists each participant, with their name, their email address, and the role or site they hold. Each site has exactly one participant. Only the guides show the names and addresses.
 - **`waive_role_separation`** is `false`, since each role is held by a different person.
 - **`patient_id`** names the column in each site's exports that holds the site's own patient id.
-- **`fields`** are the identifying details to hash, each with its type, its share, and whether a patient must have a value in it to be linked. A project has at most 50 fields. A field's share is the part of the hash's bits that it writes, and the shares add up to 1.
-- **`hashing`** says how records are hashed. `fill` is the share of each hash's bits that a patient with every field sets. `xor_folds` and `record_salt` are not used here, so they are `0` and `null`.
+- **`fields`** are the identifying details to hash, each with its type, its share, and whether a patient must have a value in it to be linked. A project has at most 50 fields. A field's share is the part of a record's bit positions that it writes, and the shares add up to 1.
+- **`hashing`** says how records are hashed. Each setting is an input to hashing: a record is hashed into `bits` bits, of which a patient with every field sets about `fill`. The hash is then folded in half `xor_folds` times, and `record_salt` salts it by a field's value. Those two are not used here, so they are `0` and `null`. `pprl invite` notes how long the hashes the link agent compares will be, and how many of their bits a full record sets.
 - **`linkage`** says how hashes are compared.
-- The shares, **`hash_length`**, **`fill`** and **`threshold`** are just example values here.
+- The shares, **`bits`**, **`fill`** and **`threshold`** are just example values here.
 - **`tables`** describes each clinical table the sites send. Each site's table must have the columns listed under `columns`, plus the primary key. Any other column is ignored. A project has at most 50 tables, each with at most 1,000 columns, 50 rules under `keep` and 100 partitions. A column's `prefer` has at most 20 strategies. A `one_of` rule lists at most 10,000 values and a `scale` at most 100, each of at most 200 characters.
   - **`keep`** says which rows belong in the study: here, people with a year of birth.
-  - **`columns`** tells the merge agent how to combine a person's rows from different sites. Here, a linked person's year of birth comes from the first site in `site_priority`, and their gender, race and ethnicity come from the same row, so a person's details are never mixed from different sites. The order of the rules sets the order of the merged table's columns.
-  - A column with no rule never leaves the site. Here, those are the site's internal ids, `location_id`, `provider_id` and `care_site_id`, every `*_source_value` and `*_source_concept_id` column, and the month, day and time of birth. Leave such a column out of `columns`, rather than writing `drop: true`: a dropped column is still sent to the merge agent, which leaves it out of the merged table.
+  - **`columns`** tells the merge agent how to combine a person's rows from different sites. A column's `prefer` lists strategies, such as `highest: score`, each of which ranks the rows by a column. A row with a value comes first, a tie under one strategy goes to the next, and a tie under every one goes to the first site in `sites`. Here, `prefer` is empty, so a linked person's year of birth comes from the first site in `sites` that has one, and their gender, race and ethnicity come from the same row, so a person's details are never mixed from different sites. The order of the rules sets the order of the merged table's columns.
+  - A column with no rule never leaves the site. Here, those are the site's internal ids, `location_id`, `provider_id` and `care_site_id`, every `*_source_value` and `*_source_concept_id` column, and the month, day and time of birth. Leave such a column out of `columns`, rather than writing `drop_after_merge: true`: such a column is still sent to the merge agent, takes part in merging, and can decide which row the other columns take their values from. Only then is it left out of the merged table.
   - So the merged dataset holds no exact dates and no internal ids. To meet HIPAA's Safe Harbor method, a real project would also group the years of birth of people over 89 into one category.
-- **`site_priority`** lists the sites in the order that breaks ties when the merge agent merges a person's rows.
 
 Each role follows a guide written for this project, covering what to install, which files to export or expect, which commands to run, and what to send to whom. The guides are generated from `project.yml`.
 
@@ -332,10 +332,10 @@ pprl hash
 `hash` checks the tables, then the patient file, and reports every issue it detects in both before it writes anything.
 
 - It checks that each table has the columns the bundle names, and that no two rows share a primary key. It names the columns it ignores: here, the internal ids, the `*_source_value` and `*_source_concept_id` columns, and the rest of the date of birth. They never leave the site.
-- It checks that `merge` will be able to compare the values it needs to. Here, there is nothing to check: `first_site` compares no values.
+- It checks that `merge` will be able to compare the values it needs to. Here, there is nothing to check: `prefer` is empty, so it compares no values.
 - It keeps only the rows the project's `keep` rules allow, and reports how many rows each rule left out. Here, it keeps every row: every synthetic person has a year of birth. The patients with a kept row are the study's patients.
 - It checks the patient file (invalid encoding, repeated id, or misformatted column), and leaves out patients who aren't included in the study.
-- It warns of each patient in the study who can't be linked: one with no row in the file, no identifying values, or no value in a field that `project.yml` marks `required: true` (here, none). Their rows in the tables are still kept. Where the records hold what's missing, the site corrects its export, deletes `site_a.prepared.pprl` and `outbox/link/site_a.hashes.pprl` before sending it, and runs `pprl hash` again.
+- It warns of each patient in the study who can't be linked: one with no row in the file, no identifying values, or no value in a field that `project.yml` marks `required_for_hashing: true` (here, none). Their rows in the tables are still kept. Where the records hold what's missing, the site corrects its export, deletes `site_a.prepared.pprl` and `outbox/link/site_a.hashes.pprl` before sending it, and runs `pprl hash` again.
 - It gives each patient a `study_id`, and unlocks the secret with the site's private key.
 - It writes `site_a.prepared.pprl` (or site_b's), holding the kept rows, the table pairing each `person_id` with its `study_id`, and the patients who can't be linked, but no identifying details.
 - It writes `outbox/link/site_a.hashes.pprl` (or site_b's): each record's `study_id` and its hash, and nothing else. The file is locked to the link agent's public key, from the site's secret file, so only the link agent can open it.
@@ -426,7 +426,7 @@ pprl merge
 First, `merge` checks that every site's tables were packed with linkage files from the same run of `link`, and unlocks them with the merge agent's private key. Then it writes `outbox/recipient/merged.pprl`, the merged dataset, locked to the recipient's public key, from its bundle, and signed with the merge agent's signing key. Its table, `person`, has one row per person:
 
 - Each person gets a new `person_id`, a random shuffle of 1 to the number of people, so neither the sites' ids nor the person keys remain.
-- Each linked person gets a single row, with site_a's values, since site_a is first in `site_priority`.
+- Each linked person gets a single row, with site_a's values, since site_a is first in `sites`.
 - Each record that linked to no other (each site's unshared people, and any shared person whose records didn't link) has a person key of its own, and becomes a person of its own.
 - So the merged table has one row fewer than the sites sent for each linked pair.
 

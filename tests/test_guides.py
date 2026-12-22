@@ -591,7 +591,9 @@ class TestGuides:
     def test_required_field(self) -> None:
         """The site guide says which fields a patient needs to be linked."""
         project = _project("separate")
-        project["fields"]["dob"] = project["fields"]["dob"] | {"required": True}
+        project["fields"]["dob"] = project["fields"]["dob"] | {
+            "required_for_hashing": True
+        }
         guide = render(
             project, RELEASE, _people("separate")["site_a"], generated=GENERATED
         )
