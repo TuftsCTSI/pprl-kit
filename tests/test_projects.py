@@ -9,10 +9,11 @@ not have.
 """
 
 import contextlib
+import hashlib
 import json
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, override
 from unittest import mock
@@ -254,19 +255,47 @@ def _open(path: Path, name: str, keys: Iterable[_pprl_file.PprlFile]) -> Opened:
     return Opened(name, header["kind"], header.get("site"), members, text)
 
 
-def _private_keys(workspace: Path) -> list[_pprl_file.PprlFile]:
-    """Read every private key file in ``workspace``."""
-    return [_pprl_file.read(p) for p in sorted(workspace.glob("*.private_key.pprl"))]
+def _digest(path: Path) -> str:
+    """Return the SHA-256 digest of the file at ``path``."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _opened(workspace: Path, keys: Iterable[_pprl_file.PprlFile]) -> list[Opened]:
-    """Read every file in ``workspace``, opening each that ``keys`` can open."""
-    keys = list(keys)
-    return [
-        _open(p, p.relative_to(workspace).as_posix(), keys)
-        for p in sorted(workspace.rglob("*"))
-        if p.is_file()
-    ]
+class _Files:
+    """The files in a project's workspaces, each read once with the same keys.
+
+    What a file gives depends only on its contents and the keys it is opened
+    with, so a file that no step has changed is not read again. A key is
+    named by the digest of its file.
+    """
+
+    def __init__(self) -> None:
+        self.keys: dict[str, _pprl_file.PprlFile] = {}
+        self.opened: dict[tuple[str, str, tuple[str, ...]], Opened] = {}
+
+    def key(self, path: Path) -> str:
+        """Read the private key file at ``path``, and return its digest."""
+        digest = _digest(path)
+        if digest not in self.keys:
+            self.keys[digest] = _pprl_file.read(path)
+        return digest
+
+    def every_file(self, workspace: Path, keys: Iterable[str]) -> list[Opened]:
+        """Read every file in ``workspace``, opening each that ``keys`` can open.
+
+        ``keys`` are the digests of private key files that ``key`` has read.
+        """
+        keys = tuple(keys)
+        files = [self.keys[digest] for digest in keys]
+        found = []
+        for path in sorted(workspace.rglob("*")):
+            if not path.is_file():
+                continue
+            name = path.relative_to(workspace).as_posix()
+            seen = (_digest(path), path.suffix, keys)
+            if seen not in self.opened:
+                self.opened[seen] = _open(path, name, files)
+            found.append(replace(self.opened[seen], name=name))
+        return found
 
 
 # Words in a file's text that may be values, such as hashes, ids and keys.
@@ -368,6 +397,9 @@ class Holdings:
             SITE_ID: ("identifiers", self.everyone)
         }
         self.keys: dict[str, _pprl_file.PprlFile] = {}
+        # The digest of each file in keys
+        self.key_digests: dict[str, str] = {}
+        self.files = _Files()
 
     @property
     def secret(self) -> str:
@@ -392,10 +424,13 @@ class Holdings:
         ]
         for person, workspace in workspaces:
             for path in workspace.glob("*.private_key.pprl"):
-                self.keys.setdefault(f"{person}/{path.name}", _pprl_file.read(path))
+                name = f"{person}/{path.name}"
+                if name not in self.key_digests:
+                    self.key_digests[name] = self.files.key(path)
+                    self.keys[name] = self.files.keys[self.key_digests[name]]
         for person, workspace in workspaces:
             site = self.flow.protocol.participants[person].site
-            for opened in _opened(workspace, self.keys.values()):
+            for opened in self.files.every_file(workspace, self.key_digests.values()):
                 if opened.kind in _VALUES and opened.members:
                     item, values = _VALUES[opened.kind]
                     shared = item == "secret" or not opened.site
@@ -419,7 +454,8 @@ class Holdings:
             files = found.setdefault(item, {})
             files[name] = files.get(name, frozenset()) | sites
 
-        for opened in _opened(workspace, _private_keys(workspace)):
+        own = [self.files.key(p) for p in sorted(workspace.glob("*.private_key.pprl"))]
+        for opened in self.files.every_file(workspace, own):
             item = _KIND_ITEMS.get(opened.kind or "")
             if item and opened.members:
                 add(
