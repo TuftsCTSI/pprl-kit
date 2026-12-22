@@ -215,7 +215,7 @@ SITE_TABLES = {
         "compared": [],
     },
 }
-_FIRST_SITE = {"prefer": ["first_site"]}
+_FIRST_SITE = {"prefer": []}
 _BY_STATUS = {
     "columns": {
         "status": {

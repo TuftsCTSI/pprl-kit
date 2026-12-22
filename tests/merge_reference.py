@@ -2,9 +2,9 @@
 
 This is the reference that the faster merge in pprl must match, row for
 row (the merge tests compare them). It is copied unchanged, except for this
-docstring, ``_as_dates``, which reads only dates without a time, and
+docstring, ``_as_dates``, which reads only dates without a time,
 ``_winning_row``, which ranks every row of a group that has no value in the
-column.
+column, and ``_ranks``, without take_first_site, which pprl no longer has.
 """
 
 import pandas as pd
@@ -25,17 +25,12 @@ def _criteria(rank_by: list[dict]) -> list[tuple[str, dict]]:
     return [next(iter(item.items())) for item in rank_by]
 
 
-def _ranks(
-    rows: pd.DataFrame, strategy: str, settings: dict, site_order: list[str]
-) -> pd.Series:
+def _ranks(rows: pd.DataFrame, strategy: str, settings: dict) -> pd.Series:
     """How each row ranks under one strategy: higher wins.
 
     An empty value of the compared column ranks below every value (NaN, or
     NaT for dates): a row without a date is older than any dated row.
-    take_first_site ranks each row by its site, the first highest.
     """
-    if strategy == "take_first_site":
-        return -rows["__site__"].map(site_order.index)
     compared = rows[settings["column"]]
     compared = compared.where(_filled(compared))
     if strategy == "take_highest":
@@ -72,7 +67,7 @@ def _winning_row(
     for strategy, settings in criteria:
         if len(candidates) <= 1:
             break
-        ranks = _ranks(candidates, strategy, settings, site_order)
+        ranks = _ranks(candidates, strategy, settings)
         best = ranks.max()
         if not pd.isna(best):
             candidates = candidates[ranks == best]

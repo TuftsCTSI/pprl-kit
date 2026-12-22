@@ -1444,7 +1444,10 @@ class TestHash:
             "fields",
             "tables",
         }, settings
-        assert all(set(f) == {"type", "required"} for f in settings["fields"].values())
+        assert all(
+            set(f) == {"type", "required_for_hashing"}
+            for f in settings["fields"].values()
+        )
         link = _pprl_file.read(outbox / "link" / "link.invitation.pprl")
         assert set(link.members[Member.SETTINGS]) == {
             "name",

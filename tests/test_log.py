@@ -49,6 +49,7 @@ from tests.helpers import (
     HASHING,
     PROJECT_SETTINGS,
     files_in,
+    folded_hashing,
     log_facts,
     log_info_lines,
     log_of,
@@ -858,8 +859,7 @@ class TestWithheld:
         folder = tmp_path / "workspace"
         make_workspace(
             folder,
-            hashing=HASHING
-            | {"xor_folds": 3, "record_salt": {"field": "zip", "length": 3}},
+            hashing=folded_hashing(3) | {"record_salt": {"field": "zip", "length": 3}},
         )
         assert synthesize_exports(folder, n=30) == 0
         rc, output = run_in(folder, ["hash"])
@@ -879,7 +879,7 @@ class TestWithheld:
             "XOR",
             "density",
             "share",
-            "hash_length",
+            "bits",
             "fill",
         ):
             assert detail not in log, f"{detail} logged:\n{log}"
@@ -898,7 +898,7 @@ class TestWithheld:
                 "hashing": {
                     "record_salt": {"field": CANARY, "length": 3},
                     "xor_folds": -918273,
-                    "hash_length": 918272,
+                    "bits": 918272,
                     "fill": 918.273,
                 },
             },

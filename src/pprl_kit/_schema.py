@@ -106,13 +106,13 @@ FORMATS = {
 # Fields
 #
 # A project gives each field to be hashed a type and a share, and says whether
-# a record needs a value in it. A field's share is the part of each hash's bits
-# that it writes, and the shares add up to 1. The coordinator chooses them and
-# writes them in project.yml in the same terms. pprl bundles copies them into
-# each site's bundle.
+# a record needs a value in it to be hashed. A field's share is the part of a
+# record's bit positions that it writes, and the shares add up to 1. The
+# coordinator chooses them and writes them in project.yml in the same terms.
+# pprl bundles copies them into each site's bundle.
 # ---------------------------------------------------------------------------
 
-FIELD_KEYS = ("type", "share", "required")
+FIELD_KEYS = ("type", "share", "required_for_hashing")
 # The most fields a project can have. HKDF can make keys for only a few more
 # than this (see _encoding.KEY_PLACES_SKIPPED).
 MOST_FIELDS = 50
@@ -125,16 +125,16 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
     """List what is wrong with ``fields``, as messages.
 
     There are at most MOST_FIELDS of them. Each field is written as
-    ``name: {type: ..., share: ..., required: ...}``.
+    ``name: {type: ..., share: ..., required_for_hashing: ...}``.
     Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
-    whether it is required true or false. The shares add up to 1. Each field
-    has exactly ``keys``: without "share", as a site's invitation gives them,
-    there are no shares to add up. Each field names a column (see
+    whether it is required for hashing true or false. The shares add up to 1.
+    Each field has exactly ``keys``: without "share", as a site's invitation
+    gives them, there are no shares to add up. Each field names a column (see
     is_column_name), whose settings are checked only once its name is good,
     and no field may have a name that pprl keeps for a column of its own (see
     is_own_column), such as study_id, which pprl hash adds beside the fields.
 
-    >>> field = {"type": "date", "share": 0.25, "required": False}
+    >>> field = {"type": "date", "share": 0.25, "required_for_hashing": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
     []
     >>> [problem] = field_problems({"dob": field, "zip": field | {"share": 0.5}})
@@ -206,15 +206,18 @@ def _value_problems(name: str, field: dict) -> list[str]:
         )
     if "share" in field and not _is_share(field["share"]):
         problems.append(msg.FIELD_BAD_SHARE(field=name, value=shown("share")))
-    if "required" in field and not isinstance(field["required"], bool):
-        problems.append(msg.FIELD_BAD_REQUIRED(field=name, value=shown("required")))
+    if "required_for_hashing" in field and not isinstance(
+        field["required_for_hashing"], bool
+    ):
+        value = shown("required_for_hashing")
+        problems.append(msg.FIELD_BAD_REQUIRED(field=name, value=value))
     return problems
 
 
 def field_types(fields: dict) -> dict:
     """Return each field's type. ``fields`` must already be checked.
 
-    >>> field_types({"dob": {"type": "date", "share": 1, "required": True}})
+    >>> field_types({"dob": {"type": "date", "share": 1, "required_for_hashing": True}})
     {'dob': 'date'}
     """
     return {name: field["type"] for name, field in fields.items()}
@@ -225,16 +228,18 @@ def required_fields(fields: dict) -> list[str]:
 
     ``fields`` must already be checked.
 
-    >>> required_fields({"dob": {"type": "date", "share": 1, "required": True}})
+    >>> dob = {"type": "date", "share": 1, "required_for_hashing": True}
+    >>> required_fields({"dob": dob})
     ['dob']
     """
-    return [name for name, field in fields.items() if field["required"]]
+    return [name for name, field in fields.items() if field["required_for_hashing"]]
 
 
 def field_shares(fields: dict) -> dict:
     """Return each field's share. ``fields`` must already be checked.
 
-    >>> field_shares({"dob": {"type": "date", "share": 1, "required": True}})
+    >>> dob = {"type": "date", "share": 1, "required_for_hashing": True}
+    >>> field_shares({"dob": dob})
     {'dob': 1}
     """
     return {name: field["share"] for name, field in fields.items()}

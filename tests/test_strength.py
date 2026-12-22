@@ -28,6 +28,7 @@ from tests.helpers import (
     SYNTH_FIELDS,
     SYNTH_SECRET,
     call_kwargs,
+    folded_hashing,
     hash_both_sites,
     hash_records,
     linkage_names,
@@ -603,7 +604,7 @@ class TestSameSecret:
                 secret=settings.get("secret", SYNTH_SECRET),
                 fields=settings.get("fields", SYNTH_FIELDS),
                 output=file_name("hashes", site),
-                hashing=HASHING | {"xor_folds": xor_folds},
+                hashing=folded_hashing(xor_folds),
                 provenance=provenance(site),
                 **call_kwargs(folder),
             )

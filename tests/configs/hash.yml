@@ -1,13 +1,13 @@
 # Shared by every test case; `patients` and `output` are filled in per site.
 secret: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 hashing:
-  hash_length: 1024
+  bits: 1024
   fill: 0.63
   xor_folds: 0
   record_salt: null
 fields:
-  name: {type: text, share: 0.36, required: false}
-  city: {type: text, share: 0.14, required: false}
-  state: {type: text, share: 0.14, required: false}
-  zip: {type: text, share: 0.14, required: false}
-  dob: {type: text, share: 0.22, required: false}
+  name: {type: text, share: 0.36, required_for_hashing: false}
+  city: {type: text, share: 0.14, required_for_hashing: false}
+  state: {type: text, share: 0.14, required_for_hashing: false}
+  zip: {type: text, share: 0.14, required_for_hashing: false}
+  dob: {type: text, share: 0.22, required_for_hashing: false}

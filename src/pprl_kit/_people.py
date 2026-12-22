@@ -17,9 +17,12 @@ false. A combination that adds a risk is explained, and pprl invite asks
 the coordinator to accept it (see ``risks``): the coordinator who is also a
 site's participant, and one link and merge agent.
 
-The sites are in the order of `people`. People's names and email addresses
-go into the guides, and nowhere else: a message names a person by what they
-hold, or else by their place in the list.
+Each site is one of those that `sites` lists, and each listed site has
+exactly one participant. The sites are in the order of `sites`, the first
+the one whose values merge prefers, and so are their participants (see
+``in_site_order``). People's names and email addresses go into the guides,
+and nowhere else: a message names a person by what they hold, or else by
+their place in the list.
 """
 
 import re
@@ -31,7 +34,14 @@ from . import _wording
 from ._messages import Label
 from ._names import SITE, check_names
 from ._process import OUTPUTS, output_roles
-from ._shared import Role, control_character, is_text, participant_name, repeated
+from ._shared import (
+    Role,
+    control_character,
+    is_text,
+    participant_name,
+    present,
+    repeated,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -203,24 +213,52 @@ def _person(ctx: ValidationContext, entry: object, number: int) -> Person | None
     return Person(str(name), str(email), roles, entry.get("site"))
 
 
-def _check_sites(ctx: ValidationContext, people: list) -> bool:
-    """Check the sites in the entries of `people`: their names, and their number.
+def check_sites(ctx: ValidationContext, sites: object) -> list[str] | None:
+    """Check `sites`: a list of usable site names, each once.
+
+    There are from FEWEST_SITES to MOST_SITES of them. Return the sites, or
+    None if they can't be used.
+    """
+    if not isinstance(sites, list):
+        value = _wording.supplied(_wording.shown(sites))
+        ctx.fail(Label.SITES, msg.SITES_NOT_LIST(value=value))
+        return None
+    if not check_names(ctx, Label.SITES, sites, SITE):
+        return None
+    if len(sites) < FEWEST_SITES:
+        ctx.fail(Label.SITES, msg.SITES_TOO_FEW(fewest=FEWEST_SITES, count=len(sites)))
+        return None
+    if len(sites) > MOST_SITES:
+        ctx.fail(Label.SITES, msg.SITES_TOO_MANY(most=MOST_SITES, count=len(sites)))
+        return None
+    return [str(site) for site in sites]
+
+
+def _check_holders(
+    ctx: ValidationContext, people: list, sites: list[str] | None
+) -> bool:
+    """Check that each of ``sites`` has one participant in `people`, and no other.
 
     Each entry that has a `site` gives one, whether or not the rest of the
-    entry is valid.
+    entry is valid. ``sites`` is None if `sites` can't be used, and then only
+    the names in `people` are checked.
     """
-    names = [
-        entry["site"] for entry in people if isinstance(entry, dict) and "site" in entry
+    entries = [
+        (n, entry)
+        for n, entry in enumerate(people, 1)
+        if isinstance(entry, dict) and "site" in entry
     ]
-    if not check_names(ctx, Label.SITES, names, SITE):
+    if not check_names(ctx, Label.PEOPLE, [e["site"] for _, e in entries], SITE):
         return False
-    if len(names) < FEWEST_SITES:
-        ctx.fail(Label.SITES, msg.SITES_TOO_FEW(fewest=FEWEST_SITES, count=len(names)))
+    if sites is None:
         return False
-    if len(names) > MOST_SITES:
-        ctx.fail(Label.SITES, msg.SITES_TOO_MANY(most=MOST_SITES, count=len(names)))
-        return False
-    return True
+    unlisted = [_who(e, n) for n, e in entries if e["site"] not in sites]
+    for who in unlisted:
+        ctx.fail(Label.PEOPLE, msg.SITE_NOT_LISTED(who=who))
+    held = {e["site"] for _, e in entries}
+    if missing := [site for site in sites if site not in held]:
+        ctx.fail(Label.PEOPLE, msg.SITES_NOT_HELD(sites=_wording.listed(missing)))
+    return not (unlisted or missing)
 
 
 def _check_roles(
@@ -297,28 +335,35 @@ def risks(people: Sequence[Person]) -> list[tuple[Person, str]]:
     """List each of ``people`` whose combination adds a risk, with the risk.
 
     The people are checked, so each combination is one that pprl allows.
-    They are in the order of `people`. The coordinator accepts each risk at
+    They are in the order of ``people``. The coordinator accepts each risk at
     a prompt of its own.
     """
     return [(person, risk) for person in people if (risk := _risk(person)) is not None]
 
 
 def check_people(
-    ctx: ValidationContext, people: object, waive: object, output: object
+    ctx: ValidationContext,
+    people: object,
+    waive: object,
+    output: object,
+    sites: list[str] | None,
 ) -> list[Person] | None:
     """Check `people`, and `waive_role_separation`, which is ``waive``.
 
-    The roles must be those of a project with ``output``, if it is one.
+    The roles must be those of a project with ``output``, if it is one, and
+    the sites those of ``sites``, the checked `sites`, or None if it can't be
+    used.
 
-    Return the people if every entry is valid and the sites can be used,
-    even if the roles are not. ``ctx`` records each problem.
+    Return the people, in site order (see ``in_site_order``), if every entry
+    is valid and the sites can be used, even if the roles are not. ``ctx``
+    records each problem.
     """
     if not (isinstance(people, list) and people):
         value = _wording.supplied(_wording.shown(people))
         ctx.fail(Label.PEOPLE, msg.PEOPLE_NOT_LIST(value=value))
         return None
     checked = [_person(ctx, entry, n) for n, entry in enumerate(people, 1)]
-    sites_ok = _check_sites(ctx, people)
+    sites_ok = _check_holders(ctx, people, sites)
     if any(person is None for person in checked):
         return None
     found = [person for person in checked if person is not None]
@@ -328,11 +373,27 @@ def check_people(
         ctx.fail(Label.PEOPLE, msg.EMAILS_REPEATED(who=_wording.listed(who)))
     _check_roles(ctx, found, output)
     _check_separation(ctx, found, waive)
-    return found if sites_ok else None
+    return in_site_order(found, present(sites)) if sites_ok else None
+
+
+def in_site_order(people: Sequence[Person], sites: Sequence[str]) -> list[Person]:
+    """Put the sites' participants in the order of ``sites``.
+
+    Each takes the place in ``people`` of one of them, so everyone else
+    keeps their place.
+
+    >>> people = [Person("A", "a@b.c", site="y"), Person("B", "b@b.c", site="x")]
+    >>> [person.site for person in in_site_order(people, ["x", "y"])]
+    ['x', 'y']
+    """
+    places = {site: place for place, site in enumerate(sites)}
+    holders = [person for person in people if person.site]
+    ordered = iter(sorted(holders, key=lambda person: places[present(person.site)]))
+    return [next(ordered) if person.site else person for person in people]
 
 
 def sites_of(people: Sequence[Person]) -> list[str]:
-    """List the sites, in the order of `people`.
+    """List the sites of ``people``, in their order.
 
     >>> sites_of([Person("A", "a@b.c", site="site_b"), Person("C", "c@b.c", site="x")])
     ['site_b', 'x']
@@ -343,7 +404,7 @@ def sites_of(people: Sequence[Person]) -> list[str]:
 def invited(people: Sequence[Person]) -> list[Person]:
     """List the people whom the coordinator invites: all but the coordinator.
 
-    The sites' participants come first, in the order of `people`, then the
+    The sites' participants come first, in the order of `sites`, then the
     others, by the first of their roles in Role's order.
     """
     order = list(Role)
@@ -391,8 +452,8 @@ def project_roles(people: Sequence[Person]) -> dict:
 
 
 def read_people(project: dict) -> list[Person]:
-    """Return the people of a project whose settings are checked."""
-    return [
+    """Return the people of a project whose settings are checked, in site order."""
+    people = [
         Person(
             entry["name"],
             entry["email"],
@@ -401,3 +462,4 @@ def read_people(project: dict) -> list[Person]:
         )
         for entry in project["people"]
     ]
+    return in_site_order(people, project["sites"])

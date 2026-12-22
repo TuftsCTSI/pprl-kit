@@ -18,7 +18,8 @@ the link agent's private key, and merge stops if any of them is still in
 the workspace.
 When several sites' records belong to the same person, strategies resolve
 the conflicts. A column's ``prefer`` lists strategies in order, each
-comparing a column it names. A tie under one strategy goes to the next. A
+comparing a column it names. A tie under one strategy goes to the next,
+and a tie under every one, or an empty ``prefer``, to the first site. A
 column with ``same_row_as`` follows another, its lead: it takes its values
 from the same rows.
 Partitioned tables apply different rules for each partition value. The
@@ -826,7 +827,7 @@ def _winners(
     decided = pd.Series(BY_SITES, index=differ.index[differ], dtype=object)
     no_lead = int((groups[~any_filled].value_counts() > 1).sum())
     for position, (strategy, settings) in enumerate(criteria):
-        ranks = strategy.ranks(rows, settings, site_order)
+        ranks = strategy.ranks(rows, settings)
         best = ranks.groupby(keys).transform("max")
         kept = best.isna() | (ranks == best)
         rows, keys = rows[kept], keys[kept]
@@ -949,8 +950,6 @@ def _criterion(
     if not isinstance(position, int):  # BY_SITES
         return BY_SITES, None
     strategy, settings = criteria[position]
-    if "column" not in strategy.settings:
-        return strategy.name, None
     return strategy.name, settings["column"]
 
 
@@ -1082,7 +1081,7 @@ def _merge_simple_table(
             df, groups, lead, rule["criteria"], site_order
         )
         for column in (lead, *rule["followers"]):
-            if "drop" in column_config[column]:
+            if "drop_after_merge" in column_config[column]:
                 continue
             merged = pd.Series("", index=result.index, dtype=object)
             merged[winners.index] = df.loc[winners.to_numpy(), column].to_numpy()

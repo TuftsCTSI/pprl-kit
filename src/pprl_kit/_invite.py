@@ -38,7 +38,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _bundle, _locking, _workspace
+from . import _bundle, _encoding, _locking, _wording, _workspace
 from . import _messages as msg
 from ._bundle import invitation_name
 from ._commands import FILES
@@ -75,6 +75,7 @@ from ._ui import (
     held,
     info_block,
     log_held,
+    note_user,
     ok_user,
     warn_user,
 )
@@ -131,6 +132,13 @@ def start(command_line: str) -> int:
         finish_progress()
         ok_user(msg.INVITE_STARTED(project=project["name"]))
         info_block(_made(people))
+        length, share = _encoding.after_folding(project["hashing"])
+        note_user(
+            msg.INVITE_HASHES(
+                length=_wording.supplied(f"{length:,}"),
+                share=_wording.supplied(f"{share:.0%}"),
+            )
+        )
         return 0
 
     return in_workspace(command_line, started, "invite", needs_bundle=False)
@@ -139,7 +147,7 @@ def start(command_line: str) -> int:
 def _accept_risks(people: list[Person]) -> _Accepted | None:
     """Explain each risk of ``people``'s combinations, and ask to accept it.
 
-    Each risk has a prompt of its own, in the order of `people`. Return what
+    Each risk has a prompt of its own, in the order of ``people``. Return what
     was accepted, or None as soon as one is not, or nobody can answer.
     """
     found = risks(people)

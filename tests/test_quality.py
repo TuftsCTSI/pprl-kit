@@ -23,7 +23,7 @@ import pandas as pd
 import pytest
 
 from pprl_kit import _link
-from pprl_kit._encoding import Encoding, settle
+from pprl_kit._encoding import Encoding, after_folding, settle
 from pprl_kit._hash import hash_all
 from pprl_kit._io import read_csv_frame
 from pprl_kit._schema import PREPARERS
@@ -32,6 +32,7 @@ from tests.helpers import (
     SITES,
     SYNTH_SECRET,
     call_kwargs,
+    folded_hashing,
     hash_both_sites,
     hashed_field,
     linkage_names,
@@ -140,10 +141,10 @@ class TestQuality:
 
     @pytest.mark.parametrize("xor_folds", [1, 2, 3])
     def test_folding_folds(self, xor_folds: int) -> None:
-        """xor_folds hashes into more bits and folds them.
+        """xor_folds folds the bits that a record is hashed into.
 
-        Hashing goes into 2 ** xor_folds times the bits, then folds them in
-        half that many times.
+        With 2 ** xor_folds times the bits, and the fill that writes as many
+        positions, hashing then folds them in half that many times.
         """
         rows = pd.DataFrame(
             {
@@ -164,10 +165,12 @@ class TestQuality:
         for _ in range(xor_folds):
             middle = len(whole) // 2
             whole = whole[:middle] ^ whole[middle:]
-        folded = hashed(
-            settle({"name": hashed_field(1)}, HASHING | {"xor_folds": xor_folds})
-        )
+        settled = settle({"name": hashed_field(1)}, folded_hashing(xor_folds))
+        assert settled.bits == unfolded.bits
+        folded = hashed(settled)
         assert len(folded) == 1024
+        share = after_folding(folded_hashing(xor_folds))[1]
+        assert folded.count() / len(folded) == pytest.approx(share, abs=0.05)
         assert folded == whole
         assert folded != hashed(unfolded)
 

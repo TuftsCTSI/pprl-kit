@@ -7,12 +7,13 @@ one of:
 
 * ``prefer: [<item>, ...]``: keep one site's value. Each item is a strategy,
   and a tie under one goes to the next. Rows with a value come first, and a
-  tie under every strategy goes to the first site.
+  tie under every strategy goes to the first site. ``prefer: []`` leaves the
+  order of the sites alone to decide.
 * ``same_row_as: <column>``: take the value from the row that another column's
   value came from. That column's rule must be ``prefer``.
-* ``drop: true``: leave the column out of the merged table. With ``prefer``,
-  the column is left out, but still decides the rows that other columns take
-  their values from.
+* ``drop_after_merge: true``: leave the column out of the merged table. It is
+  still sent to the merge agent. With ``prefer``, the column is left out, but
+  still decides the rows that other columns take their values from.
 
 The functions here read rules that _merge_checks has checked.
 
@@ -29,7 +30,6 @@ from . import _messages as msg
 from . import _wording
 from ._dates import are_dates, as_dates
 from ._settings import value_texts, values_problem
-from ._shared import SITE_COLUMN
 
 if TYPE_CHECKING:
     from ._wording import Message
@@ -42,7 +42,8 @@ def merged_columns(primary_key: list[str], rules: list[dict]) -> list[str]:
     whether or not the part has rows (see column_rules). The rule columns are
     those that any part keeps, in the order the rules first name them.
 
-    >>> merged_columns(["person_id"], [{"a": {"drop": True}, "b": {}}, {"a": {}}])
+    >>> dropped = {"a": {"drop_after_merge": True}, "b": {}}
+    >>> merged_columns(["person_id"], [dropped, {"a": {}}])
     ['person_id', 'b', 'a']
     """
     columns = list(primary_key)
@@ -50,7 +51,7 @@ def merged_columns(primary_key: list[str], rules: list[dict]) -> list[str]:
         columns += [
             name
             for name, spec in column_config.items()
-            if "drop" not in spec and name not in columns
+            if "drop_after_merge" not in spec and name not in columns
         ]
     return columns
 
@@ -121,8 +122,8 @@ class Strategy:
 
     It also has wording for values it cannot compare (``unreadable``, one of
     the VALUES_NOT_* messages) and, unless its settings list them, for the
-    values it needs (``needs``). Every strategy except first_site names
-    the ``column`` it compares.
+    values it needs (``needs``). Every strategy names the ``column`` it
+    compares.
     """
 
     name: str
@@ -135,8 +136,6 @@ class Strategy:
 
         This is the opposite of ``strategy_of``, with listed values as text.
         """
-        if not self.settings:
-            return self.name
         if self.settings == _ONE_COLUMN:
             return {self.name: settings["column"]}
         return {self.name: settings}
@@ -159,12 +158,7 @@ class Strategy:
         """
         return
 
-    def ranks(
-        self,
-        rows: pd.DataFrame,
-        settings: dict,
-        site_order: list[str],  # noqa: ARG002 (first_site uses it)
-    ) -> pd.Series:
+    def ranks(self, rows: pd.DataFrame, settings: dict) -> pd.Series:
         """Rank each of ``rows``. A higher rank wins.
 
         An empty value in the compared column ranks below every other value
@@ -292,23 +286,6 @@ class _TopOrdinal(Strategy):
         return values.isin(scale_of(settings))
 
 
-class _FirstSite(Strategy):
-    """``first_site``, with no settings: keep the first site, in the order of ``sites``.
-
-    This strategy compares no column.
-    """
-
-    name = "first_site"
-    settings = ()
-
-    @override
-    def ranks(
-        self, rows: pd.DataFrame, settings: dict, site_order: list[str]
-    ) -> pd.Series:
-        places = {site: place for place, site in enumerate(site_order)}
-        return -rows[SITE_COLUMN].map(places)
-
-
 # Every strategy, keyed by its name.
 STRATEGIES = {
     strategy.name: strategy
@@ -317,7 +294,6 @@ STRATEGIES = {
         _Latest(),
         _Earliest(),
         _TopOrdinal(),
-        _FirstSite(),
     )
 }
 
@@ -327,7 +303,7 @@ def scale_of(settings: dict) -> list[str]:
     return value_texts(settings["scale"])
 
 
-def strategy_of(item: str | dict) -> tuple[Strategy, dict]:
+def strategy_of(item: dict) -> tuple[Strategy, dict]:
     """Read a checked ``prefer`` item, returning its strategy and settings.
 
     The strategy is one of STRATEGIES, and its settings are keyed by name.
@@ -336,8 +312,6 @@ def strategy_of(item: str | dict) -> tuple[Strategy, dict]:
     >>> strategy.name, settings
     ('highest', {'column': 'score'})
     """
-    if isinstance(item, str):
-        return STRATEGIES[item], {}
     ((name, settings),) = item.items()
     strategy = STRATEGIES[name]
     if strategy.settings == _ONE_COLUMN:
@@ -384,10 +358,9 @@ def ranking_problem(
     if nothing is wrong. A strategy that compares a column must compare one
     of ``columns``.
     """
-    alone = isinstance(item, str)
     if isinstance(item, dict) and len(item) == 1:
         ((name, settings),) = item.items()
-    elif alone:
+    elif isinstance(item, str):
         name, settings = item, None
     else:
         return msg.PREFER_ITEM(column=column, position=position)
@@ -398,11 +371,7 @@ def ranking_problem(
             strategy=_wording.shown(name),
             strategies=_wording.listed(STRATEGIES),
         )
-    if strategy.settings:
-        return _settings_problem(column, strategy, settings, columns)
-    if not alone:
-        return msg.STRATEGY_NO_SETTINGS(column=column, strategy=name)
-    return None
+    return _settings_problem(column, strategy, settings, columns)
 
 
 def _settings_problem(

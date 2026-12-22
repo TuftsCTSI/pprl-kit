@@ -99,22 +99,39 @@ UPDATE_FIXTURES = os.environ.get("UPDATE_FIXTURES", "").lower() in ("1", "true",
 # hashing settings. (A real project's settings come from the coordinator.)
 SYNTH_ID = "person_id"
 SYNTH_FIELDS = {
-    "name": {"type": "text", "share": 0.36, "required": False},
-    "city": {"type": "text", "share": 0.14, "required": False},
-    "state": {"type": "state", "share": 0.14, "required": False},
-    "zip": {"type": "zip", "share": 0.14, "required": False},
-    "dob": {"type": "date", "share": 0.22, "required": False},
+    "name": {"type": "text", "share": 0.36, "required_for_hashing": False},
+    "city": {"type": "text", "share": 0.14, "required_for_hashing": False},
+    "state": {"type": "state", "share": 0.14, "required_for_hashing": False},
+    "zip": {"type": "zip", "share": 0.14, "required_for_hashing": False},
+    "dob": {"type": "date", "share": 0.22, "required_for_hashing": False},
 }
 SYNTH_SECRET = "0123456789abcdef" * 4  # 64 hex characters, like a real secret
 
 
 # The test project's hashing settings. A real project chooses its own.
 HASHING: dict[str, Any] = {
-    "hash_length": 1024,
+    "bits": 1024,
     "fill": 0.63,
     "xor_folds": 0,
     "record_salt": None,
 }
+
+
+def folded_hashing(folds: int) -> dict[str, Any]:
+    """Return the test project's hashing settings, with ``folds`` folds.
+
+    Each record is hashed into 2 ** ``folds`` times the bits, with the fill
+    that writes the same number of bit positions, so the folded hashes are
+    as long as the unfolded ones, and each field writes as many positions.
+    """
+    fill = 1 - (1 - HASHING["fill"]) ** (2.0**-folds)
+    return HASHING | {
+        "bits": HASHING["bits"] << folds,
+        "fill": fill,
+        "xor_folds": folds,
+    }
+
+
 # The merge agent's merge rules for the scores table that each site has in the
 # usability grid's inputs.
 MERGE_TABLES: dict[str, dict] = {
@@ -166,9 +183,9 @@ def people(sites: Sequence[object] = SITES) -> list[dict]:
 def with_sites(sites: Sequence[object]) -> dict:
     """Return the settings that name a test project's sites, in this order.
 
-    They are `people` and `site_priority`, to update a project.yml with.
+    They are `sites` and `people`, to update a project.yml with.
     """
-    return {"people": people(sites), "site_priority": list(sites)}
+    return {"sites": list(sites), "people": people(sites)}
 
 
 def project_sites(settings: dict) -> list[str]:
@@ -200,15 +217,15 @@ PROJECT_SETTINGS = {
 def as_linkage_report(settings: dict) -> dict:
     """Return a merged dataset project's settings, as a linkage report project's.
 
-    It has the same people and settings, but no merge agent, recipient,
-    `site_priority` or `tables`.
+    It has the same sites, people and settings, but no merge agent, recipient
+    or `tables`.
     """
     people = [
         entry
         for entry in settings["people"]
         if entry.get("role") not in ("merge", "recipient")
     ]
-    kept = {k: v for k, v in settings.items() if k not in ("site_priority", "tables")}
+    kept = {k: v for k, v in settings.items() if k != "tables"}
     return kept | {"output": "linkage_report", "people": people}
 
 
@@ -258,7 +275,7 @@ def key_provenance(site: str | None = None) -> dict:
 
 def hashed_field(share: float, kind: str = "text", *, required: bool = False) -> dict:
     """Return the settings of one field to hash, as project.yml gives them."""
-    return {"type": kind, "share": share, "required": required}
+    return {"type": kind, "share": share, "required_for_hashing": required}
 
 
 def role_settings(role: str, site: str | None = None) -> dict:

@@ -365,6 +365,11 @@ INVITE_IN_WORKSPACE = Message(
     kind=SETTINGS,
 )
 INVITE_STARTED = Message("Started {project}, in the coordinator's new workspace:")
+# What the hashing settings give, once the hashes are folded.
+INVITE_HASHES = Message(
+    "The link agent will compare hashes of {length} bits, of which a record "
+    "with every field sets about {share}."
+)
 # Each file that invite makes, as init lists them (see INIT_FILE).
 INVITE_WHAT = {
     "key": "your private key, which signs every bundle and never leaves this folder",
@@ -534,14 +539,30 @@ EMAILS_REPEATED = Message(
     "List each person once, with every role and site they hold.",
     kind=SETTINGS,
 )
+SITES_NOT_LIST = Message(
+    "`sites` should list every site once, the one whose values merge prefers "
+    "first, but is {value}.",
+    "Write them as a list, such as `sites: [site_a, site_b, site_c]`.",
+    kind=SETTINGS,
+)
 SITES_TOO_FEW = Message(
-    "`people` should name {fewest} or more sites, but names {count}.",
-    "Give each site's participant a `site`, such as `site: site_a`.",
+    "`sites` should list {fewest} or more sites, but lists {count}.",
+    "List every site, such as `sites: [site_a, site_b]`.",
     kind=SETTINGS,
 )
 SITES_TOO_MANY = Message(
-    "`people` should name {most} or fewer sites, but names {count}.",
-    "Remove sites from `people`, or divide them between projects.",
+    "`sites` should list {most} or fewer sites, but lists {count}.",
+    "Remove sites from `sites` and `people`, or divide them between projects.",
+    kind=SETTINGS,
+)
+SITE_NOT_LISTED = Message(
+    "In `people`, {who} holds a site that `sites` does not list.",
+    "Add the site to `sites`, or correct the entry's `site`.",
+    kind=SETTINGS,
+)
+SITES_NOT_HELD = Message(
+    "Nobody in `people` holds {sites}, which `sites` lists.",
+    "Give each site's participant a `site`, such as `site: site_a`.",
     kind=SETTINGS,
 )
 SETTINGS_TOO_LONG = Message(
@@ -605,12 +626,6 @@ WAIVE_UNNEEDED = Message(
     "`waive_role_separation` is true, but every role in `people` is held by a "
     "different person.",
     "Write `waive_role_separation: false`.",
-    kind=SETTINGS,
-)
-SITE_PRIORITY_INVALID = Message(
-    "`site_priority` should list every site once, the one whose values merge "
-    "prefers first, but is {value}. The sites are: {sites}.",
-    "Write them as a list, such as `site_priority: [site_a, site_b, site_c]`.",
     kind=SETTINGS,
 )
 PPRL_VERSION_INVALID = Message(
@@ -1308,7 +1323,7 @@ begin_section("Hashing: secret, fields and hashing settings")
 
 _COPY_FIELDS = (
     "Write each field to hash on a line of its own under `fields`, such as "
-    "`dob: {{type: date, share: 0.25, required: false}}`."
+    "`dob: {{type: date, share: 0.25, required_for_hashing: false}}`."
 )
 
 FIELDS_NOT_SETTINGS = Message(
@@ -1373,10 +1388,10 @@ FIELD_BAD_TYPE = Message(
     kind=SETTINGS,
 )
 FIELD_BAD_REQUIRED = Message(
-    "`required` of the field {field} in `fields` should be true or false, but is "
-    "{value}.",
-    "Write `required: true` to link only patients with a value in the field, or "
-    "`required: false`.",
+    "`required_for_hashing` of the field {field} in `fields` should be true or "
+    "false, but is {value}.",
+    "Write `required_for_hashing: true` to hash only patients with a value in the "
+    "field, or `required_for_hashing: false`.",
     kind=SETTINGS,
 )
 FIELD_BAD_SHARE = Message(
@@ -1413,16 +1428,17 @@ THRESHOLD_INVALID = Message(
     "Give a number such as `threshold: 0.80`.",
     kind=SETTINGS,
 )
-HASH_LENGTH_INVALID = Message(
-    "`hash_length` should be a power of 2 from {lo} to {hi}, such as 512, 1024 "
-    "or 2048, with at least 8 bits for each field, but is {value}.",
-    "Give the number of bits the project chose, such as `hash_length: 1024`.",
+BITS_INVALID = Message(
+    "`bits` should be a power of 2 from {lo} to {hi}, such as 1024 or 4096, "
+    "with at least 8 bits for each field, but is {value}.",
+    "Give the number of bits the project chose to hash each record into, such "
+    "as `bits: 1024`.",
     kind=SETTINGS,
 )
 FILL_INVALID = Message(
     "`fill` should be a number above 0, up to {hi}, but is {value}.",
-    "Give the share of each hash's bits that a record with every field sets, "
-    "such as `fill: 0.5`.",
+    "Give the share of the `bits` that a record with every field sets before "
+    "folding, such as `fill: 0.5`.",
     kind=SETTINGS,
 )
 XOR_FOLDS_INVALID = Message(
@@ -1432,9 +1448,8 @@ XOR_FOLDS_INVALID = Message(
     kind=SETTINGS,
 )
 XOR_FOLDS_TOO_MANY = Message(
-    "`xor_folds` can be at most {most} with `hash_length: {length}`, but is "
-    "{value}. Hashes are made {hi} bits long at most before folding, and each "
-    "fold halves them.",
+    "`xor_folds` can be at most {most} with `bits: {bits}`, but is {value}. "
+    "Each fold halves the hash, which must keep at least {least} bits.",
     "Give the number of folds the project chose, or write "
     "`xor_folds: 0` to leave hashes unfolded.",
     kind=SETTINGS,
@@ -1677,7 +1692,7 @@ begin_section("Merging")
 
 _MERGE_RULES = (
     "Give each table its `primary_key`, and under `columns` a rule for each "
-    "other column: `prefer`, `same_row_as` or `drop: true`, such as "
+    "other column: `prefer`, `same_row_as` or `drop_after_merge: true`, such as "
     "`score: {{prefer: [{{highest: score}}]}}`."
 )
 
@@ -1790,7 +1805,7 @@ COLUMNS_NOT_SETTINGS = Message(
 )
 COLUMNS_UNDECLARED = Message(
     "The table {table} has the {columns:column(s)} without a rule under `columns`.",
-    "Give each a rule: `prefer`, `same_row_as` or `drop: true`.",
+    "Give each a rule: `prefer`, `same_row_as` or `drop_after_merge: true`.",
     kind=SETTINGS,
 )
 COLUMNS_NOT_IN_DATA = Message(
@@ -1800,24 +1815,25 @@ COLUMNS_NOT_IN_DATA = Message(
     kind=SETTINGS,
 )
 COLUMN_RULE_INVALID = Message(
-    "The rule for {column} should have one of prefer, same_row_as and drop, or "
-    "prefer with drop, but has: {found}.",
+    "The rule for {column} should have one of prefer, same_row_as and "
+    "drop_after_merge, or prefer with drop_after_merge, but has: {found}.",
     "Write `prefer` to choose a site's value, `same_row_as` to take the value "
-    "from the row that another column's came from, or `drop: true` to leave the "
-    "column out of the merged table. A column with both `prefer` and `drop: true` "
-    "is left out, but still decides the row for the columns that name it in "
-    "`same_row_as`.",
+    "from the row that another column's came from, or `drop_after_merge: true` to "
+    "leave the column out of the merged table. A column with both `prefer` and "
+    "`drop_after_merge: true` is left out, but still decides the row for the "
+    "columns that name it in `same_row_as`.",
     kind=SETTINGS,
 )
 COLUMN_BAD_DROP = Message(
-    "`drop` in the rule for {column} can only be true, but is {value}.",
-    "Write `drop: true` to leave the column out of the merged table, or give it "
-    "`prefer` or `same_row_as` instead.",
+    "`drop_after_merge` in the rule for {column} can only be true, but is {value}.",
+    "Write `drop_after_merge: true` to leave the column out of the merged table, "
+    "or give it `prefer` or `same_row_as` instead.",
     kind=SETTINGS,
 )
 PREFER_NOT_LIST = Message(
     "`prefer` for {column} should be a list of strategies.",
-    "Write each strategy on its own line under `prefer`, such as `- highest: score`.",
+    "Write each strategy on its own line under `prefer`, such as `- highest: score`, "
+    "or write `prefer: []` to take the value of the first site that has one.",
     kind=SETTINGS,
 )
 PREFER_TOO_MANY = Message(
@@ -1849,11 +1865,6 @@ STRATEGY_COLUMN = Message(
 STRATEGY_SETTINGS = Message(
     "{strategy} in the rule for {column} needs exactly these settings: {settings}.",
     "Add any that are missing, and remove any others.",
-    kind=SETTINGS,
-)
-STRATEGY_NO_SETTINGS = Message(
-    "{strategy} in the rule for {column} takes no settings.",
-    "Write it as `- {strategy}`.",
     kind=SETTINGS,
 )
 STRATEGY_COLUMN_NOT_IN_DATA = Message(
@@ -1948,7 +1959,6 @@ class Label:
     PROJECT_OUTPUT = "project output"
     PEOPLE = "people"
     WAIVE = "waive_role_separation"
-    SITE_PRIORITY = "site_priority"
     PPRL_VERSION = "pprl_version"
     IDS = "ids"
     IDENTIFIERS = "identifying values"
@@ -1960,7 +1970,7 @@ class Label:
     HASHING = "hashing"
     LINKAGE = "linkage"
     THRESHOLD = "threshold"
-    HASH_LENGTH_SETTING = "hash_length"
+    BITS = "bits"
     FILL = "fill"
     XOR_FOLDS = "xor_folds"
     RECORD_SALT = "record_salt"

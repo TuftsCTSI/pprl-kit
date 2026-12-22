@@ -1,14 +1,16 @@
 # An example project.yml: what the coordinator writes in a new folder, then
 # runs `pprl invite` and `pprl bundles` on. CI makes its test bundles and
-# example guides from it. The shares, hash length,
-# fill and threshold are examples only: a project chooses its own, with
-# the synth and sweep tools. Every setting is written: pprl refuses a file
-# that leaves one out.
+# example guides from it. The shares, bits, fill and threshold are examples
+# only: a project chooses its own, with the synth and sweep tools. Every
+# setting is written: pprl refuses a file that leaves one out.
 name: Example project
 pprl_version: 5.0.0.dev0  # the pprl-kit that runs this file, and that every guide installs from PyPI
 output: merged_dataset  # what the project produces
-# Each participant, with the one role or site they hold. The sites are in this
-# order. The guides are the only files that hold these names and addresses.
+# Every site, in the order used throughout: merge breaks ties by it, the
+# definitive site first.
+sites: [site_a, site_b, site_c]
+# Each participant, with the one role or site they hold. The guides are the
+# only files that hold these names and addresses.
 people:
   - {name: Jo Example, email: jo@example.org, role: coordinator}
   - {name: Ana Example, email: ana@example.org, site: site_a}
@@ -19,28 +21,27 @@ people:
   - {name: Rae Example, email: rae@example.org, role: recipient}
 waive_role_separation: false  # every role is held by a different person
 patient_id: person_id  # the column of each site's patient file and tables that holds its id
-# Each field to hash. A field's share is the part of each hash's bits that it
-# writes, and the shares add up to 1. Write `required: true` to link only
-# patients with a value in the field. The others' rows in the tables are still
-# merged, unlinked.
+# Each field to hash. A field's share is the part of a record's bit positions
+# that it writes, and the shares add up to 1. With `required_for_hashing: true`, a
+# patient without a value in the field is not hashed, so is never linked. Their
+# rows in the tables are still merged, unlinked.
 fields:
-  name: {type: text, share: 0.45, required: false}
-  city: {type: text, share: 0.10, required: false}
-  state: {type: state, share: 0.05, required: false}
-  zip: {type: zip, share: 0.15, required: false}
-  dob: {type: date, share: 0.25, required: false}
-hashing:
-  hash_length: 1024  # bits in each hash
-  fill: 0.5  # the share of bits that a record with every field sets
-  xor_folds: 0  # how many times to fold each hash in half
+  name: {type: text, share: 0.45, required_for_hashing: false}
+  city: {type: text, share: 0.10, required_for_hashing: false}
+  state: {type: state, share: 0.05, required_for_hashing: false}
+  zip: {type: zip, share: 0.15, required_for_hashing: false}
+  dob: {type: date, share: 0.25, required_for_hashing: false}
+hashing:  # each an input to hashing, in the order hashing uses them
+  bits: 1024  # the bits that each record is hashed into
+  fill: 0.5  # the share of those bits that a record with every field sets
+  xor_folds: 0  # how many times each hash is then folded in half
   record_salt: null  # or a field whose value is, as in {field: zip, length: 3}
 linkage:
   threshold: 0.90
-site_priority: [site_a, site_b, site_c]  # merge's tie-breaking order: the definitive site first
 tables:  # each table's rows in the study, and how its columns are merged
   scores:
     primary_key: [person_id]
     keep:  # the rules a row must meet for pprl hash to keep it, in order
       - not_empty: score
-    columns:  # prefer, same_row_as or drop for each other column
+    columns:  # prefer, same_row_as or drop_after_merge for each other column
       score: {prefer: [{highest: score}]}

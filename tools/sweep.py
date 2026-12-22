@@ -139,10 +139,10 @@ def _share_sets(ctx: ValidationContext, config: dict) -> list[dict] | None:
 
     Example config YAML:
         fields:
-          - name: {type: text, share: 0.50, required: false}
-            dob: {type: date, share: 0.50, required: false}
-          - name: {type: text, share: 0.65, required: false}
-            dob: {type: date, share: 0.35, required: false}
+          - name: {type: text, share: 0.50, required_for_hashing: false}
+            dob: {type: date, share: 0.50, required_for_hashing: false}
+          - name: {type: text, share: 0.65, required_for_hashing: false}
+            dob: {type: date, share: 0.35, required_for_hashing: false}
     """
     if "fields" not in config:  # Reported as a missing setting
         return None
@@ -270,11 +270,11 @@ def sweep(config_path: str) -> int:
         patients: ["site_a.csv", "site_b.csv"]
         patient_id: person_id
         fields:
-          name: {type: text, share: 0.50, required: false}
-          dob: {type: date, share: 0.25, required: false}
-          city: {type: text, share: 0.25, required: false}
+          name: {type: text, share: 0.50, required_for_hashing: false}
+          dob: {type: date, share: 0.25, required_for_hashing: false}
+          city: {type: text, share: 0.25, required_for_hashing: false}
         hashing:
-          hash_length: 1024
+          bits: 1024
           fill: 0.5
           xor_folds: 0
           record_salt: null
@@ -430,7 +430,11 @@ def _run_sweep(config: dict, folder: Path) -> int:
         }
         step(msg.STEP_PREPARING)
         hash_files = _hashed(patients, id_column, secret, fields, config["hashing"])
-        row_base = _schema_columns(fields) | _density_columns(hash_files)
+        row_base = (
+            _schema_columns(fields)
+            | _folded_columns(config["hashing"])
+            | _density_columns(hash_files)
+        )
         threshold_results = _sweep_thresholds(hash_files, thresholds, n, workers)
 
         _add_marginal_rates(threshold_results)
@@ -488,6 +492,16 @@ def _schema_columns(fields: dict) -> dict:
     return {f"{SHARE}{name}": w for name, w in field_shares(fields).items()}
 
 
+def _folded_columns(hashing: dict) -> dict:
+    """Give the hashes' length once folded, and the share a full record sets.
+
+    These describe the hashes that link compares. The hashing settings
+    describe them before folding.
+    """
+    length, share = _encoding.after_folding(hashing)
+    return {"compared_bits": length, "expected_density": share}
+
+
 def _density_columns(hash_files: list[HashFile]) -> dict:
     """Measure the density of a grid entry's hashes, as result columns.
 
@@ -520,7 +534,13 @@ def _write_grid_results(results: list[dict], out_path: Path) -> None:
     results_df = pd.DataFrame(results)
     schema_cols = [c for c in results_df.columns if c.startswith(SHARE)]
     linkage_cols = ["threshold", "matches", "precision", "recall", "f1"]
-    security_cols = ["density_mean", "density_min", "density_max"]
+    security_cols = [
+        "compared_bits",
+        "expected_density",
+        "density_mean",
+        "density_min",
+        "density_max",
+    ]
     signal_cols = ["marginal_match_rate"]
     desired_order = schema_cols + linkage_cols + security_cols + signal_cols
     ordered_cols = [c for c in desired_order if c in results_df.columns]

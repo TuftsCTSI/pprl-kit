@@ -402,7 +402,7 @@ class _Data:
 
     @property
     def sites(self) -> list[str]:
-        """List the sites, in the order of `people`."""
+        """List the sites, in the order of `sites`."""
         return sites_of(self.people)
 
     @property
