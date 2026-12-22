@@ -1,10 +1,12 @@
 """Configure pytest: register the markers, start the slow tests first, and limit time.
 
-Each test also runs pprl with one worker process, unless it asks for more.
+Each test also runs pprl with one worker process, unless it asks for more,
+and pprl invite writes a stand-in for each guide's PDF.
 
 The shared test helpers live in the ``tests.helpers`` module.
 """
 
+import hashlib
 import signal
 import sys
 import time
@@ -18,6 +20,7 @@ from tests.objectives import OBJECTIVES
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from datetime import datetime
 
 # Importing pprl installs a handler that makes Ctrl+C stop pprl quietly while
 # it starts. Restore the default handler so pytest keeps its own handling of
@@ -56,6 +59,22 @@ def _one_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     workers.
     """
     monkeypatch.setattr(_system, "cpus", lambda: 1)
+
+
+def _guide_stand_in(source: str, generated: datetime) -> bytes:
+    """Return a short stand-in for a guide's PDF, the same for the same guide."""
+    digest = hashlib.sha256(f"{generated:%Y-%m-%dT%H:%M:%S%z}\n{source}".encode())
+    return b"%PDF-stand-in\n" + digest.hexdigest().encode() + b"\n"
+
+
+@pytest.fixture(autouse=True)
+def _guides_not_compiled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have pprl invite write a stand-in for each guide's PDF instead of compiling it.
+
+    Compiling a guide takes far longer than the rest of pprl invite. The
+    guides' own tests compile every kind of guide, with the real compiler.
+    """
+    monkeypatch.setattr("pprl_kit._invite.pdf", _guide_stand_in)
 
 
 def pytest_configure(config: pytest.Config) -> None:
