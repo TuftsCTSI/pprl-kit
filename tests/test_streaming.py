@@ -322,6 +322,38 @@ class TestSelectInBuckets:
         assert not [n for n in files_in(tmp_path) if ".tmp." in n]
 
 
+class TestLongValues:
+    """Values longer than the csv module reads by default."""
+
+    def test_hashed_and_packed(self, tmp_path: Path) -> None:
+        """A long value in a column that the project uses is packed unchanged.
+
+        The note holds commas and line breaks, and is longer than the
+        131,072 characters that the csv module reads by default.
+        """
+        note = "A long note, on\nmany lines. " * 20_000
+        assert len(note) > 131_072
+        make_workspace(tmp_path)
+        table = SITE_TABLES["scores"] | {"columns": ["person_id", "score", "note"]}
+        write_bundle(tmp_path, tables={"scores": table})
+        write_text(
+            tmp_path / "patients.csv",
+            "person_id,name,city,state,zip,dob\n"
+            "p1,Pat Example,Boston,MA,02101,1990-01-02\n",
+        )
+        write_text(
+            tmp_path / "tables" / "scores.csv",
+            f'person_id,score,note\np1,5,"{note}"\n',
+        )
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 0, output
+        write_linkage(tmp_path)
+        rc, output = run_in(tmp_path, ["pack"])
+        assert rc == 0, output
+        packed = packed_tables(tmp_path / "outbox" / "merge" / "site_a.tables.pprl")
+        assert packed["scores"]["note"].tolist() == [note]
+
+
 class TestPackInBuckets:
     """Pack working in buckets on disk."""
 
