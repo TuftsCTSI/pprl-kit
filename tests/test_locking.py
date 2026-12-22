@@ -309,6 +309,23 @@ class TestLocking:
         assert shows(msg.BUNDLE_OTHER_KEY, str(problem.value))
 
     @pytest.mark.parametrize(
+        "locked",
+        [None, {}, ["site"], {"site": 7}],
+        ids=["missing", "no parts", "a list", "a part not text"],
+    )
+    def test_no_parts(self, tmp_path: Path, locked: object) -> None:
+        """A bundle without a mapping of each role to its part counts as damaged."""
+        private, public = _key_pair(tmp_path)
+        bundle = _bundle_file(tmp_path, public)
+        key = {k: v for k, v in bundle.members[Member.KEY].items() if k != "locked"}
+        if locked is not None:
+            key["locked"] = locked
+        bundle.members[Member.KEY] = key
+        with pytest.raises(PprlFileError) as problem:
+            _locking.open_bundle(bundle, private, "site")
+        assert shows(msg.FILE_DAMAGED, str(problem.value))
+
+    @pytest.mark.parametrize(
         "contents",
         [
             b"not JSON",
