@@ -1386,7 +1386,7 @@ class TestLongestSettings:
             members[name] = pd.DataFrame(columns=[STUDY_ID])
         path = tmp_path / "site_a.prepared.pprl"
         _pprl_file.write(path, "prepared", members, provenance=provenance("site_a"))
-        header = _pprl_file.read(path, "prepared").header
+        header = _pprl_file.read(path, "prepared", lazy=True).header
         assert len(header["members"]) == len(members)
 
     def test_room_for_every_key(self, tmp_path: Path) -> None:

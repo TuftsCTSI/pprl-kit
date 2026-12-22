@@ -381,7 +381,6 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
                     df,
                     p,
                     fields,
-                    ignore_other_columns=True,
                     id_column=config["patient_id"],
                     allow_unhashed=True,
                 )

@@ -612,8 +612,8 @@ class TestReliability:
     def test_exact_columns(self, tmp_path: Path) -> None:
         """Every file holds exactly the columns its command writes.
 
-        A hash file holds study_id and hash. A column that is not declared
-        stops hash, and nothing is written.
+        A hash file holds study_id and hash, even when the records have a
+        column that is not declared.
         """
         assert synthesize_patients(tmp_path, n=20, records=False) == 0
         assert synthesize_patients(tmp_path, n=20) == 0
@@ -632,20 +632,18 @@ class TestReliability:
 
         raw = read_csv_frame(tmp_path / "patients.csv")
         write_records(raw.assign(ward="7"), tmp_path / "extra.records.csv")
-        before = files_in(tmp_path)
-        assert (
-            hash_records(
-                patients="extra.records.csv",
-                secret=SYNTH_SECRET,
-                fields=SYNTH_FIELDS,
-                output="new.hashes.pprl",
-                hashing=HASHING,
-                provenance=provenance("site_a"),
-                **call_kwargs(tmp_path),
-            )
-            == 1
-        ), "hash refuses an undeclared column"
-        assert files_in(tmp_path) == before, "Nothing is written"
+        rc = hash_records(
+            patients="extra.records.csv",
+            secret=SYNTH_SECRET,
+            fields=SYNTH_FIELDS,
+            output="new.hashes.pprl",
+            hashing=HASHING,
+            provenance=provenance("site_a"),
+            **call_kwargs(tmp_path),
+        )
+        assert rc == 0
+        hashes = members(tmp_path / "new.hashes.pprl", "hashes")
+        assert list(hashes.columns) == ["study_id", "hash"]
 
     def test_hashes_of_uneven_length(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
@@ -1533,12 +1531,16 @@ class TestSelection:
         """Hash names an export's unused columns, and writes none of them.
 
         Such a column may have the name of one of pprl's own columns, no
-        name, or another's name. The files written hold the same columns and
-        rows as without it, and the log does not hold its name. A repeated or
+        name, or another's name, and may hold a note longer than the csv
+        module reads by default, with commas and line breaks. The files
+        written hold the same columns and rows as without it, and the log
+        does not hold its name. A repeated or
         spaced name is still refused in a column that the project uses.
         """
         own = ["study_id", "group_id", PERSON_KEY, *sorted(WORKING_COLUMNS)]
-        unused = [*own, "Ward A", " Ward A", ""]
+        unused = [*own, "Ward A", " Ward A", "", "note"]
+        note = '"' + "A long note, on\nmany lines. " * 20_000 + '"'
+        assert len(note) > 131_072
         plain, wide = tmp_path / "plain", tmp_path / "wide"
         for folder in (plain, wide):
             folder.mkdir()
@@ -1547,13 +1549,14 @@ class TestSelection:
         for name in exports:
             header, *rows = read_text(wide / name).splitlines()
             lines = [",".join([header, *unused])]
-            lines += [",".join([row, *["Unused7"] * len(unused)]) for row in rows]
+            values = [*["Unused7"] * (len(unused) - 1), note]
+            lines += [",".join([row, *values]) for row in rows]
             write_text(wide / name, "\n".join(lines) + "\n", replace=True)
         assert run_in(plain, ["hash"])[0] == 0
         rc, output = run_in(wide, ["hash"])
         assert rc == 0, output
         assert shows(msg.IGNORED_COLUMNS, output), output
-        named = ", ".join([*own, "Ward A"])
+        named = ", ".join([*own, "Ward A", "note"])
         for name in exports:
             assert f"the columns {named} of {name}" in " ".join(output.split()), output
         for name, member in ((PREPARED, "residence"), (HASHES, "hashes")):
