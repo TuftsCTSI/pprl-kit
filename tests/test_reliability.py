@@ -603,6 +603,8 @@ class TestReliability:
         Python itself refuses a pool that is too large for Windows. No
         worker process starts here, because the pool is given no work.
         """
+        if sys.platform == "win32" and platform != "win32":
+            pytest.skip("A pool for Linux or macOS cannot be opened on Windows.")
         pool = mock.Mock(wraps=ProcessPoolExecutor)
         monkeypatch.setattr("pprl_kit._workers.ProcessPoolExecutor", pool)
         monkeypatch.setattr(sys, "platform", platform)
