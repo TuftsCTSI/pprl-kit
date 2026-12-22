@@ -4,7 +4,7 @@
 # only: a project chooses its own, with the synth and sweep tools. Every
 # setting is written: pprl refuses a file that leaves one out.
 name: Example project
-pprl_version: 5.0.0.dev0  # the pprl-kit that runs this file, and that every guide installs from PyPI
+pprl_version: 5.0.0
 output: merged_dataset  # what the project produces
 # Every site, in the order used throughout: merge breaks ties by it, the
 # definitive site first.

@@ -29,7 +29,7 @@ Create `coordinator/project.yml`:
 
 ```yaml
 name: Walkthrough project
-pprl_version: 5.0.0.dev0
+pprl_version: 5.0.0
 output: merged_dataset
 sites: [site_a, site_b]
 people:
