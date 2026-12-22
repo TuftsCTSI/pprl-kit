@@ -1490,7 +1490,7 @@ def log_facts(folder: Path) -> list[dict | None]:
     return [_facts.read(run.lines) for run in logged_runs(read_text(log_of(folder)))]
 
 
-class _PlainDumper(yaml.SafeDumper):
+class _PlainDumper(yaml.CSafeDumper):
     """YAML's safe dumper, writing out a repeated value in full each time.
 
     pprl refuses anchors and aliases, which the safe dumper would use for
