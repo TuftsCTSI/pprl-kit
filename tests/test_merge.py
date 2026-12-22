@@ -256,6 +256,19 @@ class TestMergeStrategies:
         assert case.run({"scores": by_person(rules)}) == 0
         assert case.output("scores")["score"].iloc[0] == "10"
 
+    def test_long_value_unchanged(self, tmp_path: Path) -> None:
+        """A value longer than the csv module reads by default is merged unchanged.
+
+        It holds commas and line breaks, and the recipient unlocks it whole.
+        """
+        note = "A long note, on\nmany lines. " * 20_000
+        assert len(note) > 131_072
+        case = MergeCase(tmp_path).link(*ONE_PERSON)
+        case.table("notes", "site_a", study_id="p1", note=note)
+        case.table("notes", "site_b", study_id="p2", note="Short")
+        assert case.run({"notes": by_person({"note": {"prefer": []}})}) == 0
+        assert case.output("notes")["note"].tolist() == [note]
+
     @pytest.mark.parametrize(
         ("lower", "higher"),
         [

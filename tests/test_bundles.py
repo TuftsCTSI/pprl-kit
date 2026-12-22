@@ -1378,10 +1378,13 @@ class TestLongestSettings:
         tables = {f"{n:0{LONGEST}}": table for n in range(MOST_TABLES)}
         accepted = PROJECT | {"tables": tables}
         assert self._problems(accepted) == []
-        members = {
-            name: pd.DataFrame(columns=table["columns"])
-            for name, table in site_tables(tables).items()
+        sent = site_tables(tables)
+        # The tables have the same columns, so they share one empty frame.
+        empty = {
+            columns: pd.DataFrame(columns=list(columns))
+            for columns in {tuple(table["columns"]) for table in sent.values()}
         }
+        members = {name: empty[tuple(table["columns"])] for name, table in sent.items()}
         for name in (Member.STUDY_IDS, Member.NOT_HASHED):
             members[name] = pd.DataFrame(columns=[STUDY_ID])
         path = tmp_path / "site_a.prepared.pprl"
