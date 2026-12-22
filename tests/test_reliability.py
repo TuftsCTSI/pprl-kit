@@ -88,6 +88,7 @@ from tests.helpers import (
     provenance,
     run_in,
     run_scenario,
+    salt_fields,
     save_public_keys,
     sent_hashes,
     shows,
@@ -1022,7 +1023,7 @@ class TestReliability:
             {
                 "patients": [f"sites/{site}/patients.csv" for site in SITES],
                 "patient_id": SYNTH_ID,
-                "fields": SYNTH_FIELDS,
+                "fields": salt_fields("zip"),
                 "hashing": HASHING | {"record_salt": {"field": "zip", "length": 3}},
                 "thresholds": [0.95],
                 "output": "assessed.csv",

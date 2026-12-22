@@ -27,8 +27,8 @@ to hashing, in the order that hashing uses them:
   `xor_folds` bits. Folding clears the bits set in both halves, so folded
   hashes have fewer bits set (see ``after_folding``) and score lower, and
   need their own threshold.
-- `record_salt`, to salt each record by its own value of a field (see
-  ``_record_salt_values``), or null.
+- `record_salt`, to salt each record by its own value of a field that is
+  required for hashing (see ``_record_salt_values``), or null.
 
 project.yml gives every one of them: pprl has no defaults. Everything else is
 fixed here and is not a setting: the key derivation (HKDF-SHA256, with a
@@ -203,9 +203,10 @@ def _check_xor_folds(
 def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) -> None:
     """Check `record_salt`, which must be None or a block of RECORD_SALT_KEYS.
 
-    Its ``field`` must be in every one of ``share_sets``. Its ``length`` must
+    Its ``field`` must be in every one of ``share_sets``, and be required
+    for hashing in each (see ``_salt_field_problems``). Its ``length`` must
     be a whole number from 1 to RECORD_SALT_LENGTH_MAX, or None for the
-    field's whole value.
+    field's whole value. A ``text`` field takes only None.
     """
     if value is None:
         return
@@ -214,16 +215,16 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
     if not isinstance(value, dict):
         return
     field, length = value.get("field"), value.get("length")
-    if "field" in value and not (
-        is_text(field) and all(field in fields for fields in share_sets)
-    ):
+    is_field = is_text(field) and all(field in fields for fields in share_sets)
+    if "field" in value and not is_field:
         ctx.fail(
             Label.RECORD_SALT,
             msg.RECORD_SALT_NOT_A_FIELD(value=_wording.supplied(_wording.shown(field))),
         )
-    if length is not None and not (
+    length_ok = length is None or (
         is_whole_number(length) and 1 <= length <= RECORD_SALT_LENGTH_MAX
-    ):
+    )
+    if not length_ok:
         ctx.fail(
             Label.RECORD_SALT,
             msg.RECORD_SALT_LENGTH_INVALID(
@@ -231,6 +232,40 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
                 hi=RECORD_SALT_LENGTH_MAX,
             ),
         )
+    if is_field:
+        settings = [fields[field] for fields in share_sets]
+        cut = length if length_ok else None  # A bad length is reported above.
+        for problem in _salt_field_problems(str(field), settings, cut):
+            ctx.fail(Label.RECORD_SALT, problem)
+
+
+def _salt_field_problems(field: str, settings: list, length: object) -> list[str]:
+    """List what is wrong with salting by ``field``, as messages.
+
+    ``settings`` holds the field's settings in each set of fields, and
+    ``length`` is the salt's `length`. Settings that are not usable are
+    reported where the fields are checked, and are skipped here.
+
+    The field must be required for hashing. Otherwise every record without a
+    value in it would get the same empty salt, and could match only other
+    records without one. A ``text`` field salts by its whole value: its words
+    are sorted before hashing, so its first characters are those of whichever
+    word sorts first, and one word more or less can change them.
+
+    >>> text = {"type": "text", "required_for_hashing": False}
+    >>> len(_salt_field_problems("name", [text], 3))
+    2
+    >>> _salt_field_problems("name", [text | {"required_for_hashing": True}], None)
+    []
+    """
+    blocks = [each for each in settings if isinstance(each, dict)]
+    shown = _wording.supplied(field)
+    problems = []
+    if length is not None and any(each.get("type") == "text" for each in blocks):
+        problems.append(msg.RECORD_SALT_LENGTH_TEXT(field=shown, length=length))
+    if any(each.get("required_for_hashing") is False for each in blocks):
+        problems.append(msg.RECORD_SALT_NOT_REQUIRED(field=shown))
+    return problems
 
 
 def _field_bits(fields: dict, bits: int, fill: float) -> dict:
@@ -371,11 +406,13 @@ def _record_salt_values(rows: pd.DataFrame, record_salt: dict) -> pd.Series:
     """Return each row's salt value for a project's `record_salt` setting.
 
     The value is the row's ``field``, as ``check_patients`` prepared it,
-    shortened to ``length`` characters, or whole if that is None.
+    shortened to ``length`` characters, or whole if that is None. Only a
+    ``date``, ``zip`` or ``state`` field is shortened, since a ``text``
+    field's words are sorted.
 
     Only records with the same salt value can match. If two sites' records
-    of the same patient have different values, the match is lost. A record
-    with no value gets the empty salt, the same as every other such record.
+    of the same patient have different values, the match is lost. The field
+    is required for hashing, so every hashed record has a value.
 
     >>> import pandas as pd
     >>> rows = pd.DataFrame({"zip": ["02101", "", "10001"]})
