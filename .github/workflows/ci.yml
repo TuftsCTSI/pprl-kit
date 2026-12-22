@@ -235,7 +235,7 @@ jobs:
             RANGE="$TAG"
           fi
           {
-            git log --reverse --format='- %s (%h)' "$RANGE"
+            git log --format='- %s (%h)' "$RANGE"
             echo
             if [ -n "$PREV" ]; then
               echo "Full changelog: https://github.com/$GH_REPO/compare/$PREV...$TAG"
