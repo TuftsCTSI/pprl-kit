@@ -494,7 +494,9 @@ def _bucketed(
         )
         return {}
     largest = max(described[name]["rows"] for name in tables)
+    # pragma: no mutate start, any count of buckets packs the same rows
     count = max(1, math.ceil(largest / BUCKET_ROWS))
+    # pragma: no mutate end
     packed = {}
     with ctx.attempt(Label.PREPARED_FILE, PprlFileError):
         for name, settings in tables.items():
@@ -526,7 +528,7 @@ def _bucket_of(keys: pd.Series, count: int) -> pd.Series:
     >>> list(_bucket_of(pd.Series([], dtype=object), 4))
     []
     """
-    digits = "".join(keys.str.slice(0, _BUCKET_DIGITS))
+    digits = "".join(keys.str.slice(stop=_BUCKET_DIGITS))
     prefixes = np.frombuffer(bytes.fromhex(digits), f">u{_BUCKET_DIGITS // 2}")
     buckets = prefixes.astype("int64") * count // (1 << (4 * _BUCKET_DIGITS))
     return pd.Series(buckets, index=keys.index)
@@ -552,7 +554,9 @@ def _check_rules(
     looked = looked_in({name: table.settings for name, table in packed.items()})
     bad, with_rows = dict.fromkeys(packed, 0), dict.fromkeys(packed, 0)
     # Every table has the same number of buckets (see _bucketed).
+    # pragma: no mutate start, with no table, a bucket to check holds nothing either
     count = max((len(b) for b in buckets.values()), default=0)
+    # pragma: no mutate end
     for b in range(count):
         rows = bucket_rows(buckets, b, looked)
         keys = keys_from(rows)
