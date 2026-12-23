@@ -21,17 +21,21 @@ from pprl_kit._io import (
     read_csv_frame,
     write_text,
 )
-from pprl_kit._shared import Member
+from pprl_kit._messages import Label
+from pprl_kit._shared import Member, present
 from pprl_kit._working import working_files
 from tests.helpers import (
     SITE_TABLES,
     files_in,
+    log_facts,
     make_workspace,
     packed_tables,
     person_keyed,
     provenance,
     run_in,
+    said,
     shows,
+    write_again,
     write_bundle,
     write_linkage,
 )
@@ -360,23 +364,30 @@ class TestPackInBuckets:
     def test_same_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """Packing in many small buckets gives the same table as one bucket.
 
-        Rows are in person key order, and rows with the same person key are
-        in order of their values as text, not the order pprl hash kept them
-        in. No working file is left behind.
+        It also gives the same counts, read in small chunks. Rows are in
+        person key order, and rows with the same person key are in order of
+        their values as text, not the order pprl hash kept them in. No
+        working file is left behind.
         """
         _site_with_tables(tmp_path)
         # Keep pack's inputs, to pack them again.
         monkeypatch.setattr(_pack, "delete_spent", lambda *_args: None)
         packed_file = tmp_path / "outbox" / "merge" / "site_a.tables.pprl"
-        packed = {}
-        for buckets, size in (("one", 10**9), ("many", 20)):
+        packed, counts = {}, {}
+        for buckets, size, chunk_rows in (
+            ("one", 10**9, _pack.CHUNK_ROWS),
+            ("many", 20, 7),
+        ):
             monkeypatch.setattr(_pack, "BUCKET_ROWS", size)
+            monkeypatch.setattr(_pack, "CHUNK_ROWS", chunk_rows)
             rc, output = run_in(tmp_path, ["pack"])
             assert rc == 0, output
             packed[buckets] = packed_tables(packed_file)["scores"]
+            counts[buckets] = present(log_facts(tmp_path)[-1])["packed"]
             packed_file.unlink()  # Ready for the next run, of the same file
             assert not [n for n in files_in(tmp_path) if ".tmp." in n]
         pd.testing.assert_frame_equal(packed["one"], packed["many"])
+        assert counts["one"] == counts["many"], counts
         assert packed["many"]["person_key"].is_monotonic_increasing
         assert len(packed["many"]) == 1202, "With the patients not in the file"
         scores = packed["many"].groupby("person_key", sort=False)["score"]
@@ -390,9 +401,10 @@ class TestPackInBuckets:
     def test_problem_writes_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A row that breaks a rule, found in the last bucket, still stops pack.
+        """Rows that break a rule, in the first and last buckets, stop pack.
 
-        Nothing is written, and no working file is left behind.
+        Each is counted. Nothing is written, and no working file is left
+        behind.
         """
         _site_with_tables(tmp_path)
         study_ids = _pprl_file.read(tmp_path / "site_a.prepared.pprl").members[
@@ -401,10 +413,12 @@ class TestPackInBuckets:
         keyed = person_keyed(
             study_ids, _pprl_file.read(tmp_path / "site_a.linkage.pprl")
         )
-        last = keyed.loc[keyed["person_key"].idxmax(), "person_id"]
         scores = read_csv_frame(tmp_path / "tables" / "scores.csv")
-        broken = scores.loc[scores["person_id"] == last, "score"].iloc[-1]
-        allowed = sorted(set(scores["score"]) - {broken})
+        broken = {
+            scores.loc[scores["person_id"] == person, "score"].iloc[-1]
+            for person in keyed.sort_values("person_key")["person_id"].iloc[[0, -1]]
+        }
+        allowed = sorted(set(scores["score"]) - broken)
         keyed = SITE_TABLES["scores"] | {
             "primary_key": ["person_id", "score"],
             "keep": [{"one_of": {"score": allowed}}],
@@ -414,9 +428,34 @@ class TestPackInBuckets:
         monkeypatch.setattr(_pack, "BUCKET_ROWS", 20)
         rc, output = run_in(tmp_path, ["pack"])
         assert rc == 1, output
-        assert shows(msg.PACK_NOT_SELECTED, output), output
+        assert shows(said(msg.PACK_NOT_SELECTED, count="2 rows"), output), output
         assert not (tmp_path / "outbox" / "merge" / "site_a.tables.pprl").exists()
         assert not [n for n in files_in(tmp_path) if ".tmp." in n]
+
+    def test_unknown_counted(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rows for patients with no person key stop pack, each counted.
+
+        Such rows can only be there if the prepared file was changed. Here
+        they are in the first chunk of rows and the last.
+        """
+        _site_with_tables(tmp_path)
+        path = tmp_path / "site_a.prepared.pprl"
+        prepared = _pprl_file.read(path)
+        members = dict(prepared.members)
+        nobody = pd.DataFrame({"person_id": ["nobody"], "score": ["1"]})
+        members["scores"] = pd.concat(
+            [nobody, members["scores"], nobody], ignore_index=True
+        )
+        write_again(path, members, prepared.header)
+        monkeypatch.setattr(_pack, "BUCKET_ROWS", 20)
+        monkeypatch.setattr(_pack, "CHUNK_ROWS", 7)
+        rc, output = run_in(tmp_path, ["pack"])
+        assert rc == 1, output
+        assert shows(said(msg.PACK_UNKNOWN_PATIENTS, count="2 rows"), output), output
+        counted = f"{Label.PREPARED_FILE}: 2 rows of the tables"
+        assert shows(counted, output), output
 
 
 class TestDiskFull:
