@@ -221,7 +221,7 @@ def pack(
         "prepared",
         provenance=provenance,
         site=site,
-        lazy=True,
+        lazy=True,  # pragma: no mutate, only the memory it takes
     )
     linkage_file = _linkage(
         ctx, (linkage, hashes, prepared), prepared_file, data_folder, provenance
@@ -248,7 +248,7 @@ def pack(
             group_of_id = pd.Series(
                 [*groups, *not_hashed[GROUP_ID]],
                 index=[*mapping[id_column], *not_hashed[id_column]],
-                dtype=object,
+                dtype=object,  # pragma: no mutate, the values are text either way
             )
             key_of = _person_keys(group_of_id, secret, provenance)
             packed = _bucketed(
@@ -361,7 +361,7 @@ def _linkage(
         "hashes",
         provenance=provenance,
         site=site,
-        lazy=True,
+        lazy=True,  # pragma: no mutate, only the memory it takes
     )
     if linkage_file is None:
         return None
@@ -447,7 +447,7 @@ def _person_keys(group_of: pd.Series, secret: str, provenance: dict) -> pd.Serie
     return pd.Series(
         [_locking.person_key(key, group) for group in group_of],
         index=group_of.index,
-        dtype=object,
+        dtype=object,  # pragma: no mutate, the values are text either way
     )
 
 
