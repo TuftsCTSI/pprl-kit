@@ -142,7 +142,7 @@ def log_csv(path: Path, rows: int, columns: int, *, supplied: bool) -> None:
     Also leave out its name if the user ``supplied`` it.
     """
     with Path(path).open("rb") as handle:
-        start = handle.read(_SAMPLED)
+        start = handle.read(_SAMPLED)  # pragma: no mutate, a sample is enough to tell
     encoding = "utf-8-sig" if start.startswith(b"\xef\xbb\xbf") else "utf-8"
     info_log(
         msg.INFO_INPUT_CSV(

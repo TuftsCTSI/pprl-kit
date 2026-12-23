@@ -62,6 +62,7 @@ from tests.helpers import (
     strip_ansi,
     synthesize_exports,
     write_bundle,
+    write_linkage,
     write_yaml,
 )
 from tests.test_usability import style_problems
@@ -804,6 +805,103 @@ def _diag_patterns() -> list[re.Pattern[str]]:
         for name, message in vars(msg).items()
         if name.startswith("INFO_") and isinstance(message, _wording.Message)
     ]
+
+
+def _counted(count: int, word: str) -> str:
+    """Write ``count`` with ``word``, plural unless it is 1."""
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def _read_line(folder: Path, name: str) -> str:
+    """Write the line the log gives the pprl file ``name`` in ``folder``, once read.
+
+    A member that the header gives no rows or columns has 0 of each.
+    """
+    path = folder / name
+    pprl_file = _pprl_file.read(path, lazy=True)
+    header = pprl_file.header
+    members = _wording.listed(
+        f"{member['name']} {_counted(member.get('rows', 0), 'row')} × "
+        f"{_counted(len(member.get('columns', [])), 'column')}"
+        for member in header["members"]
+    )
+    made_from = _wording.listed(
+        f"{entry['kind']} {entry['id']}" for entry in header["inputs"]
+    )
+    bundle_set = header["bundle_set"]
+    return (
+        f"read {name}: {_wording.size(path.stat().st_size)} · {header['kind']} · "
+        f"pprl-kit {header['release']} (code {pprl_file.build.short_code}) · "
+        f"file {header['id']}"
+        + (f" · bundle set {bundle_set}" if bundle_set else "")
+        + f" · {members}"
+        + (f" · made from {made_from}" if header["inputs"] else "")
+    )
+
+
+class TestReadLogged:
+    """The log describes each file that a command read, never its contents."""
+
+    @pytest.mark.parametrize(
+        ("data", "rows", "saved"),
+        [
+            (
+                b"\xef\xbb\xbfa,b\r\n1,2\r\n",
+                1,
+                "UTF-8 with a byte-order mark · Windows",
+            ),
+            (b"a,b\n1,2\n3,4\n", 2, "UTF-8 · Unix"),
+            (b"a,b\r1,2\r", 1, "UTF-8 · classic Mac"),
+            (b"a,b\r\n1,2\n", 1, "UTF-8 · mixed"),
+            (b"a,b", 0, "UTF-8 · no"),
+        ],
+        ids=["windows", "unix", "mac", "mixed", "none"],
+    )
+    def test_csv_file(self, tmp_path: Path, data: bytes, rows: int, saved: str) -> None:
+        """A CSV file's size, rows and columns are logged, and how it was saved.
+
+        The name the user gave is withheld.
+        """
+        _inspect_workspace(tmp_path)
+        (tmp_path / "table.csv").write_bytes(data)
+        rc, output = run_in(tmp_path, ["inspect", "table.csv"])
+        assert rc == 0, output
+        read = [
+            line for line in log_info_lines(tmp_path)[-1] if line.startswith("read ")
+        ]
+        size = _wording.size(len(data))
+        line = f"read <withheld>: {size} · {_counted(rows, 'row')} · 2 columns · "
+        assert read == [f"{line}{saved} line endings"]
+
+    def test_pprl_files(self, tmp_path: Path) -> None:
+        """A pprl file's size, kind, build, ids and members are logged.
+
+        So are the ids of the files it was made from, and its set of bundles,
+        if it has them.
+        """
+        _hash_workspace(tmp_path)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 0, output
+        write_linkage(tmp_path)
+        names = [
+            "site_a.bundle.pprl",
+            "site_a.private_key.pprl",
+            "site_a.prepared.pprl",
+            "site_a.linkage.pprl",
+            "outbox/link/site_a.hashes.pprl",
+        ]
+        expected = [_read_line(tmp_path, name) for name in names]
+        # Some have a set of bundles and some not, and some are made from others.
+        assert any(" · made from " in line for line in expected), expected
+        assert any(" · bundle set " not in line for line in expected), expected
+        rc, output = run_in(tmp_path, ["pack"])
+        assert rc == 0, output
+        read = [
+            line
+            for line in log_info_lines(tmp_path)[-1]
+            if line.startswith("read ") and ".pprl: " in line
+        ]
+        assert sorted(read) == sorted(expected)
 
 
 class TestWithheld:
