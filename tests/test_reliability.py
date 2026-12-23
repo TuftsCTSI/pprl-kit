@@ -13,6 +13,7 @@ generated histories are checked to be split between sites as their
 scenario says.
 """
 
+import contextlib
 import errno
 import re
 import shutil
@@ -59,6 +60,7 @@ from pprl_kit._inputs import (
     checked_hash_files,
 )
 from pprl_kit._io import (
+    for_writing_together,
     read_csv_frame,
     read_text,
     write_csv_frame,
@@ -930,6 +932,28 @@ class TestReliability:
         write_text(path, "new\n", replace=True)
         assert read_text(path) == "new\n"
 
+    @pytest.mark.parametrize("nested", [False, True])
+    def test_new_folders_removed(self, tmp_path: Path, nested: bool) -> None:  # noqa: FBT001
+        """Files written together that fail leave no folder that writing them made.
+
+        A folder that was there before stays, and so does one that holds
+        anything else. Within another such block, the outer block removes them.
+        """
+        write_text(tmp_path / "kept" / "notes.txt", "kept\n")
+        first = tmp_path / "made" / "deeper" / "one.txt"
+        second = tmp_path / "kept" / "made" / "two.txt"
+        blocks = ([first], [second]) if nested else ([first, second],)
+        with (  # noqa: PT012 (the writes fail at the end of the blocks)
+            pytest.raises(OSError, match="the drive went away"),
+            contextlib.ExitStack() as stack,
+        ):
+            for files in blocks:
+                stack.enter_context(for_writing_together(*files))
+            write_text(first, "one\n")
+            write_text(second, "two\n")
+            raise OSError(errno.EIO, "the drive went away")
+        assert files_in(tmp_path) == ["kept", "kept/notes.txt"]
+
     @pytest.mark.parametrize("when", ["before writing", "while writing"])
     def test_output_that_appears(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
@@ -975,11 +999,9 @@ class TestReliability:
         assert rc == 1, output
         assert shows(said(msg.OUTPUT_EXISTS, name=output_path.name), output), output
         assert output_path.read_bytes() == b"left here", "The file is left as it is"
-        # While writing, hash has made the hash file's folder, which stays.
-        folders = ["outbox/link"] if when == "while writing" else []
+        # Hash removes the hash file's folder, which it made while writing.
         assert files_in(tmp_path) == sorted(
             [
-                *folders,
                 "outbox",
                 "outbox/coordinator",
                 "outbox/coordinator/site_a.public_key.pprl",
@@ -2206,7 +2228,8 @@ class TestHashTells:
     ) -> None:
         """If the hash file can't be written, neither it nor the prepared file is left.
 
-        The prepared file is written first.
+        The prepared file is written first. The folder made for the hash file
+        is removed.
         """
         self._ready(tmp_path)
 
@@ -2218,7 +2241,7 @@ class TestHashTells:
         rc, output = run_in(tmp_path, ["hash"])
         assert rc != 0, output
         assert not (tmp_path / "site_a.prepared.pprl").exists()
-        assert not (tmp_path / "outbox" / "link" / "site_a.hashes.pprl").exists()
+        assert not (tmp_path / "outbox" / "link").exists(), "No folder is left"
 
     def test_unlocked_inputs(self, tmp_path: Path) -> None:
         """A hash file that is not locked names the files it was made from too."""
