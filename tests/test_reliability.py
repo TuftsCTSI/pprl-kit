@@ -117,6 +117,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pprl_kit._encoding import Encoding
+    from tests.helpers import Said
 
 # Each test case, and the threshold its linkage runs at.
 CASES = {
@@ -737,6 +738,7 @@ class TestReliability:
             threshold=0.9,
             outputs=linkage_names(),
             **call_kwargs(tmp_path),
+            provenance=provenance(),
             summary=False,
             delete_hashes=False,
             delete_key=False,
@@ -750,24 +752,34 @@ class TestReliability:
         assert files_in(tmp_path) == before, "Nothing is written"
 
     @pytest.mark.parametrize(
-        ("outputs", "described"),
+        ("outputs", "says"),
         [
-            ("site_a.linkage.pprl", "site_a.linkage.pprl"),
-            (["site_a.linkage.pprl"], "[site_a.linkage.pprl]"),
+            (
+                "site_a.linkage.pprl",
+                said(msg.LINK_OUTPUTS_NOT_LIST, value="site_a.linkage.pprl"),
+            ),
+            (
+                ["site_a.linkage.pprl"],
+                said(msg.LINK_OUTPUTS_NOT_LIST, value="[site_a.linkage.pprl]"),
+            ),
+            (
+                ["../site_a.linkage.pprl", "site_b.linkage.pprl"],
+                said(msg.NAME_OUTSIDE, what="`outputs`"),
+            ),
         ],
-        ids=["text", "list"],
+        ids=["text", "list", "outside"],
     )
     def test_outputs_not_one_per_site(
         self,
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
         outputs: object,
-        described: str,
+        says: Said,
     ) -> None:
         """Link refuses outputs that are not a list of one file per hash file.
 
-        pprl link always gives one. Link stops with a message, and writes
-        nothing.
+        pprl link always gives one, inside the workspace. Link stops with a
+        message, and writes nothing.
         """
         before = files_in(tmp_path)
         capsys.readouterr()
@@ -776,6 +788,7 @@ class TestReliability:
             threshold=0.9,
             outputs=outputs,  # ty: ignore[invalid-argument-type]
             **call_kwargs(tmp_path),
+            provenance=provenance(),
             summary=False,
             delete_hashes=False,
             delete_key=False,
@@ -784,8 +797,39 @@ class TestReliability:
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
-        assert shows(said(msg.LINK_OUTPUTS_NOT_LIST, value=described), output), output
+        assert shows(says, output), output
         assert files_in(tmp_path) == before, "Nothing is written"
+
+    def test_key_of_another_project(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Link checks its own private key's project, whoever calls it.
+
+        pprl link opens the bundle with the key first, which checks it too.
+        """
+        make_workspace(tmp_path, role="link")
+        key = tmp_path / "link.private_key.pprl"
+        found = _pprl_file.read(key)
+        other = "11111111-1111-4111-8111-111111111111"
+        write_again(key, found.members, found.header | {"project": other})
+        capsys.readouterr()
+        rc = _link.link(
+            hashes=[f"{site}.hashes.pprl" for site in SITES],
+            threshold=0.9,
+            outputs=linkage_names(),
+            private_key=key.name,
+            bundle="link.bundle.pprl",
+            **call_kwargs(tmp_path),
+            provenance=provenance(),
+            summary=False,
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
+        )
+        assert rc == 1
+        shown = capsys.readouterr()
+        output = shown.out + shown.err
+        assert shows(said(msg.FILE_OTHER_PROJECT, name=key.name), output), output
 
     @pytest.mark.parametrize("threshold", [1.5, -0.1, "high"], ids=str)
     def test_threshold_out_of_range(
@@ -802,6 +846,7 @@ class TestReliability:
             threshold=threshold,  # ty: ignore[invalid-argument-type]
             outputs=[f"{site}.linkage.pprl" for site in SITES],
             **call_kwargs(tmp_path),
+            provenance=provenance(),
             summary=False,
             delete_hashes=False,
             delete_key=False,
@@ -842,6 +887,7 @@ class TestReliability:
                 outputs=linkage_names(),
                 workers=1,
                 **call_kwargs(tmp_path),
+                provenance=provenance(),
                 summary=False,
                 delete_hashes=False,
                 delete_key=False,
@@ -1055,6 +1101,7 @@ class TestReliability:
                 workers=1,
                 data_folder=tmp_path,
                 output_folder=folder,
+                provenance=provenance(),
                 summary=False,
                 delete_hashes=False,
                 delete_key=False,

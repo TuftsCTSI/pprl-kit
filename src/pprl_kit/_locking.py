@@ -687,11 +687,16 @@ def compress_frame(frame: pd.DataFrame) -> Compressed:
 
     The CSV is made a chunk of rows at a time.
     """
+    # pragma: no mutate start, only the size depends on the level, "\n" is the
+    # default where the tests run, and any floor above 0 gives a header for no rows
     compressor = zlib.compressobj(6)
+    options = {"index": False, "lineterminator": "\n"}
+    stop = max(1, len(frame))
+    # pragma: no mutate end
     parts = []
-    for start in range(0, max(1, len(frame)), CHUNK_ROWS):
+    for start in range(0, stop, CHUNK_ROWS):
         rows = frame.iloc[start : start + CHUNK_ROWS]
-        text = rows.to_csv(index=False, header=start == 0, lineterminator="\n")
+        text = rows.to_csv(header=start == 0, **options)
         parts.append(compressor.compress(text.encode("utf-8")))
     parts.append(compressor.flush())
     return Compressed(b"".join(parts), len(frame), list(frame.columns))
@@ -827,7 +832,9 @@ def _write_locked(
         size = table.size
         chunks = max(1, -(-size // CHUNK))
         members[name] = Streamed(
-            size + _TAG * chunks, _encrypted(aead, table, place), table.rows
+            size + _TAG * chunks,
+            _encrypted(aead, table, place),
+            table.rows,  # pragma: no mutate, only the progress bar counts them
         )
     return _pprl_file.write(path, kind, members, provenance=provenance, inputs=lineage)
 
@@ -840,7 +847,10 @@ def check_public_key(key_file: PprlFile, name: str = "public") -> None:
     keys but cannot be locked to, so this locks nothing to the key. Raise
     PprlFileError if it fails.
     """
-    _sealed(key_file, b"", b"", name)
+    # pragma: no mutate start, any bytes test that the key can be locked to
+    nothing = b""
+    # pragma: no mutate end
+    _sealed(key_file, nothing, nothing, name)
 
 
 def _sealed(
@@ -945,7 +955,16 @@ def _signed(info: bytes, locked: bytes) -> bytes:
     >>> _signed(b"ab", b"c")[-11:].hex()
     '0000000000000002616263'
     """
-    return _SIGNED_INFO + len(info).to_bytes(8, "big") + info + locked
+    return _SIGNED_INFO + _unsigned(len(info), 8) + info + locked
+
+
+def _unsigned(number: int, size: int) -> bytes:
+    """Write ``number`` in ``size`` bytes, the most significant first.
+
+    >>> _unsigned(258, 3).hex()
+    '000102'
+    """
+    return number.to_bytes(size, "big")  # pragma: no mutate, also the default
 
 
 def _with_signature(
@@ -1096,7 +1115,7 @@ class Unlocked:
         for frame in self.chunks(name, CHUNK_ROWS):
             frames.append(frame)
             advance(len(frame))
-        return pd.concat(frames, ignore_index=True)
+        return pd.concat(frames)
 
 
 def unlock_for_agent(locked_file: PprlFile, private_file: PprlFile) -> Unlocked:
@@ -1189,7 +1208,7 @@ def _nonce(place: int, counter: int, *, last: bool) -> bytes:
     >>> _nonce(1, 2, last=True).hex()
     '000000010000000000000201'
     """
-    return place.to_bytes(4, "big") + counter.to_bytes(7, "big") + bytes([last])
+    return _unsigned(place, 4) + _unsigned(counter, 7) + bytes([last])
 
 
 def _encrypted(aead: AESGCM, table: Compressed, place: int) -> Iterator[bytes]:

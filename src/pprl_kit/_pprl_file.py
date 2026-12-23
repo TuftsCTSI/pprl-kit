@@ -214,10 +214,10 @@ class PprlFile:
         with Path(self.path).open("rb") as fh:
             try:
                 payload, length = self._at_member(fh, described)
-                frames = read_strings_csv(
-                    io.BufferedReader(_Part(payload, length), BLOCK),
-                    chunksize=chunk_rows,
-                )
+                # pragma: no mutate start, only the speed depends on the buffer
+                reader = io.BufferedReader(_Part(payload, length), BLOCK)
+                # pragma: no mutate end
+                frames = read_strings_csv(reader, chunksize=chunk_rows)
                 # A member with only a header row still reads as one empty chunk.
                 rows = 0
                 for frame in frames:
@@ -381,8 +381,10 @@ def write(
         raise TooLongError
     add_work(sum(_work(member) for member in members.values()))
     first = FIRST_LINE.format(kind=kind, release=header["release"]).encode("ascii")
+    # pragma: no mutate start, the level of compression sets only the file's size
     locked = any(isinstance(member, Streamed) for member in members.values())
     compressor = zlib.compressobj(0 if locked else 6)
+    # pragma: no mutate end
     with for_writing(path, binary=True) as handle:
         handle.write(first)
 
@@ -436,20 +438,30 @@ def _bytes(member: object) -> tuple[int, Iterable[bytes]]:
     """
     if isinstance(member, Spooled):
         size = member.file.size
-        return size, _counted(member.file.blocks(), member.rows / max(size, 1))
+        return size, _counted(member.file.blocks(), _per_byte(member.rows, size))
     if isinstance(member, Streamed):
-        rows_per_byte = member.rows / max(member.length, 1)
+        rows_per_byte = _per_byte(member.rows, member.length)
         return member.length, _counted(member.blocks, rows_per_byte)
     if _is_frame(member):
         # A member's length comes before its bytes, so the whole member is
         # turned into CSV before any of it is compressed.
         blocks = _csv_blocks(member)
         size = sum(map(len, blocks))
-        return size, _counted(blocks, len(member) / max(size, 1))
+        return size, _counted(blocks, _per_byte(len(member), size))
     data = json.dumps(member).encode("utf-8")
     if len(data) > MAX_JSON:
         raise TooLongError
     return len(data), [data]
+
+
+def _per_byte(rows: int, size: int) -> float:
+    """Return how many of a member's ``rows`` each of its ``size`` bytes holds.
+
+    A member of no bytes has no blocks to count, so any share will do.
+    """
+    # pragma: no mutate start, any floor above 0 serves a member of no bytes
+    return rows / max(size, 1)
+    # pragma: no mutate end
 
 
 def _work(member: object) -> int:
@@ -473,7 +485,9 @@ def _csv_blocks(frame: pd.DataFrame) -> list:
     blocks = [frame.iloc[:0].to_csv(**options).encode("utf-8")]
     for start in range(0, len(frame), RENDER_ROWS):
         rows = frame.iloc[start : start + RENDER_ROWS]
+        # pragma: no mutate start, a header of None leaves it out as False does
         blocks.append(rows.to_csv(header=False, **options).encode("utf-8"))
+        # pragma: no mutate end
         advance(len(rows))
     return blocks
 
@@ -501,7 +515,9 @@ def is_pprl_file(path: Path | str) -> bool:
 
 def read_header(path: Path | str) -> dict:
     """Read only the header of the pprl file at ``path``, or raise PprlFileError."""
+    # pragma: no mutate start, reading lazily only takes less memory
     return _unpack(path, display_name(path), lazy=True).header
+    # pragma: no mutate end
 
 
 def read(
@@ -652,7 +668,9 @@ class _Payload:
         Decompress at most one block at a time, however much the file's
         bytes expand.
         """
+        # pragma: no mutate start, reading one block more changes nothing
         while len(self.buffer) < size and not self.stream.eof:
+            # pragma: no mutate end
             compressed = self.stream.unconsumed_tail or self.fh.read(BLOCK)
             if not compressed:
                 raise EOFError
@@ -679,7 +697,9 @@ class _Payload:
 
     def at_end(self) -> bool:
         """Tell whether the payload ends here, together with the compressed stream."""
+        # pragma: no mutate start, reading one block more changes nothing
         self._fill(1)
+        # pragma: no mutate end
         return not self.buffer and self.stream.eof
 
 

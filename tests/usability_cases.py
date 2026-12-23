@@ -45,6 +45,7 @@ from tests.helpers import (
     TEST_SET,
     coordinator_key_file,
     hashed_field,
+    link_key,
     other_public_key,
     owner_key_files,
     packed_tables,
@@ -53,8 +54,10 @@ from tests.helpers import (
     read_test_bundle,
     said,
     site_key,
+    unusable_public_key,
     with_sites,
     write_again,
+    write_bundle,
     write_locked_tables,
 )
 from tests.helpers import SYNTH_FIELDS as FIELDS
@@ -2206,8 +2209,46 @@ def site_b_hashes(data: object) -> dict:
     return {"files": {SITE_B_HASHES: data}}
 
 
+def _link_bundle_of(output: str, key: dict) -> Callable[[Path], bytes]:
+    """Make the link agent's bundle for a project of ``output``, with ``key``."""
+
+    def data(path: Path) -> bytes:
+        project = PROJECT_SETTINGS | {"id": TEST_PROJECT, "output": output}
+        project = {name: project[name] for name in ("id", "name", "output")}
+        write_bundle(path.parent, key, project=project)
+        return path.read_bytes()
+
+    return data
+
+
 LINK = [
     setting_case("link"),
+    Case(
+        "link",
+        "has a bundle whose public key for site_b can't be locked to",
+        (msg.FILE_DAMAGED, "link.bundle.pprl"),
+        bundle_text=_link_bundle_of(
+            "merged_dataset", link_key() | {"site_b": unusable_public_key()}
+        ),
+    ),
+    Case(
+        "link",
+        "linked for a linkage report, which writes no linkage file",
+        msg.LINKED,
+        bundle_text=_link_bundle_of("linkage_report", {}),
+        # Neither a site's public key nor room for its linkage file is needed.
+        files={"outbox/site_b/site_b.linkage.pprl": "earlier output\n"},
+        accepted=True,
+    ),
+    *pprl_cases("link", SITE_B_HASHES),
+    *pprl_cases(
+        "link",
+        LINK_PRIVATE_KEY,
+        skip=("pprl-other-site",),
+        # A private key belongs to no set of bundles, and is read as one, so
+        # a header that says otherwise is damaged.
+        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+    ),
     Case(
         "link",
         "linked a site's hashes made with another secret (nothing links)",
