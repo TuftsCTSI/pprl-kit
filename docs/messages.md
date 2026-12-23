@@ -206,7 +206,8 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | packages: {packages} |  |
 | computer: {cpus:CPU(s)} · {memory} memory |  |
 | read {name}: {size} · {rows:row(s)} · {columns:column(s)} · {encoding} · {endings} line endings |  |
-| read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id} · bundle set {bundle_set} · {members}{inputs} |  |
+| read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id}{bundle_set} · {members}{inputs} |  |
+|  · bundle set {id} |  |
 | {name} {rows:row(s)} × {columns:column(s)} |  |
 |  · made from {files} |  |
 | {kind} {id} |  |

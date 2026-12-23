@@ -119,8 +119,7 @@ def values_problem(
         return msg.VALUES_TOO_MANY(place=place, most=most, count=len(values))
     for value in values:
         if value_text(value) is None:
-            shown = "null" if value is None else _wording.shown(value)
-            problem = msg.VALUE_PROBLEMS["form"](value=shown)
+            problem = msg.VALUE_PROBLEMS["form"](value=_wording.shown_listed(value))
             return msg.VALUES_INVALID(place=place, problem=problem)
     texts = value_texts(values)
     if not empty_allowed and "" in texts:

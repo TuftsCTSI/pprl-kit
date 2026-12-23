@@ -183,7 +183,11 @@ def log_pprl_file(path: Path, pprl_file: PprlFile) -> None:
             release=header["release"],
             code=pprl_file.build.short_code,
             id=header["id"],
-            bundle_set=header["bundle_set"],
+            bundle_set=(
+                msg.INFO_BUNDLE_SET(id=header["bundle_set"])
+                if header["bundle_set"] is not None
+                else ""
+            ),
             members=members,
             inputs=msg.INFO_FROM(files=inputs) if inputs else "",
         )

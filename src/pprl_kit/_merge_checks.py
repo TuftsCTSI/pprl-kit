@@ -314,8 +314,9 @@ def _form_problems(
         yield label, msg.PARTITIONS_NOT_SETTINGS(table=table_name)
         return
     for value, spec in given["partitions"].items():
-        part = Label.PARTITION(table=table_name, value=value)
-        place = msg.PLACE_PARTITION(table=table_name, value=value)
+        shown = _wording.shown_listed(value)
+        part = Label.PARTITION(table=table_name, value=shown)
+        place = msg.PLACE_PARTITION(table=table_name, value=shown)
         for problem in form_problems(place, spec, _RULES):
             yield part, problem
         if isinstance(spec, dict) and "columns" in spec:

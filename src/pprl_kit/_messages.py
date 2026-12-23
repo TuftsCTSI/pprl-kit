@@ -944,9 +944,10 @@ INFO_INPUT_CSV = Message(
     "{endings} line endings"
 )
 INFO_INPUT_PPRL = Message(
-    "read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id} · "
-    "bundle set {bundle_set} · {members}{inputs}"
+    "read {name}: {size} · {kind} · pprl-kit {release} (code {code}) · file {id}"
+    "{bundle_set} · {members}{inputs}"
 )
+INFO_BUNDLE_SET = Message(" · bundle set {id}")
 INFO_MEMBER = Message("{name} {rows:row(s)} × {columns:column(s)}")
 INFO_FROM = Message(" · made from {files}")
 INFO_FROM_FILE = Message("{kind} {id}")
