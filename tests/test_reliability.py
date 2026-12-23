@@ -13,14 +13,16 @@ generated histories are checked to be split between sites as their
 scenario says.
 """
 
+import errno
 import re
 import shutil
 import signal
 import sys
 import tempfile
+import uuid
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Never
 from unittest import mock
 
 import pandas as pd
@@ -28,7 +30,17 @@ import pytest
 import yaml
 from bitarray import bitarray
 
-from pprl_kit import _hash, _inputs, _link, _pack, _pprl_file, _project, _ui, _wording
+from pprl_kit import (
+    _hash,
+    _inputs,
+    _link,
+    _pack,
+    _patients,
+    _pprl_file,
+    _project,
+    _ui,
+    _wording,
+)
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import (
     FILL_MAX,
@@ -57,7 +69,7 @@ from pprl_kit._merge_rules import STRATEGIES
 from pprl_kit._project import site_tables
 from pprl_kit._rules import in_order
 from pprl_kit._schema import MOST_FIELDS, field_problems
-from pprl_kit._shared import PERSON_KEY, STUDY_ID, WORKING_COLUMNS, Member
+from pprl_kit._shared import GROUP_ID, PERSON_KEY, STUDY_ID, WORKING_COLUMNS, Member
 from pprl_kit._workers import worker_pool
 from tests.helpers import (
     CONFIG_DIR,
@@ -99,6 +111,7 @@ from tests.helpers import (
     sent_hashes,
     shows,
     strip_ansi,
+    synthesize_exports,
     synthesize_patients,
     synthesize_sites,
     two_site_scenario,
@@ -118,6 +131,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
     from pprl_kit._encoding import Encoding
+    from pprl_kit._wording import Message
     from tests.helpers import Said
 
 # Each test case, and the threshold its linkage runs at.
@@ -2072,6 +2086,325 @@ class TestPackDeletes:
         assert "patients.csv" in output, output
         assert (tmp_path / "patients.csv").is_file()
         assert not (tmp_path / PREPARED).exists()
+
+
+class TestSettingsRechecked:
+    """A command checks the settings that its bundle gives, before using them."""
+
+    @pytest.mark.parametrize(
+        ("command", "settings", "message"),
+        [
+            ("hash", {"patient_id": "study_id"}, msg.ID_COLUMN_RESERVED),
+            ("hash", {"patient_id": "dob"}, msg.ID_COLUMN_IS_FIELD),
+            ("hash", {"patient_id": ""}, msg.ID_COLUMN_INVALID),
+            (
+                "hash",
+                {"hashing": HASHING | {"record_salt": {"field": "ward", "length": 3}}},
+                msg.RECORD_SALT_NOT_A_FIELD,
+            ),
+            ("pack", {"patient_id": "study_id"}, msg.ID_COLUMN_RESERVED),
+            ("pack", {"patient_id": ""}, msg.ID_COLUMN_INVALID),
+            (
+                "pack",
+                {
+                    "tables": {
+                        "scores": SITE_TABLES["scores"] | {"primary_key": ["score"]}
+                    }
+                },
+                msg.SITE_TABLES_NO_ID,
+            ),
+        ],
+        ids=[
+            "hash reserved id",
+            "hash id is a field",
+            "hash empty id",
+            "hash salted by no field",
+            "pack reserved id",
+            "pack empty id",
+            "pack table without the id",
+        ],
+    )
+    def test_reported_alone(
+        self, tmp_path: Path, command: str, settings: dict, message: Message
+    ) -> None:
+        """A setting that cannot be used is reported, and nothing else about it.
+
+        No other check uses it. pprl bundles never writes such a bundle, but
+        one could be edited by hand.
+        """
+        make_workspace(tmp_path)
+        assert synthesize_exports(tmp_path, n=5) == 0
+        if command == "pack":
+            rc, output = run_in(tmp_path, ["hash"])
+            assert rc == 0, output
+            write_linkage(tmp_path)
+        write_bundle(tmp_path, **settings)
+        rc, output = run_in(tmp_path, [command])
+        assert rc == 1, output
+        failed = [line for line in output.splitlines() if line.startswith("[FAIL]")]
+        assert len(failed) == 1, output
+        assert shows(message, output), output
+
+
+class TestHashTells:
+    """What pprl hash tells the user as it runs, and what it leaves."""
+
+    @staticmethod
+    def _ready(folder: Path) -> None:
+        make_workspace(folder)
+        assert synthesize_exports(folder, n=5) == 0
+
+    @pytest.mark.parametrize(
+        ("tables", "patients", "told"),
+        [(1, 1, 1), (10**9, 1, 1), (1, 10**9, 1), (10**9, 10**9, 0)],
+        ids=["both large", "many patients", "large tables", "neither"],
+    )
+    def test_cancel_told_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        tables: int,
+        patients: int,
+        told: int,
+    ) -> None:
+        """How to cancel is told once, if the tables or the patients take a while."""
+        self._ready(tmp_path)
+        monkeypatch.setitem(_ui.STOPPABLE_FROM, "tables", tables)
+        monkeypatch.setitem(_ui.STOPPABLE_FROM, "patients", patients)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 0, output
+        assert output.count(msg.STOPPABLE()) == told, output
+
+    @pytest.mark.parametrize("problem", ["patient file", "table"])
+    def test_tables_reported(self, tmp_path: Path, problem: str) -> None:
+        """What was kept of the tables is shown, unless a table has a problem."""
+        self._ready(tmp_path)
+        if problem == "patient file":
+            write_text(tmp_path / "patients.csv", "person_id,name\n1,x\n", replace=True)
+        else:
+            path = tmp_path / "tables" / "scores.csv"
+            write_text(path, read_text(path).replace("\n", "\n\n", 1), replace=True)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 1, output
+        kept = "[NOTE] scores: kept 5 of 5 rows."
+        assert (kept in output) == (problem == "patient file"), output
+
+    def test_redo_names_hash_file(self, tmp_path: Path) -> None:
+        """A patient who can't be hashed is told of, with the hash file not to send."""
+        self._ready(tmp_path)
+        path = tmp_path / "patients.csv"
+        header, first, *rest = read_text(path).splitlines()
+        blank = first.split(",")[0] + "," * header.count(",")
+        write_text(path, "\n".join([header, blank, *rest]) + "\n", replace=True)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 0, output
+        redo = msg.REDO_HASHED(output="outbox/link/site_a.hashes.pprl")
+        assert redo in output, output
+
+    def test_written_together(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """If the hash file can't be written, neither it nor the prepared file is left.
+
+        The prepared file is written first.
+        """
+        self._ready(tmp_path)
+
+        def broken(path: Path, *_args: object, **_kwargs: object) -> Never:
+            Path(path).write_bytes(b"part of a file")
+            raise OSError(errno.EIO, "the drive went away")
+
+        monkeypatch.setattr(_hash, "write_hashes", broken)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc != 0, output
+        assert not (tmp_path / "site_a.prepared.pprl").exists()
+        assert not (tmp_path / "outbox" / "link" / "site_a.hashes.pprl").exists()
+
+    def test_unlocked_inputs(self, tmp_path: Path) -> None:
+        """A hash file that is not locked names the files it was made from too."""
+        hashes = pd.DataFrame({STUDY_ID: ["1"], "hash": ["qv8="]})
+        made_from = {
+            "kind": "prepared",
+            "id": str(uuid.uuid4()),
+            "site": "site_a",
+            "inputs": [],
+        }
+        path = tmp_path / "site_a.hashes.pprl"
+        _hash.write_hashes(
+            path,
+            hashes,
+            provenance=provenance("site_a"),
+            link_key=None,
+            inputs=[made_from],
+        )
+        assert _pprl_file.read(path).header["inputs"] == [made_from]
+
+
+class TestCsvChecked:
+    """What the checks of a CSV file give the command that reads it."""
+
+    @pytest.mark.parametrize(
+        ("text", "need_rows", "rows", "whole"),
+        [
+            ("a,b\n1,2\n", True, 1, True),
+            ("a,b\n", False, 0, True),
+            ("a,b\n", True, 0, False),
+            ("a,b\n1,2\n3\n", False, 1, False),
+        ],
+        ids=["rows", "header", "needed rows", "ragged"],
+    )
+    def test_rows_and_whole(
+        self,
+        tmp_path: Path,
+        text: str,
+        need_rows: bool,  # noqa: FBT001
+        rows: int,
+        whole: bool,  # noqa: FBT001
+    ) -> None:
+        """The rows that could be read are given, and whether all of them were.
+
+        Without a file, there are none.
+        """
+        path = tmp_path / "t.csv"
+        write_text(path, text)
+        ctx = _ui.ValidationContext()
+        df, read = _inputs.check_csv(
+            ctx, "t", path, need_rows=need_rows, supplied=False
+        )
+        assert df is not None
+        assert (len(df), read) == (rows, whole)
+        assert ctx.has_failures is not whole
+        assert _inputs.check_csv(ctx, "t", None, need_rows=False, supplied=False) == (
+            None,
+            False,
+        )
+
+    @pytest.mark.parametrize(
+        ("text", "rows"),
+        [("a,b\n", 0), ("a,b\n1,2\n3\n", 1), ("a,b\n3\n", None)],
+        ids=["header", "some rows", "no rows read"],
+    )
+    def test_input_rows(self, tmp_path: Path, text: str, rows: int | None) -> None:
+        """A file's rows are given, unless a problem left none to check."""
+        write_text(tmp_path / "t.csv", text)
+        ctx = _ui.ValidationContext()
+        path, df = _inputs.check_input_csv(
+            ctx,
+            ("file", "contents"),
+            "file",
+            "a table",
+            "t.csv",
+            folder=tmp_path,
+            supplied=False,
+        )
+        assert path == tmp_path / "t.csv"
+        assert (None if df is None else len(df)) == rows
+
+
+class TestPatientsChecked:
+    """How hash checks the rows of the patient file."""
+
+    @pytest.mark.parametrize("whole", [True, False])
+    def test_nobody_only_when_whole(self, whole: bool) -> None:  # noqa: FBT001
+        """No patient can be hashed is reported only if every row could be read.
+
+        Otherwise the study's rows may be among those that could not.
+        """
+        fields = SYNTH_FIELDS | {
+            "dob": SYNTH_FIELDS["dob"] | {"required_for_hashing": True}
+        }
+        columns = [SYNTH_ID, *SYNTH_FIELDS]
+        df = pd.DataFrame(
+            [["1", "Pat Example", "Boston", "MA", "02101", ""]],
+            columns=columns,
+            dtype=str,
+        )
+        ctx = _ui.ValidationContext()
+        _patients._check_rows(
+            ctx, df, SYNTH_ID, fields, "patients.csv", study={"1", "2"}, whole=whole
+        )
+        nobody = [
+            detail for label, detail in ctx.rows if label == msg.Label.IDENTIFIERS
+        ]
+        assert len(nobody) == int(whole), ctx.rows
+        assert all(shows(msg.PATIENTS_NOBODY, detail) for detail in nobody), ctx.rows
+
+
+class TestPreparedFileChecked:
+    """Pack checks the members of the prepared file that pprl hash wrote."""
+
+    @staticmethod
+    def _members_changed(
+        folder: Path, change: Callable[[dict], None]
+    ) -> tuple[str, str]:
+        """Hash, change the prepared file's members, then pack.
+
+        ``change`` edits the members in place. Pack must stop, with one
+        problem only. Return that problem's line, and all of the output.
+        """
+        make_workspace(folder)
+        assert synthesize_exports(folder, n=5) == 0
+        rc, output = run_in(folder, ["hash"])
+        assert rc == 0, output
+        write_linkage(folder)
+        path = folder / "site_a.prepared.pprl"
+        prepared = _pprl_file.read(path)
+        members = dict(prepared.members)
+        change(members)
+        write_again(path, members, prepared.header)
+        rc, output = run_in(folder, ["pack"])
+        assert rc == 1, output
+        failed = [line for line in output.splitlines() if line.startswith("[FAIL]")]
+        assert len(failed) == 1, output
+        return failed[0], output
+
+    def test_column_added(self, tmp_path: Path) -> None:
+        """A column that pprl hash never writes is reported."""
+
+        def change(members: dict) -> None:
+            members[Member.STUDY_IDS] = members[Member.STUDY_IDS].assign(note="x")
+
+        failed, output = self._members_changed(tmp_path, change)
+        assert failed.startswith(f"[FAIL] {msg.Label.STUDY_IDS_COLUMNS}: "), failed
+        assert shows(
+            said(
+                msg.UNEXPECTED_COLUMNS,
+                name="site_a.prepared.pprl",
+                columns="column note",
+            ),
+            output,
+        ), output
+
+    def test_column_missing(self, tmp_path: Path) -> None:
+        """A member without the patient id column is reported."""
+
+        def change(members: dict) -> None:
+            members[Member.NOT_HASHED] = members[Member.NOT_HASHED].drop(
+                columns=SYNTH_ID
+            )
+
+        failed, output = self._members_changed(tmp_path, change)
+        assert failed.startswith(f"[FAIL] {msg.Label.NOT_HASHED_COLUMNS}: "), failed
+        missing = said(msg.MISSING_COLUMNS, name="site_a.prepared.pprl")
+        assert shows(missing, output), output
+        assert f"the column {SYNTH_ID}." in failed, failed
+
+    def test_patient_twice(self, tmp_path: Path) -> None:
+        """A patient who is both hashed and not hashed makes the file damaged."""
+
+        def change(members: dict) -> None:
+            first = members[Member.STUDY_IDS][SYNTH_ID].iloc[0]
+            members[Member.NOT_HASHED] = pd.concat(
+                [
+                    members[Member.NOT_HASHED],
+                    pd.DataFrame({SYNTH_ID: [first], GROUP_ID: ["g"]}),
+                ],
+                ignore_index=True,
+            )
+
+        failed, output = self._members_changed(tmp_path, change)
+        assert failed.startswith(f"[FAIL] {msg.Label.PREPARED_FILE}: "), failed
+        assert shows(said(msg.FILE_DAMAGED, name="site_a.prepared.pprl"), output)
 
 
 class TestHashFileChecks:

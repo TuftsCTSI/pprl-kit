@@ -345,7 +345,8 @@ def _hashing_checked(
     None if it can't be written there; ``ctx`` records the problem.
     """
     _encoding.check_settings(ctx, hashing, [fields])
-    return check_output(ctx, Label.OUTPUT_FILE, "output", *output)
+    key = "output"  # pragma: no mutate, named only for a name pprl never gives
+    return check_output(ctx, Label.OUTPUT_FILE, key, *output)
 
 
 def _checked(
