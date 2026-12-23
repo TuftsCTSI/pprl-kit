@@ -293,6 +293,10 @@ def build_inputs(folder: Path) -> None:
         sites=["site_a", "site_b"],
         provenance=provenance(),
         **call_kwargs(folder),
+        summary=False,
+        delete_hashes=False,
+        delete_key=False,
+        linkage_files=True,
     )
     assert rc == 0, "Could not link the inputs"
     for site in ("site_a", "site_b"):

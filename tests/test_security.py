@@ -320,6 +320,9 @@ class TestSecurity:
                 outputs=["x.linkage.pprl", "y.linkage.pprl"],
                 summary=True,
                 **call_kwargs(tmp_path),
+                delete_hashes=False,
+                delete_key=False,
+                linkage_files=True,
             )
         assert rc == 0
         linked = linked_records(

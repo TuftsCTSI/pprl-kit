@@ -319,6 +319,8 @@ def _linked(
         provenance=provenance(),
         delete_hashes=delete_hashes,
         **call_kwargs(tmp_path),
+        delete_key=False,
+        linkage_files=True,
     )
     assert rc == 0
     return [_pprl_file.read(tmp_path / name) for name in linkage_names()]
@@ -732,6 +734,9 @@ class TestSameSecret:
                     summary=True,
                     provenance=provenance(),
                     **call_kwargs(cleaned),
+                    delete_hashes=False,
+                    delete_key=False,
+                    linkage_files=True,
                 )
             captured = capsys.readouterr()
             assert rc == 0, captured.err

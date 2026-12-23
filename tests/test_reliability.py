@@ -209,6 +209,10 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
         sites=list(SITES),
         provenance=provenance(),
         **call_kwargs(folder),
+        summary=False,
+        delete_hashes=False,
+        delete_key=False,
+        linkage_files=True,
     )
     assert rc == 0, f"{case}: link returned {rc}"
     linked = linked_records([_pprl_file.read(folder / o) for o in outputs])
@@ -445,6 +449,10 @@ class TestReliability:
                 sites=list(SITES),
                 provenance=provenance(),
                 **call_kwargs(hashes[0].parent, output_folder=tmp_path),
+                summary=False,
+                delete_hashes=False,
+                delete_key=False,
+                linkage_files=True,
             )
             assert rc == 0
             return strip_ansi(capsys.readouterr().out)
@@ -680,6 +688,10 @@ class TestReliability:
             threshold=0.9,
             outputs=linkage_names(),
             **call_kwargs(tmp_path),
+            summary=False,
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
         )
         assert rc == 1
         shown = capsys.readouterr()
@@ -715,6 +727,10 @@ class TestReliability:
             threshold=0.9,
             outputs=outputs,  # ty: ignore[invalid-argument-type]
             **call_kwargs(tmp_path),
+            summary=False,
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
         )
         assert rc == 1
         shown = capsys.readouterr()
@@ -737,6 +753,10 @@ class TestReliability:
             threshold=threshold,  # ty: ignore[invalid-argument-type]
             outputs=[f"{site}.linkage.pprl" for site in SITES],
             **call_kwargs(tmp_path),
+            summary=False,
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
         )
         assert rc == 1
         shown = capsys.readouterr()
@@ -773,6 +793,10 @@ class TestReliability:
                 outputs=linkage_names(),
                 workers=1,
                 **call_kwargs(tmp_path),
+                summary=False,
+                delete_hashes=False,
+                delete_key=False,
+                linkage_files=True,
             )
 
         before = files_in(tmp_path)
@@ -982,6 +1006,10 @@ class TestReliability:
                 workers=1,
                 data_folder=tmp_path,
                 output_folder=folder,
+                summary=False,
+                delete_hashes=False,
+                delete_key=False,
+                linkage_files=True,
             )
             assert rc == 0
             groups = sorted(
@@ -1807,6 +1835,10 @@ def _groups(
         outputs=linkage_names(sites),
         provenance=provenance(),
         **call_kwargs(folder),
+        summary=False,
+        delete_hashes=False,
+        delete_key=False,
+        linkage_files=True,
     )
     assert rc == 0
     found = groups_of(folder, sites)

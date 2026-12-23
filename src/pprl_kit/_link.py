@@ -184,7 +184,7 @@ def _sampled_pairs(sizes: list[int]) -> int:
     return sum(min(a, _quality.SAMPLE) * b for a, b in permutations(sizes, 2))
 
 
-def work(sizes: list[int], *, summary: bool, writing: bool = True) -> list:
+def work(sizes: list[int], *, summary: bool, writing: bool) -> list:
     """List the steps link takes after reading files of ``sizes``.
 
     Each step is (words, pairs compared or the equivalent in time). Only a
@@ -300,11 +300,11 @@ def link(
     workers: int | None = None,
     sites: list[str] | None = None,
     *,
-    summary: bool = False,
+    summary: bool,
     provenance: dict | None = None,
-    delete_hashes: bool = False,
-    delete_key: bool = False,
-    linkage_files: bool = True,
+    delete_hashes: bool,
+    delete_key: bool,
+    linkage_files: bool,
     private_key: str | None = None,
     bundle: str | None = None,
     data_folder: Path | str,
@@ -332,7 +332,7 @@ def link(
         cores. Large linkages are split across them, with the same result.
     sites : list of str, optional
         The site each hash file must be, in order.
-    summary : bool, optional
+    summary : bool
         Whether to write the linkage summary to the link agent's log:
         what link found around the threshold, its findings, and a histogram
         of best scores (see ``_log_quality``). It is logged only, and the
@@ -343,16 +343,16 @@ def link(
         to, and that the linkage files are written for. Without it, any
         files are linked, and the linkage files are written for the first
         hash file's provenance.
-    delete_hashes : bool, optional
+    delete_hashes : bool
         Whether to delete every hash file once every output is written, as
         pprl link does in the link agent's workspace. A link that stops
         deletes nothing.
-    delete_key : bool, optional
+    delete_key : bool
         Whether to delete the link agent's private key with the hash files,
         as pprl link does for a link agent who is also the merge agent, and
         record its fingerprint. It needs ``delete_hashes`` and
         ``private_key``.
-    linkage_files : bool, optional
+    linkage_files : bool
         Whether to write each site's linkage file, as pprl link does in a
         merged dataset project. Without them, as in a linkage report
         project, link writes no file, and its bundle holds no site's key.

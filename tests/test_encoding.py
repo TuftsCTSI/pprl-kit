@@ -122,6 +122,9 @@ def test_another_scheme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
             summary=True,
             provenance=provenance(),
             **call_kwargs(tmp_path),
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
         )
     assert rc == 0
     groups = linked_groups(tmp_path)
