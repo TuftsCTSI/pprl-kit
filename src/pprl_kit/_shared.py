@@ -23,12 +23,12 @@ from datetime import datetime
 from enum import StrEnum
 from functools import cache
 from importlib.metadata import PackageNotFoundError, version
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, overload
 
 from ._shipped import code_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from typing import TypeGuard
 
 
@@ -412,6 +412,30 @@ def present[T](value: T | None) -> T:
     if value is None:
         raise AssertionError
     return value
+
+
+@overload
+def paired[A, B](a: Iterable[A], b: Iterable[B], /) -> Iterator[tuple[A, B]]: ...
+@overload
+def paired[A, B, C](
+    a: Iterable[A], b: Iterable[B], c: Iterable[C], /
+) -> Iterator[tuple[A, B, C]]: ...
+@overload
+def paired(*iterables: Iterable[object]) -> Iterator[tuple[object, ...]]: ...
+def paired(*iterables: Iterable[object]) -> Iterator[tuple[object, ...]]:
+    """Pair the items of ``iterables`` in order, as zip does.
+
+    Every iterable must have the same number of items: pprl pairs only
+    lists made to match. Raise ValueError if one runs out before another,
+    since then pprl itself is at fault.
+
+    >>> list(paired("ab", [1, 2]))
+    [('a', 1), ('b', 2)]
+    >>> list(paired("ab", [1]))
+    Traceback (most recent call last):
+    ValueError: zip() argument 2 is shorter than argument 1
+    """
+    return zip(*iterables, strict=True)
 
 
 def repeated(values: Iterable) -> list:

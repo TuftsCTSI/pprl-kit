@@ -186,6 +186,30 @@ def file_changes_outside_io() -> list[str]:
     return problems
 
 
+def zips_outside_paired() -> list[str]:
+    """Find every zip in pprl and its tools, outside paired.
+
+    Lists are paired through paired, which refuses lists of different
+    lengths, where zip would stop at the shortest without a word. The code
+    copied from other projects, in derived folders, is left as it is. Each
+    problem is reported as "file:line: call".
+    """
+    problems = []
+    for path in python_files("src/pprl_kit", "tools"):
+        relative = path.relative_to(SOURCE_ROOT).as_posix()
+        if "/derived/" in relative or relative == "src/pprl_kit/_shared.py":
+            continue
+        tree = ast.parse(read_text(path), filename=str(path))
+        problems.extend(
+            f"{relative}:{node.lineno}: {ast.unparse(node)[:60]}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "zip"
+        )
+    return problems
+
+
 def _changes_files(node: ast.Call, module: str) -> bool:
     """Tell whether a call in ``module`` changes a file or folder itself.
 
@@ -642,6 +666,16 @@ class TestMaintainability:
         """
         problems = file_changes_outside_io()
         assert not problems, "Files changed outside the I/O module:\n" + (
+            "\n".join(f"  {problem}" for problem in problems)
+        )
+
+    def test_zips_through_paired(self) -> None:
+        """Every list that pprl pairs with another goes through paired.
+
+        There is no zip, which would stop at the shortest list.
+        """
+        problems = zips_outside_paired()
+        assert not problems, "Lists zipped outside paired:\n" + (
             "\n".join(f"  {problem}" for problem in problems)
         )
 

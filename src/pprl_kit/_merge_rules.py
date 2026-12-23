@@ -30,6 +30,7 @@ from . import _messages as msg
 from . import _wording
 from ._dates import are_dates, as_dates
 from ._settings import value_texts, values_problem
+from ._shared import paired
 
 if TYPE_CHECKING:
     from ._wording import Message
@@ -87,7 +88,7 @@ def table_partitions(config: dict) -> dict[str, Any]:
     partitions = config.get("partitions")
     if not isinstance(partitions, dict):
         return {}
-    return dict(zip(value_texts(partitions), partitions.values(), strict=True))
+    return dict(paired(value_texts(partitions), partitions.values()))
 
 
 def column_rules(config: dict) -> list:

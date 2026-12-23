@@ -36,7 +36,7 @@ from pprl_kit._io import (
 )
 from pprl_kit._messages import Kind, Label
 from pprl_kit._schema import field_shares, field_types
-from pprl_kit._shared import STUDY_ID, is_number
+from pprl_kit._shared import STUDY_ID, is_number, paired
 from pprl_kit._ui import (
     ValidationContext,
     finish_progress,
@@ -203,7 +203,7 @@ def _sweep_thresholds(
     with silenced(), progress("link", steps):
         linked = _link.linked_at(hash_files, thresholds, workers)
     results = []
-    for t, linkages in zip(thresholds, linked, strict=True):
+    for t, linkages in paired(thresholds, linked):
         match_count = linkages["group_id"].nunique()
         row = {
             "threshold": t,

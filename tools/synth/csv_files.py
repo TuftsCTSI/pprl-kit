@@ -10,6 +10,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from pprl_kit._io import for_writing, make_folder
+from pprl_kit._shared import paired
 
 if TYPE_CHECKING:
     from _csv import Writer
@@ -128,7 +129,7 @@ def write_true_linkages_csv(
     ]
     linked = [
         (individual, recorded)
-        for individual, recorded in zip(individuals, groups, strict=True)
+        for individual, recorded in paired(individuals, groups)
         if len(recorded) > 1
     ]
     with for_writing(path) as handle:
