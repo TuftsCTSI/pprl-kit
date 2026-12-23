@@ -2005,6 +2005,13 @@ def prepared(text: str) -> dict:
 PACK = [
     setting_case("pack"),
     *pprl_cases("pack", PREPARED_FILE, skip=("pprl-other-kind",)),
+    *pprl_cases("pack", SENT_HASHES, skip=("pprl-other-kind",)),
+    Case(
+        "pack",
+        "gave its linkage file under the sent hash file's name",
+        msg.FILE_OTHER_KIND,
+        files={SENT_HASHES: copied(LINKAGE_FILE)},
+    ),
     Case(
         "pack",
         "gave its packed tables under the prepared file's name",

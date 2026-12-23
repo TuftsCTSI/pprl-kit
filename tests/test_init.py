@@ -18,7 +18,9 @@ from pprl_kit import _messages as msg
 from pprl_kit._io import write_text
 from pprl_kit._shared import HASH_COLUMNS, Member
 from tests.helpers import (
+    OTHER_BUILD_SHOWN,
     OTHER_CODE,
+    OTHER_INSTALL,
     OTHER_PACKAGES,
     PROJECT_SETTINGS,
     TEST_SET,
@@ -331,14 +333,15 @@ class TestRefusing:
         """A bad invitation stops init before anything is created.
 
         A bad invitation is one that is not an invitation, is damaged, has no
-        usable signing key, or is from another build.
+        usable signing key, or is from another build, which the message
+        names with how it was installed.
         """
         path = downloads / INVITATION
         valid = path.read_bytes()
         others = []
         for changes in (
             {"release": "0.0.1"},
-            {"code": OTHER_CODE},
+            {"code": OTHER_CODE, "install": OTHER_INSTALL},
             {"packages": OTHER_PACKAGES},
         ):
             rewrite_header(path, **changes)
@@ -353,6 +356,10 @@ class TestRefusing:
             settings = invitation.members[Member.SETTINGS] | {"signing": signing}
             write_again(path, {Member.SETTINGS: settings}, invitation.header)
             unusable.append(path.read_bytes())
+        for changed in ({"name": 5}, {"other": "x"}):
+            settings = invitation.members[Member.SETTINGS] | changed
+            write_again(path, {Member.SETTINGS: settings}, invitation.header)
+            unusable.append(path.read_bytes())
         for roles in ([], "site", ["site", "site"], ["coordinator", "site"], ["link"]):
             settings = invitation.members[Member.SETTINGS] | {"roles": roles}
             write_again(path, {Member.SETTINGS: settings}, invitation.header)
@@ -363,6 +370,7 @@ class TestRefusing:
             *((data, msg.BUNDLE_REASONS["not an invitation"]()) for data in unusable),
             (others[0], msg.BUNDLE_REASONS["release"]),
             *((data, msg.BUNDLE_REASONS["same release"]) for data in others[1:]),
+            (others[1], OTHER_BUILD_SHOWN),
         ):
             path.write_bytes(data)
             rc, output = _init(downloads)
