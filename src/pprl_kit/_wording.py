@@ -36,7 +36,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator
+    from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
 _section: str = ""
 # Whether a command on the project is running (see for_settings_writer)
@@ -162,7 +162,26 @@ _NOUN = re.compile(r"[A-Za-z][A-Za-z_ -]*\((s|es)\)")
 
 
 class _Formatter(string.Formatter):
-    """Like str.format, but also accepts a noun as a format (see ``counted``)."""
+    """Like str.format, but also accepts a noun as a format (see ``counted``).
+
+    A placeholder that the text uses may not be None, which would show as
+    "None". A value that the text does not use may be anything.
+
+    >>> _Formatter().format("{site}", site="site_a", log=None)
+    'site_a'
+    >>> _Formatter().format("{site}", site=None)
+    Traceback (most recent call last):
+    TypeError: The placeholder {site} has no value.
+    """
+
+    def get_value(
+        self, key: int | str, args: Sequence[object], kwargs: Mapping[str, object]
+    ) -> object:
+        value = super().get_value(key, args, kwargs)
+        if value is None:
+            problem = f"The placeholder {{{key}}} has no value."
+            raise TypeError(problem)
+        return value
 
     def format_field(self, value: object, format_spec: str) -> str:
         if _NOUN.fullmatch(format_spec):
@@ -224,6 +243,17 @@ def shown(value: object) -> str:
     if isinstance(value, dict):
         return "a block of settings"
     return str(value)
+
+
+def shown_listed(value: object) -> str:
+    """Format a value listed in a config, as ``shown`` does, for a message.
+
+    A listed value is never missing, so None is the null that the user wrote.
+
+    >>> shown_listed(None), shown_listed(True), shown_listed(2)
+    ('null', 'true', '2')
+    """
+    return "null" if value is None else shown(value)
 
 
 def written(value: object, longest: int) -> str:
