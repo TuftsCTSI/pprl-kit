@@ -159,14 +159,15 @@ def log_csv(path: Path, rows: int, columns: int, *, supplied: bool) -> None:
 def log_pprl_file(path: Path, pprl_file: PprlFile) -> None:
     """Log a pprl file that a command read.
 
-    Log the header's kind, build and random ids, the members' shapes, and
-    the files it was made from.
+    Log the header's kind, build and random ids, its members, and the files
+    it was made from. The header gives the shape of a table that is not
+    locked, so only such a member's rows and columns are logged.
     """
     header = pprl_file.header
     members = _wording.listed(
-        msg.INFO_MEMBER(
-            name=m["name"], rows=m.get("rows", 0), columns=len(m.get("columns", ()))
-        )
+        msg.INFO_MEMBER(name=m["name"], rows=m["rows"], columns=len(m["columns"]))
+        if "rows" in m
+        else m["name"]
         for m in header["members"]
     )
     inputs = _wording.listed(

@@ -815,14 +815,16 @@ def _counted(count: int, word: str) -> str:
 def _read_line(folder: Path, name: str) -> str:
     """Write the line the log gives the pprl file ``name`` in ``folder``, once read.
 
-    A member that the header gives no rows or columns has 0 of each.
+    A member that the header gives no rows or columns is logged by name alone.
     """
     path = folder / name
     pprl_file = _pprl_file.read(path, lazy=True)
     header = pprl_file.header
     members = _wording.listed(
-        f"{member['name']} {_counted(member.get('rows', 0), 'row')} × "
-        f"{_counted(len(member.get('columns', [])), 'column')}"
+        f"{member['name']} {_counted(member['rows'], 'row')} × "
+        f"{_counted(len(member['columns']), 'column')}"
+        if "rows" in member
+        else member["name"]
         for member in header["members"]
     )
     made_from = _wording.listed(
@@ -891,7 +893,9 @@ class TestReadLogged:
             "outbox/link/site_a.hashes.pprl",
         ]
         expected = [_read_line(tmp_path, name) for name in names]
-        # Some have a set of bundles and some not, and some are made from others.
+        # Some have a set of bundles and some not, some are made from others,
+        # and some have members with no shape to log.
+        assert any(" · key · " in line for line in expected), expected
         assert any(" · made from " in line for line in expected), expected
         assert any(" · bundle set " not in line for line in expected), expected
         rc, output = run_in(tmp_path, ["pack"])
