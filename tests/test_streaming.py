@@ -153,7 +153,9 @@ def _written(path: Path, members: dict) -> None:
         Member.STUDY_IDS: pd.DataFrame({"person_id": ["1"], "study_id": ["1"]}),
         Member.NOT_HASHED: pd.DataFrame({"person_id": [], "group_id": []}, dtype=str),
     }
-    _pprl_file.write(path, "prepared", needed | members, provenance=provenance())
+    _pprl_file.write(
+        path, "prepared", needed | members, provenance=provenance("site_a")
+    )
 
 
 class TestPprlFileStreaming:

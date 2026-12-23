@@ -236,7 +236,7 @@ def _nested(depth: int) -> list:
     """Make an ``inputs`` list nested ``depth`` levels deep, one input per level."""
     inputs = []
     for _ in range(depth):
-        inputs = [{"kind": "prepared", "id": ID, "site": None, "inputs": inputs}]
+        inputs = [{"kind": "prepared", "id": ID, "site": "site_a", "inputs": inputs}]
     return inputs
 
 
@@ -256,6 +256,8 @@ BROKEN = {
     "id in braces": _set("id", "{" + ID + "}", _header),
     "bundle set not an id": _set("bundle_set", "other", _header),
     "project not an id": _set("project", "other", _header),
+    "no site for a site's file": _set("site", None, _header),
+    "no site for a site's input": _set("site", None, _input),
     "site with a space": _set("site", "site a", _header),
     "site named for a device": _set("site", "con", _header),
     "site name too long": _set("site", "x" * (LONGEST + 1), _header),
@@ -345,16 +347,16 @@ class TestBrokenHeaders:
         _assert_reads(_framed(tmp_path / "valid.pprl", header, parts))
 
     @pytest.mark.parametrize(
-        ("key", "value"),
+        ("key", "value", "kind"),
         [
-            ("site", None),
-            ("site", "x" * LONGEST),
-            ("release", "1!3.0.0rc1.dev0+local-1"),
-            ("install", None),
-            ("install", {"kind": "new kind", "source": "new source"}),
-            ("created", "2026-11-16T15:15:02+00:00"),
-            ("inputs", []),
-            ("inputs", _nested(MAX_LINEAGE)),
+            ("site", None, "bundle"),
+            ("site", "x" * LONGEST, "linkage"),
+            ("release", "1!3.0.0rc1.dev0+local-1", "linkage"),
+            ("install", None, "linkage"),
+            ("install", {"kind": "new kind", "source": "new source"}, "linkage"),
+            ("created", "2026-11-16T15:15:02+00:00", "linkage"),
+            ("inputs", [], "linkage"),
+            ("inputs", _nested(MAX_LINEAGE), "linkage"),
         ],
         ids=[
             "no site",
@@ -367,9 +369,12 @@ class TestBrokenHeaders:
             "deepest inputs",
         ],
     )
-    def test_allowed(self, tmp_path: Path, key: str, value: object) -> None:
-        """Values that a header may hold are not refused."""
-        header, parts = _valid(tmp_path)
+    def test_allowed(self, tmp_path: Path, key: str, value: object, kind: str) -> None:
+        """Values that a header of ``kind`` may hold are not refused.
+
+        A bundle may belong to no single site, as an agent's does.
+        """
+        header, parts = _valid(tmp_path, kind)
         header[key] = value
         path = _framed(tmp_path / "allowed.pprl", header, parts)
         for read in (
@@ -438,7 +443,9 @@ class TestBrokenHeaders:
         """A CSV member with no rows is well formed."""
         frame = pd.DataFrame({"study_id": [], "hash": []}, dtype=str)
         path = tmp_path / "empty.pprl"
-        _pprl_file.write(path, "hashes", {"hashes": frame}, provenance=provenance())
+        _pprl_file.write(
+            path, "hashes", {"hashes": frame}, provenance=provenance("site_a")
+        )
         _assert_reads(path)
 
     @pytest.mark.parametrize(
