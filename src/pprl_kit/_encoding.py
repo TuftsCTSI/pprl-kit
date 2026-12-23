@@ -131,7 +131,9 @@ def _least_length(share_sets: list) -> int:
     >>> _least_length([{"a": {}, "b": {}}]), _least_length([dict.fromkeys(range(9))])
     (64, 72)
     """
+    # pragma: no mutate start, any default below 8 fields gives HASH_LENGTH_MIN
     return max(HASH_LENGTH_MIN, 8 * max(map(len, share_sets), default=0))
+    # pragma: no mutate end
 
 
 def _check_bits(ctx: ValidationContext, value: object, least: int) -> None:
@@ -171,7 +173,7 @@ def _is_bit_count(value: object) -> TypeGuard[int]:
     return (
         is_whole_number(value)
         and HASH_LENGTH_MIN <= value <= HASH_LENGTH_MAX
-        and value & (value - 1) == 0
+        and value.bit_count() == 1
     )
 
 
@@ -206,7 +208,15 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
     Its ``field`` must be in every one of ``share_sets``, and be required
     for hashing in each (see ``_salt_field_problems``). Its ``length`` must
     be a whole number from 1 to RECORD_SALT_LENGTH_MAX, or None for the
-    field's whole value. A ``text`` field takes only None.
+    field's whole value. A ``text`` field takes only None. A length that is
+    not allowed is reported once, whatever the field.
+
+    >>> from ._ui import ValidationContext
+    >>> ctx = ValidationContext()
+    >>> text = {"type": "text", "required_for_hashing": True}
+    >>> _check_record_salt(ctx, {"field": "name", "length": 0}, [{"name": text}])
+    >>> len(ctx.rows)
+    1
     """
     if value is None:
         return
@@ -388,7 +398,9 @@ def _salted_records(rows: pd.DataFrame, settled: Encoding) -> dict:
     records are in one group, with no salt. With one, each record's salt is
     a zero byte followed by the record's own salt value.
     """
+    # pragma: no mutate start, an index of None leaves it out as False does
     records = list(rows[list(settled.fields)].itertuples(index=False, name=None))
+    # pragma: no mutate end
     if settled.record_salt is None:
         return {None: (range(len(records)), records)}
     groups = {}
@@ -544,32 +556,38 @@ def _dice_tiles(
     one + bits set in the other), and 0 when neither has any bit set.
     """
     words0, words1 = _words(rows0), _words(rows1)
-    counts0 = np.bitwise_count(words0).sum(axis=1, dtype=np.int64)
-    counts1 = np.bitwise_count(words1).sum(axis=1, dtype=np.int64)
+    counts0 = np.bitwise_count(words0).sum(axis=1)
+    counts1 = np.bitwise_count(words1).sum(axis=1)
     # Sorting both by their count of set bits gives each tile a narrow range
-    # of counts, so more tiles can be skipped.
+    # of counts, so more tiles can be skipped. Only the speed depends on how
+    # they are sorted and how large the tiles are, since every pair is
+    # sorted again (see _candidate_pairs).
+    # pragma: no mutate start, only the speed depends on these
     order0 = np.argsort(counts0, kind="stable")
     order1 = np.argsort(counts1, kind="stable")
     sorted1 = counts1[order1]
     width = words0.shape[1]
     tile0 = max(1, min(_TILE_ROWS, _TILE_WORDS // max(1, width)))
     tile1 = max(1, _TILE_WORDS // max(1, width * tile0))
+    # pragma: no mutate end
     for start0 in range(0, len(order0), tile0):
         at0 = order0[start0 : start0 + tile0]
         block0 = words0[at0]
         low, high = _possible_counts(counts0[at0], threshold)
-        first = int(np.searchsorted(sorted1, low, side="left"))
+        first = int(np.searchsorted(sorted1, low))
+        # pragma: no mutate start, the range is a bit wider than any count reached
         last = int(np.searchsorted(sorted1, high, side="right"))
+        # pragma: no mutate end
         for start1 in range(first, last, tile1):
             at1 = order1[start1 : min(start1 + tile1, last)]
             both = np.bitwise_and(block0[:, None, :], words1[at1][None, :, :])
-            shared = np.bitwise_count(both).sum(axis=2, dtype=np.int64)
+            shared = np.bitwise_count(both).sum(axis=2)
             total = counts0[at0][:, None] + counts1[at1][None, :]
             sims = np.divide(
-                (2 * shared).astype(np.float64),
-                total.astype(np.float64),
+                2 * shared,
+                total,
                 out=np.zeros(shared.shape),
-                where=total > 0,
+                where=total > 0,  # pragma: no mutate, 1 bit in all shares none
             )
             yield at0, at1, sims
 
@@ -577,7 +595,9 @@ def _dice_tiles(
 def _words(rows: np.ndarray) -> np.ndarray:
     """View ``rows`` as 64-bit words, or as bytes if a row is not whole words."""
     rows = np.ascontiguousarray(rows)
+    # pragma: no mutate start, only the speed depends on the size of a word
     return rows.view(np.uint64 if rows.shape[1] % 8 == 0 else np.uint8)
+    # pragma: no mutate end
 
 
 def _possible_counts(counts: np.ndarray, threshold: float) -> tuple[float, float]:
@@ -588,10 +608,12 @@ def _possible_counts(counts: np.ndarray, threshold: float) -> tuple[float, float
     t > 0 with a row of p × t / (2 - t) to p × (2 - t) / t bits. The range
     is widened by one bit at each end, so that rounding never drops a pair.
     """
+    # pragma: no mutate start, a wider range only compares more pairs
     if threshold <= 0:
         return -np.inf, np.inf
     low, high = int(counts.min()), int(counts.max())
     return low * threshold / (2 - threshold) - 1, high * (2 - threshold) / threshold + 1
+    # pragma: no mutate end
 
 
 # ---------------------------------------------------------------------------
@@ -600,11 +622,18 @@ def _possible_counts(counts: np.ndarray, threshold: float) -> tuple[float, float
 
 
 def _bit_shares(hashes: list[bitarray]) -> np.ndarray:
-    """Return the share of a site's ``hashes`` that set each bit."""
+    """Return the share of a site's ``hashes`` that set each bit.
+
+    >>> _bit_shares([bitarray("11000000"), bitarray("10000001")]).tolist()
+    [1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5]
+    """
     counts = 0
+    # pragma: no mutate start, strict is False by default, and numpy takes any
+    # negative length as -1
     for chunk in itertools.batched(hashes, _BIT_CHUNK, strict=False):
         rows = np.frombuffer(b"".join(chunk), np.uint8).reshape(len(chunk), -1)
-        counts = counts + np.unpackbits(rows, axis=1).sum(axis=0, dtype=np.int64)
+        # pragma: no mutate end
+        counts = counts + np.unpackbits(rows, axis=1).sum(axis=0)
     return np.asarray(counts / len(hashes))
 
 
@@ -625,6 +654,11 @@ def bit_correlations(hashes: list[list[bitarray]]) -> dict:
     `record_salt` with many values spreads each bigram over different bits,
     and folding a very full hash leaves every bit set about equally often.
     Either can hide the agreement between sites that share a secret.
+
+    >>> one = [bitarray("11000000")] * SAME_SECRET_RECORDS
+    >>> half = one[:500] + [bitarray("10100000")] * 500
+    >>> bit_correlations([one, half, one[1:]])
+    {(0, 1): 0.816, (0, 2): None, (1, 2): None}
     """
     shares = [_bit_shares(h) if len(h) >= SAME_SECRET_RECORDS else None for h in hashes]
     found = {}
@@ -642,5 +676,8 @@ def same_secret(correlation: float | None) -> bool:
 
     See ``bit_correlations``. A correlation of None shows nothing, so it is
     not held against them.
+
+    >>> [same_secret(c) for c in (None, SAME_SECRET, SAME_SECRET - 0.001)]
+    [True, True, False]
     """
     return correlation is None or correlation >= SAME_SECRET

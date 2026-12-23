@@ -44,7 +44,7 @@ from ._inputs import (
 )
 from ._io import display_name, for_writing_together
 from ._messages import Label
-from ._shared import GROUP_ID, LINKAGE_COLUMNS, STUDY_ID, Member, Role, paired, present
+from ._shared import GROUP_ID, STUDY_ID, Member, Role, paired, present
 from ._ui import (
     ValidationContext,
     advance,
@@ -131,7 +131,9 @@ def _datasets_of(rows: np.ndarray, sizes: list[int]) -> list[np.ndarray]:
 def _hashes_in_process(hashes: list[list[bitarray]]) -> list[np.ndarray]:
     """Pack each file's hashes in this process (see _datasets_of)."""
     sizes, nbytes = _layout(hashes)
+    # pragma: no mutate start, every byte is written, so numpy may make the buffer
     rows = _rows(bytearray(sum(sizes) * nbytes), sizes, nbytes)
+    # pragma: no mutate end
     _fill_rows(hashes, rows)
     return _datasets_of(rows, sizes)
 
@@ -192,16 +194,16 @@ def work(sizes: list[int], *, summary: bool, writing: bool) -> list:
     is ``writing`` writes linkage files.
     """
     records = sum(sizes)
-    return [
-        (msg.STEP_COMPARING, comparisons(sizes)),
-        (msg.STEP_GROUPING, GROUPING_PAIRS_PER_RECORD * records),
-        *([(msg.STEP_BEST_SCORES, _sampled_pairs(sizes))] if summary else []),
-        *(
-            [(msg.STEP_WRITING_LINKAGE, WRITING_PAIRS_PER_RECORD * records)]
-            if writing
-            else []
-        ),
-    ]
+    # pragma: no mutate start, these shares of the time only move the progress bar
+    grouping = GROUPING_PAIRS_PER_RECORD * records
+    writing_linkage = WRITING_PAIRS_PER_RECORD * records
+    # pragma: no mutate end
+    steps = [(msg.STEP_COMPARING, comparisons(sizes)), (msg.STEP_GROUPING, grouping)]
+    if summary:  # pragma: no mutate, a step planned but not taken is only shown
+        steps.append((msg.STEP_BEST_SCORES, _sampled_pairs(sizes)))
+    if writing:
+        steps.append((msg.STEP_WRITING_LINKAGE, writing_linkage))
+    return steps
 
 
 @contextlib.contextmanager
@@ -280,9 +282,14 @@ def _candidate_pairs(
     order = np.lexsort((r1, r0, d1, d0, np.negative(sims)))
     return (
         array("d", sims[order].tobytes()),
-        (array("I", d0[order].tobytes()), array("I", d1[order].tobytes())),
-        (array("I", r0[order].tobytes()), array("I", r1[order].tobytes())),
+        (_numbers(d0[order]), _numbers(d1[order])),
+        (_numbers(r0[order]), _numbers(r1[order])),
     )
+
+
+def _numbers(values: np.ndarray) -> array:
+    """Copy ``values``, of numpy's type uintc, into an array of the same type."""
+    return array("I", values.tobytes())  # pragma: no mutate, each is below 2**31
 
 
 # The chain rule: two groups of linked records join when at least this share
@@ -301,7 +308,7 @@ def link(
     sites: list[str] | None = None,
     *,
     summary: bool,
-    provenance: dict | None = None,
+    provenance: dict,
     delete_hashes: bool,
     delete_key: bool,
     linkage_files: bool,
@@ -338,11 +345,9 @@ def link(
         of best scores (see ``_log_quality``). It is logged only, and the
         receipt carries it to the coordinator. It holds only counts, never a
         record.
-    provenance : dict, optional
+    provenance : dict
         The ``project`` and ``bundle_set`` that every hash file must belong
-        to, and that the linkage files are written for. Without it, any
-        files are linked, and the linkage files are written for the first
-        hash file's provenance.
+        to, and that the linkage files are written for.
     delete_hashes : bool
         Whether to delete every hash file once every output is written, as
         pprl link does in the link agent's workspace. A link that stops
@@ -364,8 +369,9 @@ def link(
     bundle : str, optional
         Filename of the link agent's bundle (in data_folder), which is opened
         with the private key. It holds each site's public key, and each
-        site's linkage file is locked to it. It is needed with
-        ``private_key``. Without either, the linkage files are not locked.
+        site's linkage file is locked to it. It is read only with
+        ``private_key``, which needs it. Without them, the linkage files are
+        not locked.
 
     Returns
     -------
@@ -389,7 +395,7 @@ def link(
     """
     ctx = ValidationContext()
     check_number_in_range(ctx, Label.THRESHOLD, msg.THRESHOLD_INVALID, threshold)
-    workers = check_workers(ctx, workers)
+    workers = check_workers(ctx, workers)  # pragma: no mutate, only the speed
     linkage_paths = (
         _linkage_outputs(ctx, outputs, hashes, output_folder) if linkage_files else []
     )
@@ -404,13 +410,13 @@ def link(
             provenance=provenance,
         )
     link_bundle = None
-    if private_key is not None or bundle is not None:
+    if private_key is not None:
         link_bundle = opened_bundle(
             ctx,
             bundle,
             private_file,
             data_folder,
-            provenance or {},
+            provenance,
             role=Role.LINK,
             check=lambda opened: _check_site_keys(
                 opened, sites if linkage_files else []
@@ -433,13 +439,10 @@ def link(
     files = [present(hash_file.file) for hash_file in hash_files]
     site_values = [hash_file.site for hash_file in hash_files]
     valid_hashes = [hash_file.hashes for hash_file in hash_files]
-    provenance = provenance or {
-        "project": files[0].header["project"],
-        "bundle_set": files[0].header["bundle_set"],
-    }
-
     sizes = [len(h) for h in valid_hashes]
+    # pragma: no mutate start, only the summary reads them, so this saves time only
     correlations = _encoding.bit_correlations(valid_hashes) if summary else {}
+    # pragma: no mutate end
     plan_steps(work(sizes, summary=summary, writing=linkage_files))
     stoppable("link", comparisons(sizes))
     [(candidate_pairs, groups, best)] = _grouped(
@@ -492,7 +495,8 @@ def _linkage_outputs(
 ) -> list[Path] | None:
     """Check where each site's linkage file goes: one for each of ``hashes``.
 
-    None of the files may exist yet. Return their paths, in order, or None.
+    None of the files may exist yet. Return their paths, in order, or None
+    if ``outputs`` is not a list of one name for each hash file.
     """
     count = len(hashes) if isinstance(hashes, list) else None
     if not isinstance(outputs, list) or (count is not None and len(outputs) != count):
@@ -504,8 +508,8 @@ def _linkage_outputs(
         check_output(ctx, Label.OUTPUT_FILE, "outputs", name, output_folder)
         for name in outputs
     ]
-    found = [path for path in paths if path is not None]
-    return found if len(found) == len(paths) else None
+    # A path that is None has failed in ``ctx``, so the paths are not used.
+    return [path for path in paths if path is not None]
 
 
 def _grouped(
@@ -538,7 +542,7 @@ def _grouped(
             step(msg.STEP_GROUPING)
             candidate_pairs = _at_least(every_pair, threshold)
             groups = _solved(candidate_pairs)
-            best = None
+            best = None  # pragma: no mutate, read only with a sample
             if sample:
                 step(msg.STEP_BEST_SCORES, _sampled_pairs(sizes))
                 best = _sampled_best(compare, sizes, groups, workers)
@@ -551,23 +555,29 @@ def _at_least(candidate_pairs: tuple, threshold: float) -> tuple:
 
     The pairs are sorted by similarity, highest first (see _candidate_pairs),
     so these are the pairs at the start.
+
+    >>> sims = array("d", [0.9, 0.8, 0.7])
+    >>> pairs = (sims, ([0, 0, 0], [1, 1, 1]), ([0, 1, 2], [0, 1, 2]))
+    >>> sims, _, (records, _) = _at_least(pairs, 0.8)
+    >>> sims.tolist(), records
+    ([0.9, 0.8], [0, 1])
     """
     sims, (d0, d1), (r0, r1) = candidate_pairs
-    kept = int(np.count_nonzero(np.frombuffer(sims, np.float64) >= threshold))
+    kept = int(np.count_nonzero(np.frombuffer(sims) >= threshold))
     return sims[:kept], (d0[:kept], d1[:kept]), (r0[:kept], r1[:kept])
 
 
 def _solved(candidate_pairs: tuple) -> list:
-    """Link the ``candidate_pairs`` into groups, and keep those of two or more records.
+    """Link the ``candidate_pairs`` into groups of two or more records.
 
     The solver returns groups in an order that depends on how its groups
     merged. Sort records within each group, then the groups themselves, so
     that each group's number depends only on its records.
     """
     groups = probabilistic_greedy_solve(
-        candidate_pairs, merge_threshold=CHAIN_AGREEMENT, deduplicated=True
+        candidate_pairs, merge_threshold=CHAIN_AGREEMENT
     )
-    return sorted(tuple(sorted(group)) for group in groups if len(group) > 1)
+    return sorted(tuple(sorted(group)) for group in groups)
 
 
 def _group_numbers(groups: list, sizes: list[int]) -> list[np.ndarray]:
@@ -577,7 +587,9 @@ def _group_numbers(groups: list, sizes: list[int]) -> list[np.ndarray]:
     in its order.
     """
     numbers, datasets, records = _quality.group_members(groups)
+    # pragma: no mutate start, numpy's own integer type holds the numbers too
     places = [np.full(size, -1, np.int64) for size in sizes]
+    # pragma: no mutate end
     for dataset, found in enumerate(places):
         at = datasets == dataset
         found[records[at]] = numbers[at]
@@ -596,7 +608,9 @@ def _group_ids(hash_files: list[HashFile], groups: list) -> list[np.ndarray]:
         unlinked = found < 0
         found[unlinked] = np.arange(count, count + int(unlinked.sum()))
         count += int(unlinked.sum())
+    # pragma: no mutate start, only how numpy holds the ids depends on the type
     ids = np.array(_locking.group_ids(count), dtype=object)
+    # pragma: no mutate end
     return [ids[found] for found in places]
 
 
@@ -605,6 +619,8 @@ def _study_id_order(study_ids: pd.Series) -> pd.Series:
 
     >>> list(_study_id_order(pd.Series(["10", "9"])))
     [10, 9]
+    >>> list(_study_id_order(pd.Series(["10", "b"])))
+    ['10', 'b']
     """
     numbers = pd.to_numeric(study_ids, errors="coerce")
     return study_ids if numbers.isna().any() else numbers
@@ -661,13 +677,13 @@ def _linkage_rows(hash_files: list[HashFile], groups: list) -> list[pd.DataFrame
     """Return each site's linkage rows, as its linkage file's member holds them.
 
     Each gives every one of the site's study_ids its group id (see
-    _group_ids), in study_id order.
+    _group_ids), in study_id order. The study_ids are unique, so no sort
+    order of equal values is needed.
     """
     return [
         pd.DataFrame(
-            {STUDY_ID: hash_file.rows[STUDY_ID].to_numpy(), GROUP_ID: ids},
-            columns=list(LINKAGE_COLUMNS),
-        ).sort_values(STUDY_ID, key=_study_id_order, kind="stable")
+            {STUDY_ID: hash_file.rows[STUDY_ID].to_numpy(), GROUP_ID: ids}
+        ).sort_values(STUDY_ID, key=_study_id_order)
         for hash_file, ids in paired(hash_files, _group_ids(hash_files, groups))
     ]
 
@@ -677,9 +693,16 @@ def _linked(linkages: list[pd.DataFrame], sites: list[str]) -> pd.DataFrame:
 
     Return one row for each record whose group holds records at two or more
     of the sites, with the columns group_id, site and study_id.
+
+    >>> a = pd.DataFrame({"study_id": ["1", "2"], "group_id": ["g", "h"]})
+    >>> b = pd.DataFrame({"study_id": ["5"], "group_id": ["g"]})
+    >>> _linked([a, b], ["x", "y"])
+      group_id site study_id
+    0        g    x        1
+    1        g    y        5
     """
     frames = [rows.assign(site=site) for rows, site in paired(linkages, sites)]
-    rows = pd.concat(frames, ignore_index=True)[[GROUP_ID, "site", STUDY_ID]]
+    rows = pd.concat(frames)[[GROUP_ID, "site", STUDY_ID]]
     return rows[rows.duplicated(GROUP_ID, keep=False)].reset_index(drop=True)
 
 
@@ -689,7 +712,9 @@ def sweep_work(sizes: list[int], thresholds: int) -> list:
     One comparison serves every one of the ``thresholds``, each of which is
     then grouped.
     """
+    # pragma: no mutate start, this share of the time only moves the progress bar
     grouping = (msg.STEP_GROUPING, GROUPING_PAIRS_PER_RECORD * sum(sizes))
+    # pragma: no mutate end
     return [(msg.STEP_COMPARING, comparisons(sizes)), *[grouping] * thresholds]
 
 
@@ -720,12 +745,23 @@ def _sampled_best(
     sampled record, find its best score at the other site, and whether it
     is linked to a record there. Return {(site, other): (records, scores,
     linked)}.
+
+    >>> from bitarray import bitarray
+    >>> one, other = bitarray("10" * 32), bitarray("01" * 32)
+    >>> hashes = [[one], [other] * 7 + [one]]
+    >>> with _comparing(hashes, 1) as compare:
+    ...     best = _sampled_best(compare, [1, 8], [((0, 0), (1, 7))], 1)
+    >>> records, scores, linked = best[(1, 0)]
+    >>> records.tolist() == list(range(8)), scores.tolist()[-2:], linked.tolist()[-2:]
+    (True, [0.0, 1.0], [False, True])
     """
     places = _group_numbers(groups, sizes)
     # held[g, d] tells whether group g has a record in dataset d. The last
     # row, which group number -1 picks, is for the records in no group.
     numbers, datasets, _ = _quality.group_members(groups)
+    # pragma: no mutate start, any spare rows stay False, as that last one does
     held = np.zeros((len(groups) + 1, len(sizes)), bool)
+    # pragma: no mutate end
     held[numbers, datasets] = True
     rng = np.random.default_rng()
     best = {}
@@ -777,13 +813,15 @@ def best_scores(
         return best
     # Make chunks of at least chunk_comparisons, and a few per worker. Each
     # chunk sends the sample's record numbers to its worker.
+    # pragma: no mutate start, only the speed depends on the size of a chunk
     rows = max(1, chunk_comparisons // len(records), -(-size // (4 * workers)))
+    # pragma: no mutate end
     starts = range(0, size, rows)
     for start, found in paired(
         starts,
         compare(
             _best_chunk,
-            repeat(first, len(starts)),
+            repeat(first),
             repeat(records),
             repeat(second),
             starts,

@@ -33,6 +33,7 @@ from tests.helpers import (
     call_kwargs,
     cli_in,
     hash_records,
+    hash_rows,
     linkage_names,
     linkage_rows,
     locked_copy,
@@ -42,6 +43,7 @@ from tests.helpers import (
     provenance,
     recipient_key_pair,
     records_name,
+    reheader,
     run_scenario,
     save_public_keys,
     strip_ansi,
@@ -50,6 +52,7 @@ from tests.helpers import (
     write_agent_key_pair,
     write_bundle,
     write_bundle_file,
+    write_locked_hashes,
     write_locked_linkage,
     write_locked_tables,
     write_packed,
@@ -369,9 +372,9 @@ def repacked(
     """Make file bytes by rewriting the workspace's pprl file ``name`` with changes.
 
     Its ``member`` (by default its only CSV member) is passed through
-    ``change``. A tables file's tables and a linkage file's rows are
-    locked, so they are unlocked, changed and locked again, as pprl pack
-    and pprl link lock them. ``header`` replaces
+    ``change``. A tables file's tables, a linkage file's rows and a hash
+    file's hashes are locked, so they are unlocked, changed and locked
+    again, as pprl pack, pprl link and pprl hash lock them. ``header`` replaces
     any of the header's project, set, site, kind or build. Only a
     deliberate edit could produce such a file.
     """
@@ -400,6 +403,18 @@ def repacked(
                 provenance=written,
                 inputs=original.header["inputs"],
             )
+            result = staged.read_bytes()
+            staged.unlink()
+            return result
+        if original.locked and written["kind"] == "hashes":
+            rows = hash_rows(original)
+            write_locked_hashes(
+                staged,
+                rows if change is None else change(rows),
+                provenance=written,
+                inputs=original.header["inputs"],
+            )
+            reheader(staged, _pprl_file.read_header(staged) | header)
             result = staged.read_bytes()
             staged.unlink()
             return result

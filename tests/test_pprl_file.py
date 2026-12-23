@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 
 from pprl_kit import _messages as msg
-from pprl_kit import _pprl_file
+from pprl_kit import _pprl_file, _wording
 from pprl_kit._io import BLOCK, write_text
 from pprl_kit._names import LONGEST
 from pprl_kit._people import MOST_SITES
@@ -449,6 +449,29 @@ class TestBrokenHeaders:
         )
         _assert_reads(path)
 
+    def test_no_columns(self, tmp_path: Path) -> None:
+        """A CSV member with no columns is damaged, as it would have no header row.
+
+        This holds even for a member that the file does not need.
+        """
+        header, parts = _valid(tmp_path)
+        other = {"name": "other", "type": "csv", "rows": 0, "columns": []}
+        header["members"].append(other)
+        _assert_damaged(_framed(tmp_path / "broken.pprl", header, [*parts, b""]))
+
+    def test_name_supplied(self, tmp_path: Path) -> None:
+        """A message names the file, withheld from the log if the user supplied it."""
+        path = _framed(tmp_path / "broken.pprl", b"{", [])
+        readers = {
+            False: lambda: _pprl_file.read(path),
+            True: lambda: _pprl_file.read(path, supplied=True),
+        }
+        for withheld, reader in readers.items():
+            with pytest.raises(PprlFileError) as problem:
+                reader()
+            logged = _wording.logged(str(problem.value))
+            assert (path.name not in logged) == withheld, logged
+
     @pytest.mark.parametrize(
         "data",
         [b"[]", b"1", b"null", b'"text"', b"{", b"\xff", b"[" * 200_000],
@@ -511,16 +534,25 @@ class TestMemberReading:
         path = _framed(tmp_path / "bundle.pprl", bundle, parts)
         self._damaged(lambda: _pprl_file.read(path).chunks(Member.KEY, 1))
 
-    def test_other_rows(self, tmp_path: Path) -> None:
-        """A CSV member with other rows than its header says is damaged.
+    @pytest.mark.parametrize("change", ["rows", "columns"])
+    def test_not_as_described(self, tmp_path: Path, change: str) -> None:
+        """A CSV member with other rows, or columns in another order, is damaged.
 
-        A lazy read finds this only once the member is read.
+        A lazy read finds this only once the member is read, and a whole read
+        at once.
         """
         header, parts = _valid(tmp_path)
-        header["members"][0]["rows"] += 1
+        described = header["members"][0]
+        if change == "rows":
+            described["rows"] += 1
+        else:
+            described["columns"].reverse()
         path = _framed(tmp_path / "rows.pprl", header, parts)
         pprl_file = _pprl_file.read(path, lazy=True)
         self._damaged(lambda: pprl_file.chunks(Member.LINKAGE, 1))
+        with pytest.raises(PprlFileError) as problem:
+            _pprl_file.read(path)
+        assert shows(msg.FILE_DAMAGED, str(problem.value))
 
     def test_cut_short_since_read(self, tmp_path: Path) -> None:
         """A file cut short after it was read is damaged when a member is read."""
@@ -911,11 +943,20 @@ class TestRoundTrip:
     """A pprl file reads back as it was written."""
 
     def test_every_kind(self, written: list[Path]) -> None:
-        """Every kind of file pprl writes reads back."""
+        """Every kind of file pprl writes reads back.
+
+        Its first line says, as text, what kind of file it is and which
+        release of pprl wrote it.
+        """
         kinds = set()
         for path in written:
             _assert_reads(path)
-            kinds.add(_pprl_file.read_header(path)["kind"])
+            header = _pprl_file.read_header(path)
+            kinds.add(header["kind"])
+            first = path.read_bytes().partition(b"\n")[0].decode("ascii") + "\n"
+            assert first == FIRST_LINE.format(
+                kind=header["kind"], release=header["release"]
+            )
         assert kinds == set(KINDS)
 
     def test_lineage_within_the_limit(self, written: list[Path]) -> None:

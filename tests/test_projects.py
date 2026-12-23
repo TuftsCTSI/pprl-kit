@@ -950,6 +950,7 @@ def _counted_in_receipts(flow: Flow) -> None:
     sites = len(flow.sites)
     linkage = _receipt_facts(flow, flow.protocol.holder("link"))["link"]["linkage"]
     assert len(linkage["pairs"]) == sites * (sites - 1) // 2, linkage
+    assert "findings" not in linkage, "The data line holds no finding's wording"
     assert sum(linkage["best"]) > 0, linkage
     linked = {int(n): count for n, count in linkage["groups_by_sites"].items()}
     assert set(linked) == set(range(1, sites + 1)), linked

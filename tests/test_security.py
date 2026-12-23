@@ -318,6 +318,7 @@ class TestSecurity:
                 hashes=[hashes_x.name, hashes_y.name],
                 threshold=0.95,
                 outputs=["x.linkage.pprl", "y.linkage.pprl"],
+                provenance=provenance(),
                 summary=True,
                 **call_kwargs(tmp_path),
                 delete_hashes=False,

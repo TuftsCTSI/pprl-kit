@@ -2464,8 +2464,12 @@ class TestMerged:
 
     @pytest.fixture(autouse=True)
     def small_chunks(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Encrypt in small chunks, so that every test table takes several."""
+        """Encrypt and write in small chunks, so that every test table takes several.
+
+        Each table's CSV is made and checked a few rows at a time.
+        """
         monkeypatch.setattr(_locking, "CHUNK", SMALL_CHUNK)
+        monkeypatch.setattr(_locking, "CHUNK_ROWS", 5)
 
     def _refused(
         self, merged: Path, private: PprlFile, says: Message = msg.FILE_DAMAGED

@@ -99,9 +99,11 @@ def _listing(files: list[tuple[str, int]], known: set[str]) -> str:
     The numbers are right-aligned, and their units follow them. A name not in
     ``known`` belongs to the user (see ``_named``).
     """
-    sizes = [_wording.size(size).split(" ") for _, size in files]
+    sizes = [_wording.size(size).split() for _, size in files]
+    # pragma: no mutate start, a workspace holds its marker, so files is never empty
     name_width = max((len(name) for name, _ in files), default=0)
     number_width = max((len(number) for number, _ in sizes), default=0)
+    # pragma: no mutate end
     return "\n".join(
         _named(name, known, f"{name:<{name_width}}")
         + f"  {number:>{number_width}} {unit}"
@@ -135,7 +137,9 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
     Each table's CSV file in a folder of tables is listed too. If the marker
     cannot be read, no role-specific names are included.
     """
+    # pragma: no mutate start, the outbox is listed only if a link replaces it
     known = {_workspace.MARKER_NAME, "outbox"}
+    # pragma: no mutate end
     if marker is None:
         return known
     known.add(marker.log_name)
@@ -149,14 +153,18 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
         return known
     known.add(marker.bundle_name)
     site = marker.site
+    # pragma: no mutate start, _project_files also names a coordinator's own key
     names = [FILES["public_key"].written(marker.name, marker.roles)]
+    # pragma: no mutate end
     for role in marker.roles:
         if role not in ROLE_FILES:
             continue
         files = ROLE_FILES[role]
         every = (*files.reads, *files.writes, *files.uploads, *files.downloads)
         names += [
-            FILES["private_key"].named(owner_name(role, site)),
+            FILES["private_key"].named(
+                owner_name(role, site)  # pragma: no mutate, a site's inputs name it too
+            ),
             *(
                 name
                 for key in files.uploads
@@ -236,7 +244,9 @@ def _written(file: File, site: str | None, settings: dict) -> list[str]:
     An agent that writes a copy for each site keeps every copy, each in the
     outbox folder of its site.
     """
+    # pragma: no mutate start, no site sends a copy of a file to each site
     if file.sent_to == SITE and site is None:
+        # pragma: no mutate end
         return [file.written(s) for s in file.sites(settings)]
     return [file.written(site)]
 
@@ -269,16 +279,24 @@ def _settings(folder: Path, marker: Marker | None) -> dict | None:
     """
     if marker is None:
         return {}
-    settings: dict = {}
-    if Role.COORDINATOR in marker.roles:
-        with contextlib.suppress(ConfigError, OSError):
-            settings |= read_config(folder / PROJECT_FILE)
-    for role in marker.roles:
-        if role == Role.COORDINATOR:
-            continue
+    settings = _project(folder) if Role.COORDINATOR in marker.roles else {}
+    for role in _key_roles(marker):
         with contextlib.suppress(WorkspaceError):
             settings |= workspace_bundle(marker, folder, role) or {}
     return settings
+
+
+def _project(folder: Path) -> dict:
+    """Return the settings in the coordinator's project.yml, or none if unreadable."""
+    try:
+        return read_config(folder / PROJECT_FILE)
+    except ConfigError, OSError:
+        return {}
+
+
+def _key_roles(marker: Marker) -> list[Role]:
+    """List the workspace's roles that have a key pair, and a part of its bundle."""
+    return [role for role in marker.roles if role in KEY_ROLES]
 
 
 def _notes(marker: Marker | None) -> list:
@@ -312,7 +330,7 @@ def destroy() -> int:
     except WorkspaceError:
         marker = None
     try:
-        inside_workspace(_receipt_path(folder, marker))
+        receipt = inside_workspace(_receipt_path(folder, marker))
     except OutsideWorkspaceError as e:
         return fail(str(e))
     owner = marker.owner if marker else msg.DESTROY_UNKNOWN_OWNER
@@ -335,8 +353,10 @@ def destroy() -> int:
     if answer is None or answer.lower() != msg.DESTROY_YES:
         return fail(msg.DESTROY_DECLINED())
     run.facts = _facts(folder, marker, settings)
+    # pragma: no mutate start, the progress bar's name and steps are only shown
     with progress("destroy", ((msg.STEP_DELETING, 1),)):
-        return _delete(folder, marker, run, shown, files, known=known)
+        # pragma: no mutate end
+        return _delete(folder, marker, run, shown, files, receipt=receipt, known=known)
 
 
 def _facts(folder: Path, marker: Marker | None, settings: dict | None) -> dict:
@@ -369,9 +389,7 @@ def _fingerprints(folder: Path, marker: Marker) -> dict[str, str | None]:
     from ._locking import fingerprint  # noqa: PLC0415 (loads cryptography)
 
     found: dict[str, str | None] = {}
-    for role in marker.roles:
-        if role not in KEY_ROLES:
-            continue
+    for role in _key_roles(marker):
         name = owner_name(role, marker.site)
         path = folder / _pprl_file.file_name("private_key", name)
         try:
@@ -389,9 +407,10 @@ def _delete(
     shown: list[str],
     files: list[tuple[str, int]],
     *,
+    receipt: Path,
     known: set[str],
 ) -> int:
-    """Delete every file in the workspace ``folder``.
+    """Delete every file in the workspace ``folder``, and write the ``receipt``.
 
     Files never go to a recycle bin. The private key is deleted first. The
     marker is deleted last, once nothing else is left, including files that
@@ -408,7 +427,6 @@ def _delete(
         if marker
         else msg.DESTROY_UNKNOWN_OWNER
     )
-    receipt = _receipt_path(folder, marker)
     log = folder / marker.log_name if marker else None
     # Users may edit the log, perhaps in another encoding, which must not
     # stop destroy.
@@ -482,7 +500,7 @@ def _is_private_key(name: str) -> bool:
 
     Any owner's counts, since the marker that names the owner may be damaged.
     """
-    return name.endswith(_pprl_file.file_name("private_key", ""))
+    return name.endswith(_pprl_file.file_name("private_key"))
 
 
 def _report(receipt: str) -> None:

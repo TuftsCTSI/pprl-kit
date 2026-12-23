@@ -17,10 +17,11 @@ from typing import Never
 import pytest
 import yaml
 
-from pprl_kit import _destroy, _facts, _locking, _pprl_file, _wording
+from pprl_kit import _destroy, _facts, _locking, _pprl_file, _ui, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._installation import CODE
 from pprl_kit._io import read_text, write_text
+from pprl_kit._pprl_file import file_name
 from pprl_kit._shared import RELEASE
 from tests.commands import DESTROY_YES
 from tests.helpers import (
@@ -35,6 +36,8 @@ from tests.helpers import (
     run_in,
     said,
     shows,
+    write_again,
+    write_combined_bundle,
 )
 from tests.test_usability import style_problems
 
@@ -128,6 +131,30 @@ class TestRefusing:
         assert rc == 1, output
         assert shows(msg.DESTROY_NOT_A_WORKSPACE, output), output
         assert deleted == []
+
+    def test_receipt_outside(self, tmp_path: Path, deleted: list[str]) -> None:
+        """Pprl destroy is refused if its receipt would be written outside.
+
+        Here the folder for the receipt is a link to a folder outside the
+        workspace. Nothing is asked, deleted or written.
+        """
+        study = _study(tmp_path)
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        (study / "outbox" / "coordinator").rename(outside / "coordinator")
+        try:
+            (study / "outbox" / "coordinator").symlink_to(
+                outside / "coordinator", target_is_directory=True
+            )
+        except OSError:
+            pytest.skip("This system does not allow symbolic links")
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 1, output
+        assert shows(msg.OUTPUT_OUTSIDE, output), output
+        assert msg.DESTROY_PROMPT not in output, output
+        assert deleted == []
+        kept = ["coordinator", "coordinator/site_a.public_key.pprl"]
+        assert files_in(outside) == kept, "Nothing is written there"
 
     def test_arguments(self, tmp_path: Path, deleted: list[str]) -> None:
         """Pprl destroy takes no arguments: the workspace is the current folder."""
@@ -267,10 +294,18 @@ class TestListing:
         assert msg.DESTROY_NOTE_MARKER in output, output
         assert msg.DESTROY_UNKNOWN_OWNER in output, output
 
-    def test_damaged_project(self, tmp_path: Path, deleted: list[str]) -> None:
+    @pytest.mark.parametrize("damage", ["not YAML", "a folder"])
+    def test_damaged_project(
+        self, tmp_path: Path, deleted: list[str], damage: str
+    ) -> None:
         """A coordinator's workspace with an unreadable project.yml can be destroyed."""
         study = _study(tmp_path, role="coordinator")
-        write_text(study / "project.yml", "people: [\n", replace=True)
+        project = study / "project.yml"
+        if damage == "a folder":
+            project.unlink()
+            write_text(project / "notes.txt", "notes\n")
+        else:
+            write_text(project, "people: [\n", replace=True)
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 0, output
         assert deleted == ["study"], output
@@ -484,6 +519,7 @@ class TestDeleting:
         shown = [line for line in lines[2:] if not line.startswith(msg.INFO_TAG)]
         body = Logged("\n".join(shown) + "\n")
         assert body == output, "The receipt is the run, with folder names withheld"
+        assert f"{msg.DESTROY_PROMPT}{msg.DESTROY_YES}\n" in text, "The answer"
         assert appendix == f"\n{msg.DESTROY_RECEIPT_LOG}\n{log}", "Then the log"
         facts = _facts.read(lines)
         assert facts is not None, run
@@ -517,6 +553,81 @@ class TestDeleting:
         assert facts is not None, output
         assert facts["participant"] == "merge", facts
         assert facts["key_fingerprints"] == keys, facts
+
+    @pytest.mark.parametrize("change", ["another build", "another key"])
+    def test_fingerprint_read(self, tmp_path: Path, change: str) -> None:
+        """A key's fingerprint is read from the role's private key file alone.
+
+        One written by another build of pprl still gives it. A public key in
+        its place, another participant's, gives none.
+        """
+        study = _study(tmp_path)
+        private = study / file_name("private_key", "site_a")
+        public = study / "outbox" / "coordinator" / "site_a.public_key.pprl"
+        key = _locking.fingerprint(_locking.role_key(_pprl_file.read(public), "site"))
+        found = _pprl_file.read(private)
+        if change == "another build":
+            write_again(private, found.members, found.header | {"release": "0.0.1"})
+        else:
+            other = tmp_path / "other"
+            make_workspace(other, site="site_b")
+            sent = other / "outbox" / "coordinator" / "site_b.public_key.pprl"
+            theirs = _locking.role_key(_pprl_file.read(sent), "site")
+            write_again(private, theirs.members, found.header | {"kind": "public_key"})
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 0, output
+        run = read_text(_receipt(study)).split(msg.DESTROY_RECEIPT_LOG, 1)[0]
+        facts = _facts.read(run.splitlines())
+        assert facts is not None, output
+        expected = key if change == "another build" else None
+        assert facts["key_fingerprints"] == {"site": expected}, facts
+
+    def test_project_of_site(self, tmp_path: Path) -> None:
+        """Only the coordinator's project.yml names the files in a workspace.
+
+        In a site's workspace, a project.yml is the user's file, and names
+        none of pprl's, even with no bundle to name them instead.
+        """
+        study = _study(tmp_path)
+        (study / "site_a.bundle.pprl").unlink()
+        write_text(study / "project.yml", "tables: {notes: {}}\n")
+        write_text(study / "tables" / "notes.csv", "person_id,note\n1,a\n")
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 0, output
+        text = read_text(_receipt(study))
+        for name in ("project.yml", "tables/notes.csv"):
+            assert name not in text, name
+
+    def test_role_unreadable(self, tmp_path: Path) -> None:
+        """One role's part of the bundle that can't be opened hides no other's files.
+
+        Each part is opened with its role's own private key. Here the merge
+        agent's is gone, but the recipient's merged tables are named in the
+        receipt, and its key's fingerprint is given, with none for the merge
+        agent.
+        """
+        folder = invited_folder(tmp_path / "w", ("merge", "recipient"), "merge")
+        rc, output = run_in(folder, ["init"])
+        assert rc == 0, output
+        public = _pprl_file.read(folder / "outbox/coordinator/merge.public_key.pprl")
+        own = {role: _locking.role_key(public, role) for role in ("merge", "recipient")}
+        write_combined_bundle(
+            folder,
+            {
+                "merge": {"public": _locking.public_key(own["recipient"])},
+                "recipient": {"signing": _locking.signing_key(own["merge"])},
+            },
+        )
+        (folder / file_name("private_key", "merge")).unlink()
+        write_text(folder / "merged" / "scores.csv", "person_id,score\n1,7\n")
+        rc, output = _destroy_in(folder, DESTROY_YES)
+        assert rc == 0, output
+        text = read_text(_receipt(folder))
+        assert "merged/scores.csv" in text, text
+        facts = _facts.read(text.split(msg.DESTROY_RECEIPT_LOG, 1)[0].splitlines())
+        assert facts is not None, text
+        recipient = _locking.fingerprint(own["recipient"])
+        assert facts["key_fingerprints"] == {"merge": None, "recipient": recipient}
 
     def test_unknown_owner(self, tmp_path: Path) -> None:
         """If the marker cannot be read, the receipt's record knows no owner.
@@ -649,10 +760,33 @@ class TestDeleting:
         assert rc == 0, output
         assert not (study / "pprl-workspace.yml").exists(), files_in(study)
 
+    def test_stopped(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A run stopped while deleting leaves its receipt, which says so.
+
+        The receipt records a failed pprl destroy, and holds the log.
+        """
+        study = _study(tmp_path)
+
+        def stop(*_: object) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(_destroy, "_delete_files", stop)
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc != 0, output
+        text = read_text(_receipt(study))
+        assert text.splitlines()[0].endswith(" · site_a · pprl destroy =====")
+        assert msg.DESTROY_RECEIPT_UNFINISHED in text, text
+        assert "----- exit code 1 -----" in text, text
+        assert msg.DESTROY_RECEIPT_LOG in text, text
+
     def test_marker_in_use(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A marker that can't be deleted is left and listed, once all else is gone."""
+        """A marker that can't be deleted is left and listed, once all else is gone.
+
+        Only the marker is listed as left. Even in a terminal, no [DONE] line
+        is shown.
+        """
         study = _study(tmp_path)
         real = Path.unlink
 
@@ -662,10 +796,15 @@ class TestDeleting:
             real(path, missing_ok=missing_ok)
 
         monkeypatch.setattr(Path, "unlink", unlink)
+        monkeypatch.setattr(_ui, "_is_terminal", lambda _stream: True)
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 1, output
-        assert shows(msg.DESTROY_INCOMPLETE, output), output
-        assert "pprl-workspace.yml" in output, output
+        assert "[DONE]" not in output, output
+        assert shows(said(msg.DESTROY_INCOMPLETE, count="1 file"), output), output
+        listed = output.rsplit("[STOP]", 1)[1]
+        assert re.findall(r"^ {7}(\S+)", listed, re.MULTILINE) == [
+            "pprl-workspace.yml"
+        ], listed
         left = [name for name in files_in(study) if (study / name).is_file()]
         assert left == [_relative(_receipt(study), study), "pprl-workspace.yml"], left
 
