@@ -125,6 +125,8 @@ _JSON_MEMBERS = {
 }
 # The kinds that belong to no bundle set: their header's bundle_set is null.
 UNSET_KINDS = frozenset({"invitation", "private_key", "public_key"})
+# The kinds that always belong to one site: their header names it.
+_SITE_KINDS = frozenset({"prepared", "hashes", "tables", "linkage"})
 # The kinds whose members other than the JSON ones are locked. All other
 # kinds' members are CSV.
 _LOCKED_KINDS = {"tables", "merged"}
@@ -713,7 +715,7 @@ def _well_formed(header: dict) -> bool:
         and header["kind"] in KINDS
         and all(_is_id(header[key]) for key in ("id", "project"))
         and _is_set(header["kind"], header["bundle_set"])
-        and _is_site(header["site"])
+        and _is_site(header["kind"], header["site"])
         and isinstance(header["release"], str)
         and _RELEASE.fullmatch(header["release"]) is not None
         and isinstance(header["code"], str)
@@ -751,12 +753,18 @@ def _is_set(kind: str, value: object) -> bool:
     return value is None if kind in UNSET_KINDS else _is_id(value)
 
 
-def _is_site(value: object) -> bool:
-    """Tell whether a value is valid as a header's site.
+def _is_site(kind: str, value: object) -> bool:
+    """Tell whether ``value`` is valid as the site of a file of ``kind``.
 
-    That is a site's name, or None for a file that belongs to no single site.
+    It is a site's name. A file of a kind not in _SITE_KINDS may belong to
+    no single site instead, and then it is None.
+
+    >>> _is_site("hashes", "site_a"), _is_site("hashes", None), _is_site("merged", None)
+    (True, False, True)
     """
-    return value is None or is_name(value, SITE)
+    if value is None:
+        return kind not in _SITE_KINDS
+    return is_name(value, SITE)
 
 
 def _is_moment(value: object) -> bool:
@@ -863,7 +871,7 @@ def _is_input(entry: object, depth: int) -> bool:
         and set(entry) == {"kind", "id", "site", "inputs"}
         and entry["kind"] in KINDS
         and _is_id(entry["id"])
-        and _is_site(entry["site"])
+        and _is_site(entry["kind"], entry["site"])
         and _is_lineage(entry["inputs"], depth + 1)
     )
 
