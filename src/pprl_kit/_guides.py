@@ -56,6 +56,7 @@ from ._shared import (
     guide_name,
     outbox,
     owner_name,
+    paired,
 )
 
 if TYPE_CHECKING:
@@ -291,13 +292,16 @@ def pprl_steps(numbers: Iterable[int]) -> str:
 def step_letters(steps: Protocol, person: str) -> dict[str, str]:
     """Return the letter of each step of ``person``'s guide, from A.
 
+    A guide has at most one step for each letter of the alphabet.
+
     >>> from pprl_kit._process import MERGED_DATASET, separate_roles
     >>> separate = protocol(MERGED_DATASET, separate_roles(["site_a", "site_b"]))
     >>> letters = step_letters(separate, "merge")
     >>> letters["install_uv"], letters["merge"], letters["end"]
     ('A', 'E', 'G')
     """
-    return dict(zip(guide_steps(steps, person), string.ascii_uppercase, strict=False))
+    names = list(guide_steps(steps, person))
+    return dict(paired(names, string.ascii_uppercase[: len(names)]))
 
 
 def _values(

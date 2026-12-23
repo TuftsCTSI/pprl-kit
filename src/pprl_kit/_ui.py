@@ -99,7 +99,7 @@ from colorama import Fore, Style
 from . import _facts, _system, _wording
 from . import _messages as msg
 from ._io import FileProblemsError, OutsideWorkspaceError, for_appending
-from ._shared import RELEASE, UserFacingError, is_disk_full, now, running_build
+from ._shared import RELEASE, UserFacingError, is_disk_full, now, paired, running_build
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
@@ -787,7 +787,7 @@ def info_block(pairs: list[tuple[str, str]]) -> None:
     label_width = max(len(label) for label, _ in pairs)
     hang = TEXT_COLUMN + label_width + 2
     labels = without_repeats([label for label, _ in pairs])
-    for shown, (_, value) in zip(labels, pairs, strict=True):
+    for shown, (_, value) in paired(labels, pairs):
         _emit(f"{' ' * TEXT_COLUMN}{shown:<{label_width}}  {value}".rstrip(), hang=hang)
 
 

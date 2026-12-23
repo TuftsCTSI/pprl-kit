@@ -64,6 +64,7 @@ from ._shared import (
     is_other_build,
     is_packages,
     now,
+    paired,
     running_build,
 )
 from ._ui import (
@@ -628,7 +629,7 @@ def _link(data: _Data, cells: _Cells) -> str:
             cells.count(group),
             cells.share(group, found),
         ]
-        for k, group in zip(by_sites, groups, strict=True)
+        for k, group in paired(by_sites, groups)
     ]
     rows.append([_literal(msg.REPORT_TOTAL), cells.count(found), "[]"])
     parts.append(

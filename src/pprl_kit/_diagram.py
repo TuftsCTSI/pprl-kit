@@ -51,7 +51,7 @@ from functools import cached_property
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
-from ._shared import Role, ordered_roles
+from ._shared import Role, ordered_roles, paired
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -441,7 +441,7 @@ def _kept(protocol: Protocol, name: str) -> bool:
 def _path(points: list[tuple[float, float]]) -> str:
     """Return the path through ``points``, with each corner rounded."""
     d = [f"M {_n(points[0][0])} {_n(points[0][1])}"]
-    for before, at, after in zip(points, points[1:], points[2:], strict=False):
+    for before, at, after in paired(points[:-2], points[1:-1], points[2:]):
         near = []
         for end in (before, after):
             dx, dy = end[0] - at[0], end[1] - at[1]
@@ -843,7 +843,7 @@ class _Drawing:
                 f'<line class="lifeline{self._own(person)}" '
                 f'data-lane="{_escaped(person)}" x1="{_n(x)}" '
                 f'y1="{_n(top)}" x2="{_n(x)}" y2="{_n(bottom)}"/>'
-                for top, bottom in zip(ends[::2], ends[1::2], strict=True)
+                for top, bottom in paired(ends[::2], ends[1::2])
             ]
         return parts
 
@@ -899,7 +899,7 @@ class _Drawing:
                 receiver,
                 [_thin(start, tip, y) if half is None else _thin(start, tip, y, half)],
             )
-            for (sender, receiver, y), (start, tip) in zip(arrows, ends, strict=True)
+            for (sender, receiver, y), (start, tip) in paired(arrows, ends)
         ]
         width = label_gap(step.text)
         starts = [start for start, _ in ends]
@@ -930,7 +930,7 @@ class _Drawing:
             arrow[:2]: self._arrow(
                 step, *arrow[:2], [_wide(start, tip, arrow[2], ARROW_HEIGHT)]
             )
-            for arrow, (start, tip) in zip(arrows, ends, strict=True)
+            for arrow, (start, tip) in paired(arrows, ends)
         }
         order = sorted(drawn, key=lambda pair: self.highlight in pair)
         starts, tips = [start for start, _ in ends], [tip for _, tip in ends]

@@ -60,7 +60,7 @@ from ._merge_rules import (
 )
 from ._messages import Label
 from ._pprl_file import PprlFileError, file_name, lineage_ids
-from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, Role, present
+from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, Role, paired, present
 from ._ui import (
     ValidationContext,
     advance,
@@ -758,7 +758,7 @@ def _merged_person_ids(people: set[str]) -> dict[str, str]:
     """
     ordered = sorted(people)
     ids = secrets.SystemRandom().sample(range(1, len(ordered) + 1), len(ordered))
-    return dict(zip(ordered, map(str, ids), strict=True))
+    return dict(paired(ordered, map(str, ids)))
 
 
 def _sorted_by_key(

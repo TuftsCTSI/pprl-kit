@@ -41,6 +41,7 @@ from ._shared import (
     Role,
     UserFacingError,
     owner_name,
+    paired,
     present,
 )
 from ._ui import (
@@ -277,7 +278,7 @@ def _format_command_help(
     width = max(len(label) for label, _ in details)
     lines = ["", _bright(title), ""]
     labels = without_repeats([label for label, _ in details])
-    for shown, (_, value) in zip(labels, details, strict=True):
+    for shown, (_, value) in paired(labels, details):
         lines.append(f"  {shown:<{width}}  {value}")
     if arguments:
         pad = _pad(name for name, _ in arguments)

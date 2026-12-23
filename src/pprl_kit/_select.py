@@ -68,7 +68,7 @@ from ._rules import (
     repeats_key,
     requirements,
 )
-from ._shared import ROW_COLUMN, present
+from ._shared import ROW_COLUMN, paired, present
 from ._ui import (
     ValidationContext,
     add_work,
@@ -200,7 +200,7 @@ def report(selection: Selection) -> None:
                 table=name, kept=table.kept_buckets.rows, rows=table.rows
             )
         )
-        for rule, left_out in zip(table.settings["keep"], table.left_out, strict=True):
+        for rule, left_out in paired(table.settings["keep"], table.left_out):
             show(msg.SELECT_RULE_REPORT(count=left_out, rule=described(rule)))
 
 

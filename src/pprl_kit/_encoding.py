@@ -50,7 +50,7 @@ from . import _wording
 from ._messages import Label
 from ._schema import field_shares
 from ._settings import form_problems
-from ._shared import RECORD_COLUMNS, is_number, is_text, is_whole_number
+from ._shared import RECORD_COLUMNS, is_number, is_text, is_whole_number, paired
 from .derived.data61 import clkhash
 
 if TYPE_CHECKING:
@@ -393,7 +393,7 @@ def _salted_records(rows: pd.DataFrame, settled: Encoding) -> dict:
         return {None: (range(len(records)), records)}
     groups = {}
     for place, (record, value) in enumerate(
-        zip(records, _record_salt_values(rows, settled.record_salt), strict=True)
+        paired(records, _record_salt_values(rows, settled.record_salt))
     ):
         salt = b"\0" + value.encode("utf-8")
         places, salted = groups.setdefault(salt, ([], []))

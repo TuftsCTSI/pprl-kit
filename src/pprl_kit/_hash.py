@@ -42,7 +42,7 @@ from . import _messages as msg
 from ._inputs import check_fields, check_id_column, check_output, unlocked_secret
 from ._io import display_name, for_writing_together, remove
 from ._messages import Label
-from ._shared import HASH_COLUMNS, RECORD_COLUMNS, Member, Role, present
+from ._shared import HASH_COLUMNS, RECORD_COLUMNS, Member, Role, paired, present
 from ._ui import (
     ValidationContext,
     advance,
@@ -102,7 +102,7 @@ def hash_all(
                 run(_encoding.encode_chunk, chunks, keys, repeat(settled))
             )
     in_order = [None] * len(hashed)
-    for place, value in zip(order, hashed, strict=True):
+    for place, value in paired(order, hashed):
         in_order[place] = value
     return in_order
 

@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING
 
 from anyascii import anyascii
 
+from pprl_kit._shared import paired
+
 from . import pii_source
 from .histories import generated_events
 from .omop_cdm import PERSON_TABLE, OmopRow
@@ -196,12 +198,10 @@ def _drawn_pii(scenario: Scenario, individual: Individual) -> dict:
     drawn = {}
     if any(key not in individual.pii for key in NAME_KEYS):
         name_seed = derive_seed(scenario.seed, individual.individual_id, "name")
-        drawn.update(zip(NAME_KEYS, pii_source.draw_name(name_seed), strict=True))
+        drawn.update(paired(NAME_KEYS, pii_source.draw_name(name_seed)))
     if any(key not in individual.pii for key in ADDRESS_KEYS):
         address_seed = derive_seed(scenario.seed, individual.individual_id, "address")
-        drawn.update(
-            zip(ADDRESS_KEYS, pii_source.draw_address(address_seed), strict=True)
-        )
+        drawn.update(paired(ADDRESS_KEYS, pii_source.draw_address(address_seed)))
     return drawn
 
 
@@ -222,8 +222,8 @@ def site_record(
     """
     rng = seeded_rng(scenario.seed, individual.individual_id, site)
     attributes = []
-    for pool, (column, true_value) in zip(
-        scenario.attribute_pools, truth.attributes, strict=True
+    for pool, (column, true_value) in paired(
+        scenario.attribute_pools, truth.attributes
     ):
         value = true_value
         if happens(rng, pool.change_rate):
@@ -281,7 +281,7 @@ def _site_pii(
     )
     if address_changed:
         new_seed = derive_seed(scenario.seed, individual.individual_id, site, "address")
-        pii.update(zip(ADDRESS_KEYS, pii_source.draw_address(new_seed), strict=True))
+        pii.update(paired(ADDRESS_KEYS, pii_source.draw_address(new_seed)))
     # PII that the scenario states is used as written. It never varies.
     pii.update(individual.pii)
     return pii

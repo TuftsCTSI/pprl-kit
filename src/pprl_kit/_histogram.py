@@ -20,6 +20,7 @@ import math
 
 from . import _messages as msg
 from . import _quality
+from ._shared import paired
 
 # The figure's size and the margins around its axes, in pixels.
 WIDTH, HEIGHT = 720, 300
@@ -62,7 +63,7 @@ def histogram_text(quality: dict) -> str:
     totals = [sum(counts[start:end]) for start, end in ranges]
     decades = _decades(totals)
     rows = []
-    for (start, end), count in zip(ranges, totals, strict=True):
+    for (start, end), count in paired(ranges, totals):
         if start <= at_threshold < end:
             mark = THRESHOLD_MARK
         elif start in band:

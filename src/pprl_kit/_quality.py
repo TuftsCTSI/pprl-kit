@@ -49,6 +49,7 @@ import numpy as np
 
 from . import _encoding
 from . import _messages as msg
+from ._shared import paired
 from ._ui import info_block, note_user, ok_user, warn_user
 
 if TYPE_CHECKING:
@@ -230,7 +231,7 @@ def false_pairs(
     grid = np.linspace(0, min(candidates), _FALSE_STEPS + 1)
     implied = sum(
         (found - grid) * grid / np.maximum(none + grid, 1)
-        for found, none in zip(candidates, without, strict=True)
+        for found, none in paired(candidates, without)
     )
     enough = np.nonzero(implied >= several)[0]
     return round(float(grid[enough[0]])) if len(enough) else None
@@ -328,7 +329,7 @@ def summary(
             with_one,
             [
                 pair["records"][site] - found_at
-                for site, found_at in zip(pair["sites"], with_one, strict=True)
+                for site, found_at in paired(pair["sites"], with_one)
             ],
             sum(pair["ambiguous"].values()),
         )
@@ -487,7 +488,7 @@ def _best_scores(quality: dict) -> tuple[str, list[tuple[str, str]]]:
         msg.REPORT_ABOVE(high=high),
     ]
     rows = []
-    for label, (start, end) in zip(labels, itertools.pairwise(edges), strict=True):
+    for label, (start, end) in paired(labels, itertools.pairwise(edges)):
         count = sum(counts[start:end])
         rows.append((label, f"{count:>7,}  {count / (total or 1):>6.1%}"))
     if high >= 1.0:

@@ -44,7 +44,7 @@ from ._inputs import (
 )
 from ._io import display_name, for_writing_together
 from ._messages import Label
-from ._shared import GROUP_ID, LINKAGE_COLUMNS, STUDY_ID, Member, Role, present
+from ._shared import GROUP_ID, LINKAGE_COLUMNS, STUDY_ID, Member, Role, paired, present
 from ._ui import (
     ValidationContext,
     advance,
@@ -267,10 +267,8 @@ def _candidate_pairs(
     """
     arguments = list(split_to_chunks(chunk_comparisons, sizes))
     sims, d0, d1, r0, r1 = [np.empty(0)], *([np.empty(0, np.uintc)] for _ in range(4))
-    for (first, a0, a1, second, b0, b1), (s, rows0, rows1) in zip(
-        arguments,
-        compare(_compare_chunk, *zip(*arguments, strict=True), repeat(threshold)),
-        strict=True,
+    for (first, a0, a1, second, b0, b1), (s, rows0, rows1) in paired(
+        arguments, compare(_compare_chunk, *paired(*arguments), repeat(threshold))
     ):
         sims.append(s)
         d0.append(np.full(len(s), first, np.uintc))
@@ -637,8 +635,8 @@ def _write_linkages(
     as an input.
     """
     files = [present(hash_file.file) for hash_file in hash_files]
-    for path, hash_file, rows in zip(
-        paths, hash_files, _linkage_rows(hash_files, groups), strict=True
+    for path, hash_file, rows in paired(
+        paths, hash_files, _linkage_rows(hash_files, groups)
     ):
         of_site = {**provenance, "site": hash_file.site}
         if link_bundle is None:
@@ -670,9 +668,7 @@ def _linkage_rows(hash_files: list[HashFile], groups: list) -> list[pd.DataFrame
             {STUDY_ID: hash_file.rows[STUDY_ID].to_numpy(), GROUP_ID: ids},
             columns=list(LINKAGE_COLUMNS),
         ).sort_values(STUDY_ID, key=_study_id_order, kind="stable")
-        for hash_file, ids in zip(
-            hash_files, _group_ids(hash_files, groups), strict=True
-        )
+        for hash_file, ids in paired(hash_files, _group_ids(hash_files, groups))
     ]
 
 
@@ -682,9 +678,7 @@ def _linked(linkages: list[pd.DataFrame], sites: list[str]) -> pd.DataFrame:
     Return one row for each record whose group holds records at two or more
     of the sites, with the columns group_id, site and study_id.
     """
-    frames = [
-        rows.assign(site=site) for rows, site in zip(linkages, sites, strict=True)
-    ]
+    frames = [rows.assign(site=site) for rows, site in paired(linkages, sites)]
     rows = pd.concat(frames, ignore_index=True)[[GROUP_ID, "site", STUDY_ID]]
     return rows[rows.duplicated(GROUP_ID, keep=False)].reset_index(drop=True)
 
@@ -785,7 +779,7 @@ def best_scores(
     # chunk sends the sample's record numbers to its worker.
     rows = max(1, chunk_comparisons // len(records), -(-size // (4 * workers)))
     starts = range(0, size, rows)
-    for start, found in zip(
+    for start, found in paired(
         starts,
         compare(
             _best_chunk,
@@ -795,7 +789,6 @@ def best_scores(
             starts,
             (min(start + rows, size) for start in starts),
         ),
-        strict=True,
     ):
         np.maximum(best, found, out=best)
         advance(len(records) * (min(start + rows, size) - start))

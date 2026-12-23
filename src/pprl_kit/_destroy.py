@@ -67,6 +67,7 @@ from ._shared import (
     is_text,
     outbox,
     owner_name,
+    paired,
     participant_name,
 )
 from ._ui import (
@@ -104,7 +105,7 @@ def _listing(files: list[tuple[str, int]], known: set[str]) -> str:
     return "\n".join(
         _named(name, known, f"{name:<{name_width}}")
         + f"  {number:>{number_width}} {unit}"
-        for (name, _), (number, unit) in zip(files, sizes, strict=True)
+        for (name, _), (number, unit) in paired(files, sizes)
     )
 
 
