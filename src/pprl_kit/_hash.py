@@ -81,7 +81,7 @@ def hash_all(
     The work runs in worker processes that leave Ctrl+C to pprl.
 
     ``rows`` is a DataFrame of the record columns and the fields, as
-    ``check_patients`` returns it. Records that share their keys are hashed
+    Patients.rows holds them (see _patients). Records that share their keys are hashed
     together, in chunks.
     """
     order, chunks, keys = [], [], []

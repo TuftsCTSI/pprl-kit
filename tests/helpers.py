@@ -44,7 +44,7 @@ from pprl_kit import (
 )
 from pprl_kit import _messages as msg
 from pprl_kit._config import fingerprint
-from pprl_kit._inputs import check_input_csv, check_output, check_patients
+from pprl_kit._inputs import check_input_csv, check_output
 from pprl_kit._io import (
     read_csv_frame,
     read_text,
@@ -1670,7 +1670,7 @@ def hash_records(
         patients,
         folder=data_folder,
     )
-    rows = check_patients(ctx, df, patients, fields)
+    rows = sweep.check_patients(ctx, df, patients, fields)
     _encoding.check_settings(ctx, hashing, [fields])
     if ctx.conclude() or rows is None or out_path is None:
         return 1

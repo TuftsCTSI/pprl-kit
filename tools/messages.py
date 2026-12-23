@@ -57,6 +57,28 @@ SWEEP_TABLE_HEADINGS = ("Threshold", "Matches", "Precision", "Recall")
 SWEPT = Message("Linked at {count:threshold(s)}.")
 SWEPT_TO_FILE = Message("Linked at {count:threshold(s)}. Wrote {output}.")
 
+# Problems with the rows of a patient file that a tool reads, whose study_id
+# column holds each record's true identity.
+_USE_AS_WRITTEN = "Use the file pprl wrote, unchanged."
+IDS_INVALID = Message(
+    "{name} has {count:row(s)} whose {column} is empty, or has spaces around "
+    "it: {rows:row(s)} (the header is row 1).",
+    _USE_AS_WRITTEN,
+)
+DUPLICATE_IDS = Message(
+    "{name} uses {count:value(s)} of {column} on more than one row: {rows:row(s)}.",
+    _USE_AS_WRITTEN,
+)
+BAD_FORMAT = Message(
+    "The {column} column of {name} has {count:value(s)} not {format}: {rows:row(s)}.",
+    _USE_AS_WRITTEN,
+)
+NO_IDENTIFIERS = Message(
+    "{name} has {count:row(s)} with no identifying value at all, or none in a "
+    "required field: {rows:row(s)}.",
+    _USE_AS_WRITTEN,
+)
+
 # Scenario messages may show scenario values, because a scenario holds only
 # synthetic data. Each message starts with the value's location in the YAML,
 # such as ``individuals[3].condition[1]: missing `start_date```.

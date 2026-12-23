@@ -9,7 +9,7 @@ check failed. The wording comes from the message catalog.
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import pandas as pd
 
@@ -39,7 +39,6 @@ from ._shared import (
     CHECKED_FIELD_KEYS,
     LONGEST_COLUMN,
     PERSON_KEY,
-    STUDY_ID,
     Member,
     Role,
     is_column_name,
@@ -348,47 +347,6 @@ def badly_written(ids: pd.Series) -> pd.Series:
     return (stripped == "") | (ids != stripped)
 
 
-def check_ids(
-    ctx: ValidationContext,
-    label: str,
-    df: pd.DataFrame,
-    path: Path | str | None,
-    column: str = STUDY_ID,
-) -> bool:
-    """Check that every id in ``column`` has no surrounding spaces and is unique.
-
-    Each offending row is listed by its row number, never by its id.
-    """
-    ok = True
-    ids = df[column]
-    bad = badly_written(ids)
-    if bad.any():
-        ctx.fail(
-            label,
-            msg.IDS_INVALID(
-                column=column,
-                name=_file_name(path),
-                count=int(bad.sum()),
-                rows=spreadsheet_rows(df.index[bad]),
-            ),
-        )
-        ok = False
-    counts = ids[~bad].value_counts()
-    repeated = counts[counts > 1].index
-    if len(repeated):
-        ctx.fail(
-            label,
-            msg.DUPLICATE_IDS(
-                column=column,
-                name=_file_name(path),
-                count=len(repeated),
-                rows=spreadsheet_rows(df.index[ids.isin(repeated) & ~bad]),
-            ),
-        )
-        ok = False
-    return ok
-
-
 # ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
@@ -495,7 +453,7 @@ def check_formats(
     df: pd.DataFrame,
     types: dict,
     name: str | None,
-    message: _wording.Message = msg.BAD_FORMAT,
+    message: _wording.Message,
 ) -> None:
     """Check every date, zip and state field against its format, as written.
 
@@ -592,66 +550,6 @@ def check_exact_columns(
             ),
         )
     return not (missing or unexpected)
-
-
-def check_patients(
-    ctx: ValidationContext,
-    df: pd.DataFrame | None,
-    name: str | None,
-    fields: object,
-    *,
-    id_column: str = STUDY_ID,
-    allow_unhashed: bool = False,
-) -> pd.DataFrame | None:
-    """Check the rows of a synthetic patient file named ``name``, and the fields.
-
-    ``df`` is None if the file could not be read.
-
-    The rows must have the columns study_id and the fields, and any other
-    column is left out. ``id_column`` allows an id column other than
-    study_id. Rows that pprl
-    hash would not hash (see Unhashed) are an error, unless
-    ``allow_unhashed`` is set and other rows remain.
-
-    Return the rows ready to hash, or None if anything failed.
-    """
-    types = check_fields(ctx, fields)
-    if df is not None and len(df) == 0:
-        ctx.fail(Label.PATIENTS_CONTENT, msg.FILE_NO_ROWS(name=name))
-        df = None
-
-    if df is None:
-        return None
-    columns_ok = types is not None and check_columns(
-        ctx, Label.COLUMNS, df, [id_column, *types], name
-    )
-    if id_column in df.columns:
-        check_ids(ctx, Label.IDS, df, name, id_column)
-    if types is None:
-        return None
-    check_formats(ctx, df, types, name)
-    if not columns_ok:
-        return None
-    prepared = prepared_fields(df, types)
-    unhashed = find_unhashed(prepared, cast("dict", fields)).rows
-    if unhashed.all() if allow_unhashed else unhashed.any():
-        ctx.fail(
-            Label.IDENTIFIERS,
-            msg.NO_IDENTIFIERS(
-                name=name,
-                count=int(unhashed.sum()),
-                rows=spreadsheet_rows(df.index[unhashed]),
-            ),
-        )
-    if ctx.has_failures:
-        return None
-    ids = df[[id_column]].rename(columns={id_column: STUDY_ID})
-    return pd.concat([ids, prepared], axis="columns")
-
-
-# ---------------------------------------------------------------------------
-# pprl files
-# ---------------------------------------------------------------------------
 
 
 def check_pprl_input(

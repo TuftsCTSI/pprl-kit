@@ -291,13 +291,9 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} is missing the {columns:column(s)}. Its columns are: {found}. | Make the first row of the file match the column names in your guide, capitals included. |
 | Ignored the {columns:column(s)} of {name}, which this project does not use. |  |
 | {name} has the {columns:column(s)}, which pprl does not use. | Use the file pprl wrote, unchanged. |
-| {name} uses {count:value(s)} of {column} on more than one row: {rows:row(s)}. | Use the file pprl wrote, unchanged. |
 | {name} uses {count:value(s)} of {column} on more than one row: {rows:row(s)} (the header is row 1). | Correct the export, so that each patient has one row, then run pprl hash again. |
-| The {column} column of {name} has {count:value(s)} not {format}: {rows:row(s)}. | Use the file pprl wrote, unchanged. |
 | The {column} column of {name} has {count:value(s)} not {format}: {rows:row(s)} (the header is row 1). | {how} Leave an unknown value empty. Correct the export, then run pprl hash again. |
-| {name} has {count:row(s)} whose {column} is empty, or has spaces around it: {rows:row(s)} (the header is row 1). | Use the file pprl wrote, unchanged. |
 | {name} has {count:row(s)} whose {column} is empty, or has spaces around it: {rows:row(s)} (the header is row 1). | Correct the export, then run pprl hash again. |
-| {name} has {count:row(s)} with no identifying value at all, or none in a required field: {rows:row(s)}. | Use the file pprl wrote, unchanged. |
 
 ## Hashing: secret, fields and hashing settings
 

@@ -1256,26 +1256,15 @@ MISSING_COLUMNS = Message(
 IGNORED_COLUMNS = Message(
     "Ignored the {columns:column(s)} of {name}, which this project does not use.",
 )
-_USE_AS_WRITTEN = "Use the file pprl wrote, unchanged."
 UNEXPECTED_COLUMNS = Message(
     "{name} has the {columns:column(s)}, which pprl does not use.",
-    _USE_AS_WRITTEN,
+    "Use the file pprl wrote, unchanged.",
 )
-DUPLICATE_IDS = Message(
-    "{name} uses {count:value(s)} of {column} on more than one row: {rows:row(s)}.",
-    _USE_AS_WRITTEN,
-)
-# The same problem, in a file that the site exported.
 EXPORT_DUPLICATE_IDS = Message(
     "{name} uses {count:value(s)} of {column} on more than one row: {rows:row(s)} "
     "(the header is row 1).",
     "Correct the export, so that each patient has one row, then run pprl hash again.",
 )
-BAD_FORMAT = Message(
-    "The {column} column of {name} has {count:value(s)} not {format}: {rows:row(s)}.",
-    _USE_AS_WRITTEN,
-)
-# The same problem, in a file that the site exported.
 EXPORT_BAD_FORMAT = Message(
     "The {column} column of {name} has {count:value(s)} not {format}: {rows:row(s)} "
     "(the header is row 1).",
@@ -1301,21 +1290,10 @@ FORMATS = {
         "States are 2 capital letters, such as MA.",
     ),
 }
-IDS_INVALID = Message(
-    "{name} has {count:row(s)} whose {column} is empty, or has spaces around "
-    "it: {rows:row(s)} (the header is row 1).",
-    _USE_AS_WRITTEN,
-)
-# The same problem, in a file that the site exported.
 EXPORT_IDS_INVALID = Message(
     "{name} has {count:row(s)} whose {column} is empty, or has spaces around "
     "it: {rows:row(s)} (the header is row 1).",
     "Correct the export, then run pprl hash again.",
-)
-NO_IDENTIFIERS = Message(
-    "{name} has {count:row(s)} with no identifying value at all, or none in a "
-    "required field: {rows:row(s)}.",
-    _USE_AS_WRITTEN,
 )
 
 # ---------------------------------------------------------------------------
