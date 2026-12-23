@@ -26,11 +26,13 @@ import pytest
 import yaml
 from bitarray import bitarray
 
-from pprl_kit import _hash, _inputs, _link, _pack, _pprl_file, _ui
+from pprl_kit import _hash, _inputs, _link, _pack, _pprl_file, _project, _ui
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import (
+    FILL_MAX,
     HASH_LENGTH_MAX,
     HASH_LENGTH_MIN,
+    RECORD_SALT_LENGTH_MAX,
     after_folding,
     check_settings,
     hash_from_text,
@@ -60,6 +62,7 @@ from tests.helpers import (
     EXAMPLES_DIR,
     EXPECTED_DIR,
     HASHING,
+    LINKAGE,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
@@ -299,6 +302,37 @@ def _events(dataset: Path, site: str, individual_of: dict | None = None) -> list
     return sorted(events)
 
 
+# Each limit on a setting: the block that holds it, changes to that block's
+# test settings that are at the limit, and changes just past it.
+LIMITS = {
+    "fewest bits": (
+        "hashing",
+        {"bits": HASH_LENGTH_MIN},
+        {"bits": HASH_LENGTH_MIN // 2},
+    ),
+    "most bits": ("hashing", {"bits": HASH_LENGTH_MAX}, {"bits": HASH_LENGTH_MAX * 2}),
+    "least fill": ("hashing", {"fill": 0.01}, {"fill": 0}),
+    "most fill": ("hashing", {"fill": FILL_MAX}, {"fill": FILL_MAX + 0.01}),
+    "most folds": (
+        "hashing",
+        {"bits": HASH_LENGTH_MIN, "xor_folds": 0},
+        {"bits": HASH_LENGTH_MIN, "xor_folds": 1},
+    ),
+    "shortest record salt": (
+        "hashing",
+        {"record_salt": {"field": "zip", "length": 1}},
+        {"record_salt": {"field": "zip", "length": 0}},
+    ),
+    "longest record salt": (
+        "hashing",
+        {"record_salt": {"field": "zip", "length": RECORD_SALT_LENGTH_MAX}},
+        {"record_salt": {"field": "zip", "length": RECORD_SALT_LENGTH_MAX + 1}},
+    ),
+    "lowest threshold": ("linkage", {"threshold": 0.0}, {"threshold": -0.01}),
+    "highest threshold": ("linkage", {"threshold": 1.0}, {"threshold": 1.01}),
+}
+
+
 class TestReliability:
     """The pipeline gives the same results every time."""
 
@@ -516,7 +550,7 @@ class TestReliability:
         assert lengths[-1] == HASH_LENGTH_MAX
         for length in lengths:
             folds = 0
-            while not problems(length, folds + 1):
+            while folds < length.bit_length() and not problems(length, folds + 1):
                 folds += 1
             settled = settle(fields, HASHING | {"bits": length, "xor_folds": folds})
             (clk,) = hash_all(rows, SYNTH_SECRET, settled, workers=1)
@@ -527,6 +561,21 @@ class TestReliability:
             settled = settle(fields, HASHING | {"bits": length})
             with pytest.raises(ValueError, match="power of 2"):
                 hash_all(rows, SYNTH_SECRET, settled, workers=1)
+
+    @pytest.mark.parametrize(("block", "at", "past"), LIMITS.values(), ids=LIMITS)
+    def test_limits(self, block: str, at: dict, past: dict) -> None:
+        """A setting at its limit is accepted, and one just past it is refused."""
+
+        def problems(changes: dict) -> list:
+            ctx = _ui.ValidationContext()
+            if block == "hashing":
+                check_settings(ctx, HASHING | changes, [salt_fields("zip")])
+            else:
+                _project._check_linkage(ctx, LINKAGE | changes)
+            return ctx.rows
+
+        assert problems(at) == []
+        assert problems(past) != []
 
     def test_most_fields(self) -> None:
         """A record with the most fields can be hashed, and every field counts."""
