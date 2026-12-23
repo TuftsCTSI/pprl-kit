@@ -29,10 +29,10 @@ from typing import TYPE_CHECKING
 import yaml
 
 from pprl_kit import _pprl_file, _shipped
-from pprl_kit._io import read_text
+from pprl_kit._io import read_text, write_text
 from pprl_kit._shared import DISTRIBUTION, OUTBOX, PACKAGE
 from pprl_kit._workspace import MARKER_NAME
-from tests.commands import DESTROY_YES, run_text
+from tests.commands import DESTROY_YES, for_running_release, run_text
 
 if TYPE_CHECKING:
     from typing import Never
@@ -154,7 +154,8 @@ def _coordinator(
     project.mkdir()
     coordinator = project / "coordinator"
     coordinator.mkdir()
-    shutil.copy(EXAMPLES / "project.yml", coordinator)
+    example = read_text(EXAMPLES / "project.yml")
+    write_text(coordinator / "project.yml", for_running_release(example))
     _run("pprl invite", [pprl, "invite"], coordinator, env=env)
     if not (coordinator / "coordinator.guide.pdf").is_file():
         _fail("pprl invite wrote no guide for the coordinator")

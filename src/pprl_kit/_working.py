@@ -56,6 +56,12 @@ class WorkingFile:
     how many bytes have been written, before encryption.
     """
 
+    path: Path
+    size: int
+    _aead: AESGCM
+    _number: int
+    _pieces: int
+
     def __init__(self, path: Path, aead: AESGCM, number: int) -> None:
         self.path, self.size = path, 0
         self._aead, self._number, self._pieces = aead, number, 0
@@ -95,6 +101,10 @@ class WorkingFile:
 
 class WorkingFiles:
     """The working files of one run of a command, in ``folder``."""
+
+    folder: Path
+    _aead: AESGCM
+    _numbers: itertools.count[int]
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
@@ -139,6 +149,10 @@ class Buckets:
     Each bucket is a CSV file of ``columns`` without a header. ``counts``
     counts the rows appended to each bucket, and ``rows`` every row appended.
     """
+
+    files: list[WorkingFile]
+    columns: list[str]
+    counts: list[int]
 
     def __init__(self, working: WorkingFiles, count: int, columns: list[str]) -> None:
         self.files = [working.new() for _ in range(count)]

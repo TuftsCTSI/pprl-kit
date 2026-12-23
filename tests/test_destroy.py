@@ -37,8 +37,6 @@ from tests.helpers import (
 )
 from tests.test_usability import style_problems
 
-pytestmark = pytest.mark.security
-
 
 @pytest.fixture
 def deleted(monkeypatch: pytest.MonkeyPatch) -> list[str]:

@@ -24,8 +24,6 @@ from pprl_kit.cli import PROJECT_COMMANDS
 from tests.helpers import SOURCE_ROOT, assert_text_matches
 from tests.test_guides import EVERY_ROLE
 
-pytestmark = pytest.mark.maintainability
-
 SEPARATE = separate_roles(["site_a", "site_b", "site_c"])
 _COORDINATOR_SITE = {"coordinator": "site_a"}
 _LINK_MERGE = {"link": "both", "merge": "both"}

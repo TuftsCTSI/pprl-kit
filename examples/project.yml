@@ -4,7 +4,7 @@
 # only: a project chooses its own, with the synth and sweep tools. Every
 # setting is written: pprl refuses a file that leaves one out.
 name: Example project
-pprl_version: 5.0.0
+pprl_version: 5.0.1
 output: merged_dataset  # what the project produces
 # Every site, in the order used throughout: merge breaks ties by it, the
 # definitive site first.

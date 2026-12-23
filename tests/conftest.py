@@ -16,7 +16,6 @@ import pytest
 
 import pprl_kit  # noqa: F401 (installs the handler restored below)
 from pprl_kit import _system
-from tests.objectives import OBJECTIVES
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -78,15 +77,11 @@ def _guides_not_compiled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Register one marker per objective, plus ``slow``.
+    """Register the marker ``slow``, and limit how long a whole set of tests takes.
 
-    Also limit how long a whole set of tests takes (see ``_RunLimit``).
-
-    The objectives are OBJECTIVES in the objectives module. ``slow`` marks
-    the tests that take longest (see ``pytest_collection_modifyitems``).
+    ``slow`` marks the tests that take longest (see
+    ``pytest_collection_modifyitems``). The limit is ``_RunLimit``'s.
     """
-    for name, description in OBJECTIVES.items():
-        config.addinivalue_line("markers", f"{name}: {description}")
     config.addinivalue_line("markers", "slow: one of the longest tests, started first")
     if not hasattr(config, "workerinput"):
         config.pluginmanager.register(_RunLimit(config), "pprl_run_limit")

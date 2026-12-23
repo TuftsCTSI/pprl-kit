@@ -72,8 +72,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._workspace import Marker
 
-pytestmark = pytest.mark.reliability
-
 _HEADER = re.compile(
     r"===== \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} · pprl-kit (?P<version>\S+) · "
     r"(?P<role>.+) · (?P<command>.+) ====="

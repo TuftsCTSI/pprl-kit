@@ -2,15 +2,13 @@
 
 from typing import TYPE_CHECKING
 
-import pytest
-
 from pprl_kit._io import read_text
 from tests import mutation
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.maintainability
+    import pytest
 
 
 def test_summaries(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

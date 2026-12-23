@@ -39,8 +39,6 @@ from tests.helpers import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.reliability
-
 
 def _chunks(path: Path, rows: int) -> list[pd.DataFrame]:
     """Return every chunk of a CSV file, as csv_chunks reads it."""

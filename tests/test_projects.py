@@ -67,8 +67,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._process import Protocol, Step
 
-pytestmark = pytest.mark.security
-
 SITES = ["site_a", "site_b", "site_c"]
 _SEPARATE = PROJECT_SETTINGS | with_sites(SITES)
 _REPORT = as_linkage_report(_SEPARATE)

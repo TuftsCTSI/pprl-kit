@@ -245,7 +245,6 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
 class TestPprlFiles:
     """Any pprl file reads as written, or fails with a message for the user."""
 
-    @pytest.mark.security
     @FUZZ
     @given(data=st.data(), kind=st.sampled_from(FILES))
     def test_damaged(
@@ -260,7 +259,6 @@ class TestPprlFiles:
         path.write_bytes(data.draw(_damaged(written[kind])))
         assert _quotes_nothing(_read_every_way(path))
 
-    @pytest.mark.reliability
     @FUZZ
     @given(data=st.data(), kind=st.sampled_from(FILES))
     def test_any_header(
@@ -278,7 +276,6 @@ class TestPprlFiles:
         path.write_bytes(_framed(first, parts))
         assert _quotes_nothing(_read_every_way(path))
 
-    @pytest.mark.reliability
     @FUZZ
     @given(
         columns=st.lists(NAME, min_size=1, max_size=4, unique=True),
@@ -343,7 +340,6 @@ def _table(draw: DrawFn) -> tuple[list[str], list[list[str]]]:
 class TestCsvFiles:
     """Any CSV file reads as written, or fails with a message for the user."""
 
-    @pytest.mark.reliability
     @FUZZ
     @given(data=st.binary(max_size=200))
     def test_any_bytes(
@@ -358,7 +354,6 @@ class TestCsvFiles:
             return
         assert all(isinstance(column, str) for column in df.columns)
 
-    @pytest.mark.reliability
     @FUZZ
     @given(table=_table(), ending=st.sampled_from(("\n", "\r\n", "\r")))
     def test_round_trip(
@@ -375,7 +370,6 @@ class TestCsvFiles:
         assert list(df.columns) == header
         assert df.to_numpy().tolist() == rows
 
-    @pytest.mark.security
     @FUZZ
     @given(table=_table(), data=st.data())
     def test_damaged(
@@ -405,7 +399,6 @@ class TestCsvFiles:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 @FUZZ
 @given(text=st.text(max_size=12) | st.from_regex(r"[A-Za-z0-9+/=\s]{0,12}"))
 def test_hash_text(text: str) -> None:
@@ -417,7 +410,6 @@ def test_hash_text(text: str) -> None:
     assert hash_text(clk) == text
 
 
-@pytest.mark.reliability
 @FUZZ
 @given(data=st.binary(max_size=64))
 def test_hash_round_trip(data: bytes) -> None:

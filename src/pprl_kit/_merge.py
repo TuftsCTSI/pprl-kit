@@ -409,6 +409,9 @@ BUCKET_ROWS = 1_000_000
 class _InconsistentError(Exception):
     """Raised when a merged table fails merge's check of its own counts."""
 
+    table: str
+    check: str
+
     def __init__(self, table: str, check: str) -> None:
         super().__init__(table, check)
         self.table, self.check = table, check

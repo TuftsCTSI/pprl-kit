@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pprl-kit"
-version = "5.0.0"
+version = "5.0.1.dev0"
 authors = [
   { name="Ashlin Harris" },
   { name="Michael Foster" }
@@ -190,6 +190,9 @@ pytest_add_cli_args = ["-n", "0", "-p", "no:cacheprovider"]
 # Check every change again when a file that mutmut cannot trace changes, such
 # as pyproject.toml, rather than keep results that may be out of date.
 on_dependency_change = "rerun"
+# Discard a change that fails type checking before any test runs.
+type_check_command = ["ty", "check", "--output-format", "gitlab", "src"]
+disable_mutation_types = ["string.upper"]
 
 [dependency-groups]
 dev = [

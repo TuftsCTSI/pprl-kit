@@ -38,10 +38,9 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator
 
-_section = ""
-_settings_writer = (
-    False  # Whether a command on the project is running (see for_settings_writer)
-)
+_section: str = ""
+# Whether a command on the project is running (see for_settings_writer)
+_settings_writer: bool = False
 _log_name: str | None = None  # The open log's file name, if any (see naming_log)
 
 
@@ -397,6 +396,9 @@ class Some:
     >>> len(rows), listed_some(rows).endswith("20, 21 and 8 more")
     (28, True)
     """
+
+    first: list[object]
+    count: int
 
     def __init__(self) -> None:
         self.first, self.count = [], 0

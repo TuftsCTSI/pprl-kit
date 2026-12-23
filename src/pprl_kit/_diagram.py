@@ -502,6 +502,20 @@ class _Drawing:
     ``highlight``, the reader's, if any.
     """
 
+    protocol: Protocol
+    highlight: str | None
+    sites: list[str]
+    labels: dict[str, str]
+    card_width: float
+    x: dict[str, float]
+    width: float
+    cards_top: int
+    headers_top: int
+    rows_top: int
+    row: float
+    bottom: float
+    arrows: dict[int, list[Arrow]]
+
     def __init__(self, protocol: Protocol, highlight: str | None) -> None:
         self.protocol = protocol
         self.highlight = highlight

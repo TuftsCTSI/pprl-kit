@@ -453,6 +453,9 @@ class YamlParseError(Exception):
     ``line`` and ``column`` count from 1.
     """
 
+    line: int | str
+    column: int | str
+
     def __init__(self, line: int | str, column: int | str) -> None:
         super().__init__(line, column)
         self.line, self.column = line, column
@@ -460,6 +463,8 @@ class YamlParseError(Exception):
 
 class YamlRepeatedKeyError(YamlParseError):
     """Raised for a YAML mapping that gives a key again, after line ``first``."""
+
+    first: int
 
     def __init__(self, line: int, column: int, first: int) -> None:
         super().__init__(line, column)
@@ -759,6 +764,8 @@ class FileProblemsError(ValueError):
     once.
     """
 
+    problems: list[str]
+
     def __init__(self, problems: list[str]) -> None:
         super().__init__("\n".join(problems))
         self.problems = problems
@@ -1040,6 +1047,9 @@ def read_strings_csv(
 
 class _Blocks(io.RawIOBase):
     """Blocks of bytes, joined end to end, as a readable file."""
+
+    blocks: Iterator[bytes]
+    block: memoryview
 
     def __init__(self, blocks: Iterator[bytes]) -> None:
         self.blocks, self.block = blocks, memoryview(b"")

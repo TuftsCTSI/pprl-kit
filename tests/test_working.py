@@ -16,8 +16,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-pytestmark = pytest.mark.security
-
 
 def _swapped(first: WorkingFile, second: WorkingFile) -> None:
     """Swap the contents of two working files."""

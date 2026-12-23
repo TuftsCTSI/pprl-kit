@@ -28,8 +28,6 @@ from tools.synth.seeded_random import (
 )
 from tools.synth.site_records import add_typos, relation, true_record, vary_text
 
-pytestmark = pytest.mark.reliability
-
 WORDS = ("Last-Name", "O'Example", "Zoë Surname", "12 Elm St", "MA", "x")
 
 

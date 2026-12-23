@@ -109,8 +109,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._wording import Message
 
-pytestmark = pytest.mark.security
-
 # The id of a different project, or of a different bundle set.
 OTHER_ID = "11111111-1111-4111-8111-111111111111"
 # The name of the merge agent's bundle, which holds the recipient's public key.

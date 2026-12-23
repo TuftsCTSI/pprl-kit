@@ -22,8 +22,6 @@ if TYPE_CHECKING:
 
     from pytest_benchmark.fixture import BenchmarkFixture
 
-pytestmark = pytest.mark.performance
-
 SIZES = (1_000, 10_000, 100_000)
 CASES = [(command, size) for command in WORKSPACES for size in SIZES]
 

@@ -39,8 +39,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-pytestmark = pytest.mark.reliability
-
 
 INVITATION = "site_a.invitation.pprl"
 

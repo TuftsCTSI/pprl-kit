@@ -1,14 +1,7 @@
 """Define the usability cases: one input given to one command, and what pprl does.
 
-Each Case runs through the CLI, and checks the
-exit code and the text the user sees. The cases are grouped by command. The
-usability grid lists the kinds of input (``input``), and checks that every
-command has a case, or a reason not to, for each kind.
-
-A case states what pprl does today. If that is not what pprl should do, the
-case explains why in ``problem``. Fixing the code will then make the case
-fail, and the case should be updated to the new behavior, without its
-``problem``.
+Each Case runs through the CLI, and checks the exit code and the text the
+user sees. The cases are grouped by command.
 """
 
 import io
@@ -23,7 +16,7 @@ import yaml
 from pprl_kit import _bundle, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import RECORD_SALT_LENGTH_MAX
-from pprl_kit._io import read_strings_csv, read_text, write_text
+from pprl_kit._io import read_strings_csv, read_text
 from pprl_kit._merge_checks import (
     MOST_COLUMNS,
     MOST_PARTITIONS,
@@ -64,15 +57,13 @@ from tests.helpers import (
     write_locked_tables,
 )
 from tests.helpers import SYNTH_FIELDS as FIELDS
-from tests.usability_grid import (
+from tests.usability_runner import (
     CONFIG_NAMES,
     DEFAULT_CONFIGS,
-    DOC_PATH,
     DROP,
     LOCKED,
     Case,
     edited,
-    render_markdown,
     repacked,
 )
 
@@ -117,7 +108,7 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
     """Make the config-file cases for a command.
 
     ``expect`` maps a case name below to the Case arguments (says, accepted,
-    crashes, problem) to use instead of those for commands that read a
+    crashes) to use instead of those for commands that read a
     config file. A value of None leaves that case out.
     """
     usual: dict[str, dict[str, Any]] = {
@@ -131,30 +122,25 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
         "unknown-key": {"says": (msg.CONFIG_UNKNOWN_KEYS, "colour")},
         "reserved-key": {"says": (msg.CONFIG_RESERVED_KEYS, "data_folder")},
     }
-    inputs: dict[str, tuple[str, str, dict[str, Any]]] = {
+    inputs: dict[str, tuple[str, dict[str, Any]]] = {
         "missing": (
-            "config-missing",
             "named a config file that is not there",
             {"argv": (command, "missing.yml")},
         ),
-        "empty": ("config-empty", "gave an empty config file", {"config_text": ""}),
+        "empty": ("gave an empty config file", {"config_text": ""}),
         "invalid": (
-            "config-invalid",
             "gave a config file that is not YAML",
             {"config_text": ": : : not valid yaml ["},
         ),
         "repeated-key": (
-            "repeated-key",
             "gave the same key twice",
             {"config_text": "name: Example\npatient_id: person_id\nname: Another\n"},
         ),
         "not-mapping": (
-            "config-not-mapping",
             "gave a list instead of key: value lines",
             {"config_text": "- patients.csv\n- hashes.csv\n"},
         ),
         "outside": (
-            "config-outside",
             "named a config file outside the workspace (../outside.yml)",
             {
                 "files": {"../outside.yml": yaml.dump(DEFAULT_CONFIGS[command])},
@@ -162,24 +148,21 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
             },
         ),
         "absolute": (
-            "config-outside",
             "named the config file by its absolute path",
             {"argv": (command, "{workspace}/" + CONFIG_NAMES[command])},
         ),
         "unknown-key": (
-            "unknown-key",
             "added a key the command does not know (colour)",
             {"config": {"colour": "teal"}},
         ),
         "reserved-key": (
-            "reserved-key",
             "set an internal key (data_folder)",
             {"config": {"data_folder": "elsewhere"}},
         ),
     }
     return [
-        Case(command, input_key, did, **setup, **(expect.get(name, usual[name]) or {}))
-        for name, (input_key, did, setup) in inputs.items()
+        Case(command, did, **setup, **(expect.get(name, usual[name]) or {}))
+        for name, (did, setup) in inputs.items()
         if expect.get(name, usual[name]) is not None
     ]
 
@@ -230,28 +213,24 @@ _LINK_MERGE = [
 PPRL = [
     Case(
         "pprl",
-        "no-command",
         "ran pprl alone",
         msg.HELP_FOOTER,
         argv=(),
     ),
     Case(
         "pprl",
-        "unknown-command",
         "ran pprl nonexistent",
         (msg.UNKNOWN_COMMAND, "nonexistent"),
         argv=("nonexistent",),
     ),
     Case(
         "pprl",
-        "misspelled-command",
         "ran pprl hahs",
         (msg.UNKNOWN_COMMAND_NEAR, "hahs", "pprl hash"),
         argv=("hahs",),
     ),
     Case(
         "pprl",
-        "version",
         "ran pprl --version",
         f"pprl-kit {version('pprl-kit')}",
         argv=("--version",),
@@ -259,7 +238,6 @@ PPRL = [
     ),
     Case(
         "pprl",
-        "valid",
         "ran pprl --help, in a workspace (every command)",
         msg.HELP_GROUPS[-1][0],
         argv=("--help",),
@@ -267,7 +245,6 @@ PPRL = [
     ),
     Case(
         "pprl",
-        "valid",
         "ran pprl hash --help, in a workspace (its files, by their names there)",
         "outbox/link/site_a.hashes.pprl, for the link agent",
         argv=("hash", "--help"),
@@ -275,7 +252,6 @@ PPRL = [
     ),
     Case(
         "pprl",
-        "valid",
         "ran pprl pack --help, in a workspace (the private key among its files)",
         "site_a.prepared.pprl, site_a.private_key.pprl, site_a.linkage.pprl",
         argv=("pack", "--help"),
@@ -399,7 +375,6 @@ LIST_LIMIT_CASES = [
         for case in (
             Case(
                 "invite",
-                "project",
                 f"gave the most {what} allowed",
                 INVITED,
                 config=made(most),
@@ -407,7 +382,6 @@ LIST_LIMIT_CASES = [
             ),
             Case(
                 "invite",
-                "project",
                 f"gave too many {what}",
                 (says, f"has {most + 1}."),
                 config=made(most + 1),
@@ -420,7 +394,6 @@ LIST_LIMIT_CASES = [
         for case in (
             Case(
                 "invite",
-                "project",
                 f"listed the most values allowed in `{setting}`",
                 INVITED,
                 config=_listing(setting, [str(n) for n in range(most)]),
@@ -428,14 +401,12 @@ LIST_LIMIT_CASES = [
             ),
             Case(
                 "invite",
-                "project",
                 f"listed too many values in `{setting}`",
                 (msg.VALUES_TOO_MANY, place, f"lists {most + 1:,}."),
                 config=_listing(setting, [str(n) for n in range(most + 1)]),
             ),
             Case(
                 "invite",
-                "project",
                 f"listed a value of the longest length allowed in `{setting}`",
                 INVITED,
                 config=_listing(setting, ["x" * LONGEST_VALUE]),
@@ -443,7 +414,6 @@ LIST_LIMIT_CASES = [
             ),
             Case(
                 "invite",
-                "project",
                 f"listed a value that is too long in `{setting}`",
                 (
                     msg.VALUE_TOO_LONG,
@@ -457,7 +427,6 @@ LIST_LIMIT_CASES = [
             # whether or not a scale lists it.
             Case(
                 "invite",
-                "project",
                 f"listed an empty value in `{setting}`",
                 INVITED if setting == "one_of" else (msg.VALUE_EMPTY, place),
                 config=_listing(setting, ["5", ""]),
@@ -487,7 +456,6 @@ def _long_email(length: int) -> str:
 PEOPLE_CASES = [
     Case(
         "invite",
-        "missing-key",
         "left out the email address of the link agent",
         (
             msg.PERSON_SETTINGS_MISSING,
@@ -497,35 +465,30 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "missing-key",
         "named a person who holds no role and no site",
         (msg.PERSON_HOLDS_NOTHING, "the person in entry 7"),
         config={"people": [*people(), ANA]},
     ),
     Case(
         "invite",
-        "missing-key",
         "named nobody as the link agent",
         (msg.ROLE_MISSING, "role link."),
         config={"people": _people_without("link")},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave a person as a name alone",
         (msg.PERSON_NOT_BLOCK, "the person in entry 7 is Ana Example"),
         config={"people": [*people(), "Ana Example"]},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave an email address without an @",
         (msg.PERSON_CONTACT_INVALID, "the person with `role: merge`"),
         config={"people": _people_with("merge", email="max.example.org")},
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the longest name and email address allowed",
         INVITED,
         config={
@@ -539,21 +502,18 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave a name too long",
         (msg.PERSON_CONTACT_TOO_LONG, "the person with `role: link`"),
         config={"people": _people_with("link", name=_long_name(LONGEST_NAME + 1))},
     ),
     Case(
         "invite",
-        "project",
         "gave an email address too long",
         (msg.PERSON_CONTACT_TOO_LONG, "the person with `role: link`"),
         config={"people": _people_with("link", email=_long_email(LONGEST_EMAIL + 1))},
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the project the longest name allowed",
         msg.INVITE_STARTED,
         config={"name": _long_name(LONGEST_NAME)},
@@ -561,42 +521,36 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the project a name too long",
         (msg.PROJECT_NAME_TOO_LONG, f"but has {LONGEST_NAME + 1}."),
         config={"name": _long_name(LONGEST_NAME + 1)},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave a person an empty list of roles",
         (msg.PERSON_ROLE_INVALID, "has empty"),
         config={"people": _people_with("recipient", role=[])},
     ),
     Case(
         "invite",
-        "unknown-choice",
         "gave a person the role of a site",
         (msg.PERSON_ROLE_INVALID, "the person with `role: site` has site"),
         config={"people": _people_with("site_a", site=DROP, role="site")},
     ),
     Case(
         "invite",
-        "project",
         "named a pprl version other than the one running",
         (msg.PPRL_VERSION_INVALID, "`pprl_version` is 4.2.0,"),
         config={"pprl_version": "4.2.0"},
     ),
     Case(
         "invite",
-        "unknown-choice",
         "asked for an output that pprl does not make",
         (msg.OUTPUT_INVALID, "is linked_patients"),
         config={"output": "linked_patients"},
     ),
     Case(
         "invite",
-        "project",
         "asked for a linkage report, with the settings and roles of a merge",
         (
             msg.OUTPUT_SETTINGS_UNUSED,
@@ -608,21 +562,18 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "wrong-type",
         "waived role separation in words",
         (msg.WAIVE_INVALID, "is sometimes"),
         config={"waive_role_separation": "sometimes"},
     ),
     Case(
         "invite",
-        "project",
         "named two people as the link agent",
         (msg.ROLE_REPEATED, "role link."),
         config={"people": [*people(), ANA | {"role": "link"}]},
     ),
     Case(
         "invite",
-        "project",
         "gave the coordinator the link agent's role too",
         (
             msg.ROLES_COMBINED,
@@ -643,7 +594,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the coordinator a site too, without waiving role separation",
         (
             msg.WAIVE_RISKY,
@@ -656,7 +606,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the coordinator a site too, and declined the risk at the prompt",
         (msg.INVITE_RISK_DECLINED, msg.INVITE_RISK_PROMPT, "the participant for"),
         config={"people": _COORDINATOR_SITE, "waive_role_separation": True},
@@ -664,14 +613,12 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the coordinator a site too, and gave no answer at the prompt",
         msg.INVITE_RISK_DECLINED,
         config={"people": _COORDINATOR_SITE, "waive_role_separation": True},
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the coordinator a site too, and accepted the risk at the prompt",
         (
             *INVITED,
@@ -687,7 +634,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the link agent the merge agent's and the recipient's roles too",
         (
             msg.ROLES_COMBINED,
@@ -700,7 +646,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the merge agent the recipient's role too, without waiving role "
         "separation",
         (
@@ -713,7 +658,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the merge agent the recipient's role too, and waived role separation",
         (
             *INVITED,
@@ -728,7 +672,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave the link agent the merge agent's role too, without waiving role "
         "separation",
         (
@@ -742,7 +685,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the link agent the merge agent's role too, and accepted the risk at "
         "the prompt",
         (
@@ -756,7 +698,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "gave two people the same email address, in other capitals",
         (
             msg.EMAILS_REPEATED,
@@ -766,35 +707,30 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "project",
         "waived role separation, though every role is held by a different person",
         msg.WAIVE_UNNEEDED,
         config={"waive_role_separation": True},
     ),
     Case(
         "invite",
-        "project",
         "gave a participant a site that `sites` does not list",
         (msg.SITE_NOT_LISTED, "the person with `site: site_b`"),
         config={"sites": ["site_a", "site_c"]},
     ),
     Case(
         "invite",
-        "project",
         "listed a site that nobody holds",
         (msg.SITES_NOT_HELD, "holds site_c,"),
         config={"sites": ["site_a", "site_b", "site_c"]},
     ),
     Case(
         "invite",
-        "project",
         "wrote the sites as one name",
         (msg.SITES_NOT_LIST, "but is site_a."),
         config={"sites": "site_a"},
     ),
     Case(
         "invite",
-        "every-choice",
         "gave the link agent's role as a list of one",
         INVITED,
         config={"people": _people_with("link", role=["link"])},
@@ -802,7 +738,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "every-choice",
         "put the second site first in `sites`",
         INVITED,
         config={"sites": ["site_b", "site_a"]},
@@ -815,7 +750,6 @@ INVITE = [
     *config_cases("invite", missing=None, outside=None, absolute=None),
     Case(
         "invite",
-        "config-missing",
         "has no project.yml",
         (msg.CONFIG_NOT_FOUND, "project.yml"),
         config_text=DROP,
@@ -823,7 +757,6 @@ INVITE = [
     *(
         Case(
             "invite",
-            "missing-key",
             f"left out {what}",
             (msg.SETTINGS_MISSING, f"{place} leaves out the setting {key}."),
             config=config,
@@ -854,77 +787,66 @@ INVITE = [
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave each site with an email address, instead of a list of people",
         msg.PEOPLE_NOT_LIST,
         config={"people": {"site_a": "ana@example.org", "site_b": "ben@example.org"}},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave a site name with a space",
         (msg.NAMES_BAD_CHARACTERS, "site a"),
         config=with_sites(["site a", "site_b"]),
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a threshold above 1",
         msg.THRESHOLD_INVALID,
         config={"linkage": LINKAGE | {"threshold": 1.5}},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave the threshold as a percentage, in text",
         (msg.THRESHOLD_INVALID, "is 90%"),
         config={"linkage": LINKAGE | {"threshold": "90%"}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a number of bits that is not a whole number of bytes",
         (msg.BITS_INVALID, "is 1020"),
         config={"hashing": HASHING | {"bits": 1020}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a number of bits that is a multiple of 8, but not a power of 2",
         (msg.BITS_INVALID, "is 1000"),
         config={"hashing": HASHING | {"bits": 1000}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave too few bits for its fields",
         (msg.BITS_INVALID, "is 32"),
         config={"hashing": HASHING | {"bits": 32}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a fill of 0",
         (msg.FILL_INVALID, "is 0"),
         config={"hashing": HASHING | {"fill": 0}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a fill of 1, with every bit set",
         (msg.FILL_INVALID, "up to 0.98", "is 1"),
         config={"hashing": HASHING | {"fill": 1}},
     ),
     Case(
         "invite",
-        "wrong-type",
         "gave the fill as text",
         (msg.FILL_INVALID, "is full"),
         config={"hashing": HASHING | {"fill": "full"}},
     ),
     Case(
         "invite",
-        "unknown-key",
         "gave a fill ratio, as an earlier release did",
         (msg.SETTINGS_UNKNOWN, "fill_ratio"),
         config={
@@ -934,14 +856,12 @@ INVITE = [
     ),
     Case(
         "invite",
-        "out-of-range",
         "asked for a negative number of XOR folds",
         msg.XOR_FOLDS_INVALID,
         config={"hashing": HASHING | {"xor_folds": -1}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "asked for more XOR folds than the bits allow",
         (msg.XOR_FOLDS_TOO_MANY, "at most 4", "at least 64 bits"),
         config={"hashing": HASHING | {"xor_folds": 5}},
@@ -949,7 +869,6 @@ INVITE = [
     *(
         Case(
             "invite",
-            "wrong-type",
             f"gave {what} as text, not a block of settings",
             (msg.BLOCK_INVALID, f"`{what}`", "is zip"),
             config={"hashing": hashing},
@@ -961,7 +880,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a record salt of no length",
         (msg.RECORD_SALT_LENGTH_INVALID, "is 0"),
         config={"hashing": HASHING | {"record_salt": {"field": "zip", "length": 0}}},
@@ -969,7 +887,6 @@ INVITE = [
     *(
         Case(
             "invite",
-            "project",
             f"gave a record salt of {what}",
             INVITED,
             config={
@@ -987,7 +904,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a record salt of the first characters of a text field",
         (msg.RECORD_SALT_LENGTH_TEXT, "cuts name", "`length: 1`", "`length: null`"),
         config={
@@ -997,14 +913,12 @@ INVITE = [
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a record salt of a field that is not required for hashing",
         (msg.RECORD_SALT_NOT_REQUIRED, "`required_for_hashing: true` for zip"),
         config={"hashing": HASHING | {"record_salt": {"field": "zip", "length": None}}},
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a record salt longer than allowed",
         (
             msg.RECORD_SALT_LENGTH_INVALID,
@@ -1019,7 +933,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "out-of-range",
         "gave a record salt of a column that is not hashed",
         msg.RECORD_SALT_NOT_A_FIELD,
         config={
@@ -1028,7 +941,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "gave the most fields allowed",
         INVITED,
         config=_equal_fields(MOST_FIELDS),
@@ -1036,148 +948,124 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "gave too many fields",
         (msg.FIELDS_TOO_MANY, f"has {MOST_FIELDS + 1}."),
         config=_equal_fields(MOST_FIELDS + 1),
     ),
     *(
-        Case("invite", input_key, did, says, config=config)
-        for input_key, did, says, config in (
+        Case("invite", did, says, config=config)
+        for did, says, config in (
             (
-                "wrong-type",
                 "gave the fields as a file name",
                 msg.FIELDS_NOT_SETTINGS,
                 {"fields": "fields.json"},
             ),
             (
-                "wrong-type",
                 "gave empty fields",
                 (msg.FIELDS_NOT_SETTINGS, "but is empty"),
                 {"fields": {}},
             ),
             (
-                "wrong-type",
                 "gave a field as its share alone",
                 (msg.BLOCK_INVALID, "The field name in `fields`", "is 0.45"),
                 {"fields": FIELDS | {"name": 0.45}},
             ),
             (
-                "wrong-type",
                 "gave a field's share as a word",
                 (msg.FIELD_BAD_SHARE, "The share of the field name"),
                 _fields_with("name", share="high"),
             ),
             (
-                "out-of-range",
                 "gave a field a share of 0",
                 (msg.FIELD_BAD_SHARE, "The share of the field city"),
                 _fields_with("city", share=0),
             ),
             (
-                "out-of-range",
                 "gave a field's share as a percentage",
                 (msg.FIELD_BAD_SHARE, "The share of the field city", "is 14"),
                 _fields_with("city", share=14),
             ),
             (
-                "out-of-range",
                 "gave a field a share that is not a number (.nan)",
                 (msg.FIELD_BAD_SHARE, "The share of the field city"),
                 _fields_with("city", share=float("nan")),
             ),
             (
-                "out-of-range",
                 "gave a field an infinite share (.inf)",
                 (msg.FIELD_BAD_SHARE, "The share of the field city"),
                 _fields_with("city", share=float("inf")),
             ),
             (
-                "out-of-range",
                 "gave shares that add up to more than 1",
                 (msg.FIELD_SHARES_TOTAL, "add up to 1.36"),
                 _fields_with("city", share=0.5),
             ),
             (
-                "out-of-range",
                 "gave shares that add up to less than 1",
                 (msg.FIELD_SHARES_TOTAL, "add up to 0.64"),
                 {"fields": {k: v for k, v in FIELDS.items() if k != "name"}},
             ),
             (
-                "unknown-key",
                 "gave a field its bits, as an earlier release did",
                 (msg.SETTINGS_UNKNOWN, "The field dob"),
                 _fields_with("dob", bits=300),
             ),
             (
-                "unknown-key",
                 "gave a field a weight, as an earlier release did",
                 (msg.SETTINGS_UNKNOWN, "The field dob"),
                 _fields_with("dob", share=DROP, weight=1),
             ),
             (
-                "unknown-choice",
                 "gave a field a type that does not exist",
                 (msg.FIELD_BAD_TYPE, "The field dob"),
                 _fields_with("dob", type="day"),
             ),
             (
-                "wrong-type",
                 "made a field required with a word other than true",
                 (msg.FIELD_BAD_REQUIRED, "the field dob"),
                 _fields_with("dob", required_for_hashing="always"),
             ),
             (
-                "wrong-type",
                 "gave the id as a list of columns",
                 msg.ID_COLUMN_INVALID,
                 {"patient_id": ["person_id", "visit_id"]},
             ),
             (
-                "project",
                 "named a field as the id column",
                 (msg.ID_COLUMN_IS_FIELD, "`patient_id` is name"),
                 {"patient_id": "name"},
             ),
             (
-                "project",
                 "named pprl's own study_id as the id column",
                 (msg.ID_COLUMN_RESERVED, "`patient_id` is study_id"),
                 {"patient_id": "study_id"},
             ),
             (
-                "project",
                 "named a column that pprl adds to the tables as the id column",
                 (msg.ID_COLUMN_RESERVED, "`patient_id` is __row__"),
                 {"patient_id": "__row__"},
             ),
             (
-                "project",
                 "named a field study_id",
                 (msg.FIELD_RESERVED, "a field named study_id"),
                 {"fields": {"study_id": FIELDS["dob"] | {"share": 1}}},
             ),
             (
-                "wrong-type",
                 "named a field with a date, which YAML reads as other than text",
                 (msg.FIELD_NAMES_INVALID, "do not: 2024-01-01"),
                 {"fields": {date(2024, 1, 1): FIELDS["dob"] | {"share": 1}}},
             ),
             (
-                "project",
                 "named a field with a space before its name",
                 (msg.FIELD_NAMES_INVALID, 'do not: " dob"'),
                 {"fields": {" dob": FIELDS["dob"] | {"share": 1}}},
             ),
             (
-                "project",
                 "named the id column with a line break inside it",
                 (msg.ID_COLUMN_INVALID, r'but is "person\nid"'),
                 {"patient_id": "person\nid"},
             ),
             (
-                "project",
                 "named a table's column with a tab inside it",
                 (msg.TABLE_COLUMN_NAMES_INVALID, r'are not: "best\tscore"'),
                 {
@@ -1187,43 +1075,36 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "gave a table a primary key without the id column",
                 (msg.PRIMARY_KEY_INVALID, "includes person_id"),
                 {"tables": _scores_rules(primary_key=["score"])},
             ),
             (
-                "project",
                 "listed a column twice in a table's primary key",
                 (msg.PRIMARY_KEY_REPEATED, "lists the column person_id more than once"),
                 {"tables": _scores_rules(primary_key=["person_id", "person_id"])},
             ),
             (
-                "project",
                 "gave a rule a column the table does not have",
                 (msg.RULE_INVALID, "names ward, which is not a column of scores"),
                 {"tables": _scores_rules(keep=[{"not_empty": "ward"}])},
             ),
             (
-                "unknown-choice",
                 "gave a rule that does not exist (not_null)",
                 (msg.RULE_INVALID, "should be one of `not_empty`"),
                 {"tables": _scores_rules(keep=[{"not_null": "score"}])},
             ),
             (
-                "wrong-type",
                 "listed a rule's values as decimal numbers, not in quotes",
                 (msg.VALUES_INVALID, "Rule 1 of the table scores's", "in quotes"),
                 {"tables": _scores_rules(keep=[{"one_of": {"score": [5.0, 7.5]}}])},
             ),
             (
-                "wrong-type",
                 "gave keep as one rule, not a list",
                 (msg.KEEP_INVALID, "should be a list of rules"),
                 {"tables": _scores_rules(keep={"not_empty": "score"})},
             ),
             (
-                "project",
                 "matched a found_in rule without the id column",
                 (msg.RULE_INVALID, "person_id among them"),
                 {
@@ -1234,7 +1115,6 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "listed a column twice in a found_in rule",
                 (msg.RULE_INVALID, "lists person_id more than once"),
                 {
@@ -1252,7 +1132,6 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "gave the same keep rule twice",
                 (msg.KEEP_RULE_REPEATED, "Rule 3", "as rule 1."),
                 {
@@ -1266,7 +1145,6 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "named the same strategy twice in a prefer",
                 (msg.PREFER_REPEATED, "Item 3 of `prefer` for score", "as item 1."),
                 {
@@ -1294,7 +1172,6 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "looked in a table the project does not have",
                 (msg.RULE_INVALID, "looks in visits"),
                 {
@@ -1304,7 +1181,6 @@ INVITE = [
                 },
             ),
             (
-                "project",
                 "made two tables' found_in rules look in each other",
                 (msg.RULES_CIRCULAR, "scores, visits"),
                 {
@@ -1325,7 +1201,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "gave the most tables allowed",
         INVITED,
         config=_many_tables(MOST_TABLES),
@@ -1333,14 +1208,12 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "gave too many tables",
         (msg.TABLES_TOO_MANY, f"has {MOST_TABLES + 1}."),
         config=_many_tables(MOST_TABLES + 1),
     ),
     Case(
         "invite",
-        "project",
         "gave a table the most columns allowed",
         INVITED,
         config=_many_columns(MOST_COLUMNS),
@@ -1348,14 +1221,12 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "gave a table too many columns",
         (msg.TABLE_COLUMNS_TOO_MANY, "scores", f"has {MOST_COLUMNS + 1:,}."),
         config=_many_columns(MOST_COLUMNS + 1),
     ),
     Case(
         "invite",
-        "project",
         "gave more rules than a bundle can hold",
         (msg.SETTINGS_TOO_LONG, f"at most {MAX_JSON >> 20} MiB"),
         # Rules within every limit but the bundle's, each listing the most
@@ -1379,7 +1250,6 @@ INVITE = [
     *LIST_LIMIT_CASES,
     Case(
         "invite",
-        "every-choice",
         "gave every kind of rule",
         INVITED,
         config={
@@ -1396,7 +1266,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "every-choice",
         "gave different rules and strategies on the same column",
         INVITED,
         config={
@@ -1421,7 +1290,6 @@ INVITE = [
     ),
     Case(
         "invite",
-        "every-choice",
         "hashed dob as text instead of a date",
         INVITED,
         config=_fields_with("dob", type="text"),
@@ -1429,14 +1297,12 @@ INVITE = [
     ),
     Case(
         "invite",
-        "too-few",
         "named one site",
         (msg.SITES_TOO_FEW, "lists 1."),
         config=with_sites(["site_a"]),
     ),
     Case(
         "invite",
-        "project",
         "named the most sites allowed",
         INVITED,
         config=with_sites([f"site_{n}" for n in range(MOST_SITES)]),
@@ -1444,28 +1310,24 @@ INVITE = [
     ),
     Case(
         "invite",
-        "project",
         "named too many sites",
         (msg.SITES_TOO_MANY, f"lists {MOST_SITES + 1}."),
         config=with_sites([f"site_{n}" for n in range(MOST_SITES + 1)]),
     ),
     Case(
         "invite",
-        "project",
         "gave a site to two people",
         (msg.NAMES_REPEATED, "site_a"),
         config={"people": people(["site_a", "site_b", "site_a"])},
     ),
     Case(
         "invite",
-        "project",
         "listed a site twice",
         (msg.NAMES_REPEATED, "site_a"),
         config={"sites": ["site_a", "site_b", "site_a"]},
     ),
     Case(
         "invite",
-        "project",
         "named a site for the merge agent",
         (msg.NAMES_OF_ROLES, "the role's: merge"),
         config=with_sites(["site_a", "merge"]),
@@ -1473,14 +1335,12 @@ INVITE = [
     *PEOPLE_CASES,
     Case(
         "invite",
-        "output-exists",
         "already has outbox/site_a/site_a.guide.pdf",
         (msg.OUTPUT_EXISTS, "outbox/site_a/site_a.guide.pdf"),
         files={"outbox/site_a/site_a.guide.pdf": "an earlier guide\n"},
     ),
     Case(
         "invite",
-        "valid",
         "started a project with two sites",
         (
             *INVITED,
@@ -1495,28 +1355,24 @@ INVITE = [
 BUNDLES = [
     Case(
         "bundles",
-        "config-missing",
         "has no project.yml",
         (msg.CONFIG_NOT_FOUND, "project.yml"),
         config_text=DROP,
     ),
     Case(
         "bundles",
-        "settings-changed",
         "changed a setting after pprl invite",
         (msg.SETTINGS_CHANGED, "project.yml"),
         config={"linkage": LINKAGE | {"threshold": 0.85}},
     ),
     Case(
         "bundles",
-        "output-exists",
         "already has outbox/site_a/site_a.bundle.pprl",
         (msg.BUNDLE_EXISTS, "outbox/site_a/site_a.bundle.pprl"),
         files={"outbox/site_a/site_a.bundle.pprl": "an earlier bundle\n"},
     ),
     Case(
         "bundles",
-        "valid",
         "made a project with two sites",
         (
             BUNDLES_WROTE,
@@ -1598,21 +1454,18 @@ def bundle_cases() -> list[Case]:
     return [
         Case(
             command,
-            "bundle-missing",
             "ran it in a workspace without its bundle",
             (msg.BUNDLE_MISSING, name),
             bundle_text=DROP,
         ),
         Case(
             command,
-            "bundle-changed",
             "opened and saved the bundle in an editor",
             (msg.BUNDLE_UNUSABLE, msg.BUNDLE_REASONS["not a bundle"]()),
             bundle_text=_resaved,
         ),
         Case(
             command,
-            "bundle-changed",
             "put in a bundle from a later set, with the earlier set's prepared file "
             "(replaced)",
             HASHED,
@@ -1621,14 +1474,12 @@ def bundle_cases() -> list[Case]:
         ),
         Case(
             command,
-            "bundle-other",
             "put in a bundle that someone other than the coordinator made",
             (msg.BUNDLE_NOT_SIGNED, name),
             bundle_text=_forged,
         ),
         Case(
             command,
-            "bundle-other",
             "put another project's bundle in the workspace",
             (msg.BUNDLE_UNUSABLE, msg.BUNDLE_REASONS["other workspace"]()),
             bundle={
@@ -1647,7 +1498,6 @@ def setting_case(command: str) -> Case:
     role = _OTHER_ROLE.get(command, "link")
     return Case(
         command,
-        "setting-missing",
         f"ran it in {msg.owner(role)}'s workspace",
         (msg.SETTING_MISSING, f"pprl {command} needs the setting"),
         role=role,
@@ -1776,7 +1626,7 @@ def pprl_cases(
         ),
     }
     return [
-        Case(command, key, did, expect.get(key, says), files={name: data})
+        Case(command, did, expect.get(key, says), files={name: data})
         for key, (did, says, data) in usual.items()
         if key not in skip
     ]
@@ -1830,7 +1680,6 @@ HASH = [
     setting_case("hash"),
     Case(
         "hash",
-        "input-missing",
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, "site_a.private_key.pprl"),
         files={"site_a.private_key.pprl": DROP},
@@ -1838,43 +1687,37 @@ HASH = [
     # The tables
     Case(
         "hash",
-        "input-missing",
         "has no scores table in tables/",
         (msg.SELECT_TABLE_MISSING, "tables/scores.csv"),
         files={"tables/scores.csv": DROP},
     ),
-    Case("hash", "input-empty", "gave an empty table", msg.FILE_EMPTY, **exported("")),
+    Case("hash", "gave an empty table", msg.FILE_EMPTY, **exported("")),
     Case(
         "hash",
-        "header-only",
         "gave a table with only a header, and no other table",
         ("scores: kept 0 of 0 rows.", msg.SELECT_NOTHING_KEPT),
         **exported("person_id,score\n"),
     ),
     Case(
         "hash",
-        "bad-format",
         "gave a value other than a number, which highest needs",
         (msg.SELECT_VALUES_BAD, "row 3", "run pprl hash again"),
         **exported("person_id,score\n1,5\n2,high\n3,\n"),
     ),
     Case(
         "hash",
-        "bad-format",
         "gave numbers too large for highest to compare",
         (msg.SELECT_VALUES_BAD, "rows 3, 4", "run pprl hash again"),
         **exported(f"person_id,score\n1,5\n2,{LARGEST_NUMBER + 1}\n3,inf\n"),
     ),
     Case(
         "hash",
-        "missing-column",
         "gave a table without its score column",
         (msg.MISSING_COLUMNS, "missing the column score"),
         **exported("person_id\n1\n"),
     ),
     Case(
         "hash",
-        "extra-columns",
         "gave a table with a column the bundle does not name (ignored)",
         (msg.IGNORED_COLUMNS, "the column ward of tables/scores.csv"),
         files={"tables/scores.csv": with_column("tables/scores.csv")},
@@ -1882,21 +1725,18 @@ HASH = [
     ),
     Case(
         "hash",
-        "bad-format",
         "gave an empty person_id in a table, and one with a space after it",
         (msg.EXPORT_IDS_INVALID, "rows 2, 4", "run pprl hash again"),
         **exported("person_id,score\n,5\n2,7\n3 ,3\n"),
     ),
     Case(
         "hash",
-        "duplicate-id",
         "gave two rows of a table with the same primary key",
         (msg.SELECT_KEY_REPEATED, "rows 2, 3"),
         **exported("person_id,score\n1,5\n1,7\n2,3\n"),
     ),
     Case(
         "hash",
-        "duplicate-id",
         "gave two rows with the same primary key, one left out by a rule",
         ("scores: kept 2 of 3 rows.", HASHED),
         **_scores_selection(keep=[{"not_empty": "score"}]),
@@ -1905,7 +1745,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "selection",
         "has rows its rules leave out, said rule by rule",
         (
             "scores: kept 2 of 4 rows.",
@@ -1921,7 +1760,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "selection",
         "has a bundle whose rule names a column the table does not have",
         (msg.RULE_INVALID, "names ward", "Send site_a.log to the coordinator"),
         **_scores_selection(keep=[{"not_empty": "ward"}]),
@@ -1929,7 +1767,6 @@ HASH = [
     # The patient file
     Case(
         "hash",
-        "selection",
         "gave patients whose rows the tables do not have (left out)",
         (msg.PATIENTS_NOT_SELECTED, "Left out 6 rows of patients.csv", HASHED),
         files={"tables/scores.csv": edited("tables/scores.csv", lambda df: df[:4])},
@@ -1937,7 +1774,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "selection",
         "has no row for some of the study's patients",
         (msg.PATIENTS_NO_ROW, "8 patients in the rows kept from the tables"),
         **raw(JOHN, JANE),
@@ -1945,63 +1781,54 @@ HASH = [
     ),
     Case(
         "hash",
-        "selection",
         "wrote each person_id with a leading zero that the tables do not have",
         (msg.PATIENTS_NOBODY, "person_id"),
         **raw("0" + JOHN, "0" + JANE),
     ),
     Case(
         "hash",
-        "bad-format",
         "gave an empty person_id, and one with a space before it",
         (msg.EXPORT_IDS_INVALID, "rows 2, 3", "run pprl hash again"),
         **raw(JOHN.replace("1,", ",", 1), " " + JANE),
     ),
     Case(
         "hash",
-        "input-missing",
         "has no patients.csv",
         (msg.FILE_NOT_FOUND, "patients.csv"),
         files={"patients.csv": DROP},
     ),
     Case(
         "hash",
-        "input-empty",
         "gave an empty patient file",
         (msg.FILE_EMPTY, "patients.csv"),
         files={"patients.csv": ""},
     ),
     Case(
         "hash",
-        "header-only",
         "gave a patient file with only a header",
         msg.FILE_NO_ROWS,
         files={"patients.csv": PATIENTS_HEADER},
     ),
     Case(
         "hash",
-        "input-malformed",
         "gave a malformed CSV",
         (msg.FILE_MALFORMED, "patients.csv"),
         files={"patients.csv": MALFORMED_CSV},
     ),
     Case(
         "hash",
-        "missing-column",
         "gave a patient file without the fields' columns",
         (msg.MISSING_COLUMNS, "missing the columns name, city, state, zip, dob"),
         files={"patients.csv": "person_id,nickname\n1,Jo\n"},
     ),
     Case(
         "hash",
-        "missing-column",
         "gave a patient file without its id column",
         (msg.MISSING_COLUMNS, "missing the column person_id"),
         files={"patients.csv": "patient_id,name,city,state,zip,dob\n1,Jo,,,,\n"},
     ),
     Case(
         "hash",
-        "extra-columns",
         "gave a patient file with a column that is not a field (ignored)",
         (msg.IGNORED_COLUMNS, "the column ward of patients.csv"),
         files={"patients.csv": with_column("patients_a.csv")},
@@ -2009,13 +1836,12 @@ HASH = [
     ),
     Case(
         "hash",
-        "duplicate-id",
         "gave two rows with the same person_id",
         (msg.EXPORT_DUPLICATE_IDS, "of person_id on more than one row: rows 2, 3"),
         **raw(JOHN, JANE_AS_1),
     ),
     *(
-        Case("hash", "bad-format", did, (msg.EXPORT_BAD_FORMAT, *says), **raw(*rows))
+        Case("hash", did, (msg.EXPORT_BAD_FORMAT, *says), **raw(*rows))
         for did, says, rows in (
             (
                 "wrote a date of birth as mm/dd/yyyy",
@@ -2056,14 +1882,13 @@ HASH = [
     ),
     Case(
         "hash",
-        "bad-format",
         "left a date of birth empty (a missing value)",
         HASHED,
         **raw(JOHN.replace("1990-01-01", ""), JANE),
         accepted=True,
     ),
     *(
-        Case("hash", "kept-values", did, says, **raw(row, JANE), accepted=True)
+        Case("hash", did, says, **raw(row, JANE), accepted=True)
         for did, says, row in (
             (
                 "gave a row with no identifying value (not hashed)",
@@ -2084,7 +1909,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "kept-values",
         "gave a row with no value in a required field (not hashed)",
         (msg.PATIENTS_NO_REQUIRED, "in the dob column", "row 2"),
         bundle={"fields": DOB_REQUIRED},
@@ -2093,7 +1917,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "kept-values",
         "gave no row with a value in a required field",
         (msg.PATIENTS_NOBODY, "8 have no row in patients.csv, 1 have no identifying"),
         bundle={"fields": DOB_REQUIRED},
@@ -2101,7 +1924,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "bad-format",
         "gave a problem in a table and one in the patient file (both reported)",
         (msg.SELECT_VALUES_BAD, msg.EXPORT_BAD_FORMAT),
         files={
@@ -2112,21 +1934,18 @@ HASH = [
     # Earlier runs
     Case(
         "hash",
-        "output-exists",
         "already has the hash file in its outbox",
         (msg.HASH_FILE_EXISTS, "outbox/link/site_a.hashes.pprl"),
         files={"outbox/link/site_a.hashes.pprl": "earlier output\n"},
     ),
     Case(
         "hash",
-        "output-exists",
         "has packed its tables already",
         (msg.HASH_AFTER_PACK, "outbox/merge/site_a.tables.pprl"),
         files={"outbox/merge/site_a.tables.pprl": copied("site_a.tables.pprl")},
     ),
     Case(
         "hash",
-        "output-exists",
         "has the prepared file of a run whose hash file was deleted (replaced)",
         (PREPARED, HASHED),
         files={PREPARED_FILE: "earlier output\n"},
@@ -2134,7 +1953,6 @@ HASH = [
     ),
     Case(
         "hash",
-        "valid",
         "checked the site's exports, and hashed the study's patients",
         ("scores: kept 10 of 10 rows.", PREPARED, HASHED),
         accepted=True,
@@ -2185,49 +2003,42 @@ PACK = [
     *pprl_cases("pack", PREPARED_FILE, skip=("pprl-other-kind",)),
     Case(
         "pack",
-        "pprl-other-kind",
         "gave its packed tables under the prepared file's name",
         msg.FILE_OTHER_KIND,
         files={PREPARED_FILE: copied("site_a.tables.pprl")},
     ),
     Case(
         "pack",
-        "input-missing",
         "has no prepared file (pprl hash was not run)",
         (msg.FILE_NOT_FOUND, PREPARED_FILE),
         files={PREPARED_FILE: DROP},
     ),
     Case(
         "pack",
-        "input-missing",
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, "site_a.private_key.pprl"),
         files={"site_a.private_key.pprl": DROP},
     ),
     Case(
         "pack",
-        "input-missing",
         "has no linkage file (the link agent has not sent it)",
         (msg.FILE_NOT_FOUND, LINKAGE_FILE),
         files={LINKAGE_FILE: DROP},
     ),
     Case(
         "pack",
-        "input-missing",
         "has no hash file in its outbox (it was moved after it was sent)",
         (msg.FILE_NOT_FOUND, SENT_HASHES),
         files={SENT_HASHES: DROP},
     ),
     Case(
         "pack",
-        "input-empty",
         "gave an empty prepared file",
         msg.NOT_A_PPRL_FILE,
         files={PREPARED_FILE: ""},
     ),
     Case(
         "pack",
-        "header-only",
         "gave a kept table without rows (written as it is)",
         PACKED,
         **prepared("person_id,score\n"),
@@ -2235,35 +2046,30 @@ PACK = [
     ),
     Case(
         "pack",
-        "output-exists",
         "already has the file it writes",
         (msg.OUTPUT_EXISTS, "outbox/merge/site_a.tables.pprl"),
         files={"outbox/merge/site_a.tables.pprl": "earlier output\n"},
     ),
     Case(
         "pack",
-        "missing-column",
         "gave a kept table without its score column",
         (msg.FILE_DAMAGED, PREPARED_FILE),
         **prepared("person_id\n1\n"),
     ),
     Case(
         "pack",
-        "extra-columns",
         "gave a kept table with a column the bundle does not name",
         (msg.FILE_DAMAGED, PREPARED_FILE),
         **prepared("person_id,score,ward\n1,5,7\n"),
     ),
     Case(
         "pack",
-        "duplicate-id",
         "gave a kept table whose primary key repeats",
         (msg.PACK_NOT_SELECTED, "2 rows of the table scores"),
         **prepared("person_id,score\n1,5\n1,7\n2,3\n"),
     ),
     Case(
         "pack",
-        "selection",
         "gave a kept row that the project's rules leave out",
         (msg.PACK_NOT_SELECTED, "1 row of the table scores"),
         bundle={
@@ -2275,56 +2081,48 @@ PACK = [
     ),
     Case(
         "pack",
-        "unknown-ids",
         "gave rows of patients to whom the prepared file gives no study_id",
         (msg.PACK_UNKNOWN_PATIENTS, "2 rows of the tables"),
         **prepared("person_id,score\n1,5\n999,7\n,3\n"),
     ),
     Case(
         "pack",
-        "other-linkage",
         "gave site_b's linkage file under its name",
         msg.FILE_OF_OTHER_SITE,
         files={LINKAGE_FILE: copied("site_b.linkage.pprl")},
     ),
     Case(
         "pack",
-        "other-linkage",
         "gave a linkage file of another project",
         msg.FILE_OTHER_PROJECT,
         files={LINKAGE_FILE: repacked(LINKAGE_FILE, project=OTHER_PROJECT)},
     ),
     Case(
         "pack",
-        "other-linkage",
         "gave a linkage file made with an earlier set of bundles",
         msg.FILE_OTHER_SET,
         files={LINKAGE_FILE: repacked(LINKAGE_FILE, bundle_set=OTHER_SET)},
     ),
     Case(
         "pack",
-        "other-linkage",
         "ran pprl hash again after the hashes were sent",
         (msg.PACK_OTHER_HASHES, "site_a.linkage.pprl was not linked from"),
         files={SENT_HASHES: repacked("site_a.hashes.pprl")},
     ),
     Case(
         "pack",
-        "other-linkage",
         "has the prepared file of another run of pprl hash",
         (msg.FILE_OTHER_RUN, "site_a.prepared.pprl and site_a.linkage.pprl"),
         files={PREPARED_FILE: repacked(PREPARED_FILE)},
     ),
     Case(
         "pack",
-        "other-linkage",
         "gave a linkage file that leaves out a study_id",
         msg.PACK_LINKAGE_STUDY_IDS,
         files={LINKAGE_FILE: repacked(LINKAGE_FILE, lambda df: df.iloc[1:])},
     ),
     Case(
         "pack",
-        "other-linkage",
         "gave a linkage file that repeats a study_id",
         msg.PACK_LINKAGE_STUDY_IDS,
         files={
@@ -2335,7 +2133,6 @@ PACK = [
     ),
     Case(
         "pack",
-        "valid",
         "packed the site's kept tables",
         PACKED,
         accepted=True,
@@ -2353,28 +2150,24 @@ PRIVATE_KEY = "recipient.private_key.pprl"
 UNPACK = [
     Case(
         "unpack",
-        "input-missing",
         "has no merged dataset file (the merge agent has not sent it)",
         (msg.FILE_NOT_FOUND, MERGED_FILE),
         files={MERGED_FILE: DROP},
     ),
     Case(
         "unpack",
-        "input-missing",
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, PRIVATE_KEY),
         files={PRIVATE_KEY: DROP},
     ),
     Case(
         "unpack",
-        "input-empty",
         "gave an empty merged dataset file",
         msg.NOT_A_PPRL_FILE,
         files={MERGED_FILE: ""},
     ),
     Case(
         "unpack",
-        "output-exists",
         "already has a merged/ folder",
         (msg.OUTPUT_EXISTS, "merged"),
         files={"merged/scores.csv": "earlier output\n"},
@@ -2382,7 +2175,6 @@ UNPACK = [
     *(
         Case(
             "unpack",
-            "not-recipient",
             f"ran it in {msg.owner(role, site)}'s workspace",
             (msg.UNPACK_NOT_RECIPIENT, "runs only in the recipient's workspace"),
             role=role,
@@ -2391,7 +2183,6 @@ UNPACK = [
     ),
     Case(
         "unpack",
-        "valid",
         "unpacked the merged dataset that the merge agent sent",
         f"Unlocked {MERGED_FILE}, and wrote its tables to merged/.",
         accepted=True,
@@ -2418,7 +2209,6 @@ LINK = [
     setting_case("link"),
     Case(
         "link",
-        "different-secrets",
         "linked a site's hashes made with another secret (nothing links)",
         LINKED,
         **site_b_hashes(copied(f"{LOCKED}other_secret.hashes.pprl")),
@@ -2426,35 +2216,30 @@ LINK = [
     ),
     Case(
         "link",
-        "input-missing",
         "has no hash file from site_b",
         (msg.FILE_NOT_FOUND, SITE_B_HASHES),
         files={SITE_B_HASHES: DROP},
     ),
     Case(
         "link",
-        "input-missing",
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, LINK_PRIVATE_KEY),
         files={LINK_PRIVATE_KEY: DROP},
     ),
     Case(
         "link",
-        "input-empty",
         "gave an empty hash file",
         msg.NOT_A_PPRL_FILE,
         **site_b_hashes(""),
     ),
     Case(
         "link",
-        "output-exists",
         "already has site_b's linkage file",
         (msg.OUTPUT_EXISTS, "outbox/site_b/site_b.linkage.pprl"),
         files={"outbox/site_b/site_b.linkage.pprl": "earlier output\n"},
     ),
     Case(
         "link",
-        "hash-length",
         "linked 1024-bit hashes with 512-bit ones",
         (
             msg.HASH_LENGTH_MISMATCH,
@@ -2464,7 +2249,6 @@ LINK = [
     ),
     Case(
         "link",
-        "valid",
         "linked two sites (a linkage file for each site)",
         LINKED,
         accepted=True,
@@ -2547,21 +2331,18 @@ MERGE = [
     setting_case("merge"),
     Case(
         "merge",
-        "other-run",
         "gave site_b's tables, packed with a linkage file of another run of link",
         (msg.MERGE_OTHER_LINKAGE, "The tables of site_b were packed"),
         files={"site_b.tables.pprl": _tables_of_another_link},
     ),
     Case(
         "merge",
-        "merge-config",
         "asked for a strategy that does not exist",
         (msg.STRATEGY_UNKNOWN, "lowest"),
         bundle=scores_config({"prefer": [{"lowest": "score"}]}),
     ),
     Case(
         "merge",
-        "merge-config",
         "used highest",
         MERGED,
         bundle=scores_config({"prefer": [{"highest": "score"}]}),
@@ -2569,7 +2350,6 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "used no strategy",
         MERGED,
         bundle=scores_config({"prefer": []}),
@@ -2577,7 +2357,6 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "used latest",
         MERGED,
         files={
@@ -2599,7 +2378,6 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "used top_ordinal",
         MERGED,
         bundle=scores_config(
@@ -2618,28 +2396,24 @@ MERGE = [
     ),
     Case(
         "merge",
-        "input-missing",
         "has not received site_b's tables",
         (msg.FILE_NOT_FOUND, "site_b.tables.pprl"),
         files={"site_b.tables.pprl": DROP},
     ),
     Case(
         "merge",
-        "input-missing",
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, MERGE_PRIVATE_KEY),
         files={MERGE_PRIVATE_KEY: DROP},
     ),
     Case(
         "merge",
-        "input-empty",
         "gave an empty tables file",
         msg.NOT_A_PPRL_FILE,
         files={"site_b.tables.pprl": ""},
     ),
     Case(
         "merge",
-        "header-only",
         "gave site_b's table without rows",
         "merged into 10 rows",
         files=site_table("site_b", lambda df: df.iloc[0:0]),
@@ -2647,28 +2421,24 @@ MERGE = [
     ),
     Case(
         "merge",
-        "output-exists",
         "already has the merged dataset file",
         (msg.OUTPUT_EXISTS, "outbox/recipient/merged.pprl"),
         files={"outbox/recipient/merged.pprl": "earlier output\n"},
     ),
     Case(
         "merge",
-        "missing-column",
         "gave one site's table without person_key",
         (msg.MISSING_COLUMNS, "scores is missing the column person_key"),
         files=site_table("site_a", lambda df: df.drop(columns="person_key")),
     ),
     Case(
         "merge",
-        "extra-columns",
         "gave a site table with a column the merge rules do not declare",
         (msg.COLUMNS_UNDECLARED, "ward"),
         files=site_table("site_a", lambda df: df.assign(ward="7")),
     ),
     Case(
         "merge",
-        "merge-config",
         "gave top_ordinal a scale that misses some values",
         (msg.VALUES_NOT_IN_SCALE, "site_a.tables.pprl, table scores"),
         bundle=scores_config(
@@ -2677,21 +2447,18 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "gave latest no column to compare",
         msg.STRATEGY_COLUMN,
         bundle=scores_config({"prefer": [{"latest": {}}]}),
     ),
     Case(
         "merge",
-        "merge-config",
         "wrote prefer as one strategy, not a list",
         msg.PREFER_NOT_LIST,
         bundle=scores_config({"prefer": {"highest": "score"}}),
     ),
     Case(
         "merge",
-        "merge-config",
         "named two strategies in one item of prefer",
         (msg.PREFER_ITEM, "Item 1"),
         bundle=scores_config(
@@ -2707,42 +2474,36 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "took score from the row of a column that does not exist",
         (msg.SAME_ROW_UNKNOWN, "nonexistent"),
         bundle=scores_config({"same_row_as": "nonexistent"}),
     ),
     Case(
         "merge",
-        "merge-config",
         "used highest on text",
         (msg.VALUES_NOT_NUMBERS, "in site_a.tables.pprl, table scores."),
         files=site_table("site_a", lambda df: df.assign(score="text")),
     ),
     Case(
         "merge",
-        "merge-config",
         "used highest on numbers too large for it to compare",
         (msg.VALUES_NOT_NUMBERS, "in site_a.tables.pprl, table scores."),
         files=site_table("site_a", lambda df: df.assign(score=str(LARGEST_NUMBER + 1))),
     ),
     Case(
         "merge",
-        "merge-config",
         "declared a column with no rule",
         (msg.COLUMN_RULE_INVALID, "none of them"),
         bundle=scores_config({}),
     ),
     Case(
         "merge",
-        "merge-config",
         "gave a column rule an unknown key",
         (msg.SETTINGS_UNKNOWN, "strategy"),
         bundle=scores_config({"strategy": "highest"}),
     ),
     Case(
         "merge",
-        "merge-config",
         "declared a column the data does not have",
         (msg.COLUMNS_NOT_IN_DATA, "ward"),
         bundle={
@@ -2759,14 +2520,12 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "gave a table an unknown key",
         (msg.SETTINGS_UNKNOWN, "has the setting column,"),
         bundle={"tables": {"scores": {"primary_key": ["person_id"], "column": {}}}},
     ),
     Case(
         "merge",
-        "bad-format",
         "used latest on dates written mm/dd/yyyy",
         (msg.VALUES_NOT_DATES, "in site_a.tables.pprl, table scores."),
         files={
@@ -2787,7 +2546,6 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-config",
         "left out primary_key",
         msg.PRIMARY_KEY_INVALID,
         bundle={
@@ -2796,14 +2554,12 @@ MERGE = [
     ),
     Case(
         "merge",
-        "merge-data",
         "has no scores table from site_b",
         (msg.SITE_TABLE_MISSING, "site_b.tables.pprl has no table scores"),
         files={"site_b.tables.pprl": _tables_without_scores},
     ),
     Case(
         "merge",
-        "valid",
         "merged the scores table",
         MERGED,
         accepted=True,
@@ -2828,21 +2584,18 @@ def described(label: str, value: object) -> str:
 INSPECT = [
     Case(
         "inspect",
-        "no-arguments",
         "gave no file name",
         (msg.MISSING_ARGUMENTS, "the file to describe"),
         argv=("inspect",),
     ),
     Case(
         "inspect",
-        "outside-path",
         "gave file as an absolute path",
         msg.NAME_OUTSIDE,
         argv=("inspect", "{workspace}/site_a.hashes.pprl"),
     ),
     Case(
         "inspect",
-        "outside-path",
         "gave file as ../outside.csv",
         msg.NAME_OUTSIDE,
         files={"../outside.csv": patients(JOHN)},
@@ -2850,14 +2603,12 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "input-missing",
         "named a file that is not there",
         (msg.FILE_NOT_FOUND, "missing.pprl"),
         argv=("inspect", "missing.pprl"),
     ),
     Case(
         "inspect",
-        "input-empty",
         "gave an empty file",
         msg.FILE_EMPTY,
         files={"empty.csv": ""},
@@ -2865,7 +2616,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "input-malformed",
         "gave a malformed CSV",
         msg.FILE_MALFORMED,
         files={"bad.csv": MALFORMED_CSV},
@@ -2873,7 +2623,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "pprl-damaged",
         "gave a hash file opened and saved in a spreadsheet",
         msg.FILE_DAMAGED,
         files={"site_a.hashes.pprl": _resaved_file("site_a.hashes.pprl")},
@@ -2881,7 +2630,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "pprl-other-build",
         "described a file written by another build",
         (
             described("Release:", "0.0.1"),
@@ -2903,7 +2651,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "valid",
         "described a hash file",
         (
             DESCRIBED,
@@ -2916,7 +2663,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "valid",
         "described a prepared file",
         (described("Holds:", "study ids: 10 rows"), "scores: 10 rows"),
         argv=("inspect", "site_a.prepared.pprl"),
@@ -2924,7 +2670,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "valid",
         "described a linkage file",
         described("Type:", "linkage file"),
         argv=("inspect", "site_a.linkage.pprl"),
@@ -2932,7 +2677,6 @@ INSPECT = [
     ),
     Case(
         "inspect",
-        "valid",
         "described a CSV file",
         ("Type:     a CSV file", "Rows:     10"),
         argv=("inspect", "patients_a.csv"),
@@ -2948,7 +2692,6 @@ LATIN = {
 NOT_UTF8_CASES = [
     Case(
         "inspect",
-        "not-utf8",
         "gave a file saved in a Windows encoding",
         NOT_UTF8,
         files=LATIN,
@@ -2956,7 +2699,6 @@ NOT_UTF8_CASES = [
     ),
     Case(
         "hash",
-        "not-utf8",
         "gave a patient file saved in a Windows encoding",
         (msg.FILE_NOT_UTF8, "patients.csv"),
         files={"patients.csv": LATIN["latin.csv"]},
@@ -3014,16 +2756,14 @@ def _naming(command: str, name: str, text: str | Callable[[Path], str]) -> dict:
 SAVED_CASES = [
     Case(
         command,
-        input_key,
         did,
         success if says is None else says,
         **_naming(command, name, as_saved(source, change)),
         accepted=says is None,
     )
     for command, name, source, success in SAVED_FILES
-    for input_key, did, change, says in (
+    for did, change, says in (
         (
-            "saved-variants",
             (
                 "gave a file with a byte-order mark and Windows line endings, as "
                 "Excel's CSV UTF-8 saves it (read as usual)"
@@ -3032,19 +2772,16 @@ SAVED_CASES = [
             None,
         ),
         (
-            "blank-rows",
             "gave a file with an empty row after the header",
             _blank_row,
             (msg.BLANK_ROWS, "row 2"),
         ),
         (
-            "ragged-rows",
             "gave a file whose first row lacks its last value",
             _short_row,
             (msg.RAGGED_ROWS, "row 2"),
         ),
         (
-            "wrong-separator",
             "gave a file separated by semicolons",
             lambda text: text.replace(",", ";"),
             msg.WRONG_SEPARATOR,
@@ -3055,7 +2792,6 @@ SAVED_CASES = [
 COLUMN_NAME_CASES = [
     Case(
         "hash",
-        "column-names",
         "gave a file with two empty columns at the right, as a spreadsheet can "
         "leave (ignored)",
         HASHED,
@@ -3064,7 +2800,6 @@ COLUMN_NAME_CASES = [
     ),
     Case(
         "inspect",
-        "column-names",
         "gave a file with two empty columns at the right",
         (msg.UNNAMED_COLUMNS, "2 columns without a name"),
         files={"odd.csv": patients(JOHN).replace("\n", ",,\n")},
@@ -3072,14 +2807,12 @@ COLUMN_NAME_CASES = [
     ),
     Case(
         "hash",
-        "column-names",
         "gave a file with a column name written twice",
         (msg.DUPLICATE_COLUMNS, "named name"),
         **raw_file(patients(JOHN).replace("dob", "name", 1)),
     ),
     Case(
         "hash",
-        "column-names",
         "gave a file with spaces after the commas of its header",
         (msg.SPACED_COLUMNS, '" name"'),
         **raw_file(patients(JOHN).replace(",", ", ", 5)),
@@ -3100,12 +2833,3 @@ CASES = [
     *SAVED_CASES,
     *COLUMN_NAME_CASES,
 ]
-
-
-def write_doc() -> None:
-    """Write the review table of the grid and every case."""
-    write_text(DOC_PATH, render_markdown(CASES), replace=True)
-
-
-if __name__ == "__main__":
-    write_doc()

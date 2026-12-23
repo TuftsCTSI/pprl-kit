@@ -51,8 +51,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._pprl_file import PprlFile
 
-pytestmark = pytest.mark.quality
-
 
 def _quality_found(threshold: float = LINKAGE["threshold"]) -> dict:
     """Make a linkage's ``quality``, with an estimate and a finding."""

@@ -114,8 +114,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._encoding import Encoding
 
-pytestmark = pytest.mark.reliability
-
 # Each test case, and the threshold its linkage runs at.
 CASES = {
     "exact": 0.975,
