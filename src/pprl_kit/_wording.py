@@ -241,6 +241,8 @@ def shown(value: object) -> str:
 
     >>> shown(None), shown("high"), shown([0.9, 1.5]), shown(True), shown("")
     ('missing', 'high', '[0.9, 1.5]', 'true', 'empty')
+    >>> shown(False), shown({"bits": 1024})
+    ('false', 'a block of settings')
     """
     if value is None:
         return "missing"
@@ -275,6 +277,8 @@ def written(value: object, longest: int) -> str:
 
     >>> [written(v, 5) for v in ("a\nb", " name", "", "abcdef", 2024, None)]
     ['"a\\nb"', '" name"', '""', '"abcde"...', '2024', 'null']
+    >>> written("a\\b", 5)
+    '"a\\b"'
     """
     if not isinstance(value, str):
         return "null" if value is None else shown(value)
@@ -354,6 +358,10 @@ def counted(value: object, noun: str) -> str:
     ('1 row', '1,200 hashes')
     >>> counted([7], "row(s)"), counted([7, 9], "blank row(s)")
     ('row 7', 'blank rows 7, 9')
+    >>> counted(True, "row(s)")
+    Traceback (most recent call last):
+        ...
+    TypeError: row(s) counts a number or a list, not True
     """
     if isinstance(value, bool | str):
         msg = f"{noun} counts a number or a list, not {value!r}"
@@ -376,6 +384,8 @@ def size(count: float) -> str:
 
     >>> size(812), size(3500), size(120 * 1024**2)
     ('812 bytes', '3.4 KB', '120.0 MB')
+    >>> size(1023), size(1024), size(1024**2), size(3 * 1024**3)
+    ('1023 bytes', '1.0 KB', '1.0 MB', '3.0 GB')
     """
     if count < _KILO:
         return f"{count} {SIZE_UNITS[0]}"
@@ -397,6 +407,10 @@ def when(moment: object) -> str:
 
     >>> when("2026-11-16T09:15:02-05:00")
     '2026-11-16 09:15:02 -0500'
+    >>> when(20261116)
+    Traceback (most recent call last):
+        ...
+    TypeError: 20261116
     """
     if isinstance(moment, str):
         moment = datetime.fromisoformat(moment)
@@ -412,7 +426,7 @@ def utc_offset(moment: datetime) -> str:
     'UTC-05:00'
     """
     offset = moment.strftime("%z")
-    return f"UTC{offset[:3]}:{offset[3:5]}"
+    return f"UTC{offset[:3]}:{offset[3:5]}"  # pragma: no mutate, hours and minutes
 
 
 def listed_some(items: Iterable[object] | Some) -> str:
@@ -422,6 +436,8 @@ def listed_some(items: Iterable[object] | Some) -> str:
     '3, 7'
     >>> listed_some(range(25))
     '0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 and 5 more'
+    >>> listed_some(range(21)).endswith("19 and 1 more")
+    True
     """
     if not isinstance(items, Some):
         items = Some.of(items)

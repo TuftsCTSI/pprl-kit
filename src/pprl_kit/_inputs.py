@@ -262,22 +262,22 @@ def check_sites(
     sites: object,
     not_list: _wording.Message,
     at_least: int = 1,
-) -> bool:
-    """Check `sites`, and return whether it is usable.
+) -> None:
+    """Check `sites`.
 
     `sites` must be a list of at least ``at_least`` names that can be a
     site's; ``not_list`` is the message if it is not.
     """
     if not (isinstance(sites, list) and len(sites) >= at_least):
         ctx.fail(Label.SITES, not_list(value=_wording.shown(sites)))
-        return False
-    return check_names(ctx, Label.SITES, sites, SITE)
+        return
+    check_names(ctx, Label.SITES, sites, SITE)
 
 
 def check_columns(
     ctx: ValidationContext,
     label: str,
-    df: pd.DataFrame | None,
+    df: pd.DataFrame,
     required: Iterable[str],
     path: Path | str | None,
 ) -> bool:
@@ -285,8 +285,6 @@ def check_columns(
 
     Return True if all are present, and False otherwise.
     """
-    if df is None:
-        return False
     missing = [c for c in required if c not in df.columns]
     if missing:
         ctx.fail(label, _missing_columns(df, missing, path))
@@ -358,15 +356,10 @@ def check_number_in_range(
     lo: float = 0.0,
     *,
     hi: float = 1.0,
-) -> bool:
-    """Check that value is a number within [lo, hi], or fail with ``message``.
-
-    Return True on success and False on failure.
-    """
+) -> None:
+    """Check that value is a number within [lo, hi], or fail with ``message``."""
     if not is_number(value) or not (lo <= value <= hi):
         ctx.fail(label, message(value=_wording.shown(value)))
-        return False
-    return True
 
 
 # If hashes leak, the secret is the only thing that stops someone from hashing

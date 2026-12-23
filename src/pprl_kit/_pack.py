@@ -130,7 +130,6 @@ def _patients(
         )
     if attempt.failed:
         return None, None
-    damaged = False
     if id_column is not None:
         columns_ok = [
             check_exact_columns(ctx, label, member, [id_column, other], name)
@@ -141,10 +140,9 @@ def _patients(
         ]
         if all(columns_ok):
             ids = pd.concat([mapping[id_column], not_hashed[id_column]])
-            damaged = bool(ids.duplicated().any())
-    if damaged:
-        ctx.fail(Label.PREPARED_FILE, msg.FILE_DAMAGED(name=name))
-        return None, None
+            if ids.duplicated().any():
+                ctx.fail(Label.PREPARED_FILE, msg.FILE_DAMAGED(name=name))
+                return None, None
     return mapping, not_hashed
 
 
@@ -212,7 +210,9 @@ def pack(
     site = provenance["site"]
     id_ok = check_id_column(ctx, id_column)
     tables_ok = check_site_tables(ctx, tables, id_column if id_ok else None)
+    # pragma: no mutate start, the setting is named only for a name pprl never gives
     out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, output_folder)
+    # pragma: no mutate end
     prepared_file = check_pprl_input(
         ctx,
         Label.PREPARED_FILE,
@@ -320,10 +320,11 @@ def _delete_spent(
     if they are left empty.
     """
     exported = [folder / patients] if patients else []
-    folders = [sent.parent]
+    folders = []
     if exports:
         exported += [folder / exports / f"{name}.csv" for name in tables]
-        folders.insert(0, folder / exports)
+        folders.append(folder / exports)
+    folders.append(sent.parent)
     delete_spent([*exported, *made, sent], folders)
 
 

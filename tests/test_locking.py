@@ -1324,6 +1324,23 @@ class TestLockedLinkage:
         output = _pack_refused(tmp_path, msg.LINKAGE_OTHER_KEY)
         assert "site_a.linkage.pprl" in output, output
 
+    def test_wrong_columns(self, tmp_path: Path) -> None:
+        """Pack refuses a linkage file with columns that pprl link never writes."""
+        _ready_to_pack(tmp_path)
+        path = tmp_path / file_name("linkage", "site_a")
+        plain = _pprl_file.read(path)
+        rows = linkage_rows(plain).assign(note="x")
+        path.unlink()
+        write_locked_linkage(
+            path,
+            rows,
+            provenance=provenance("site_a"),
+            inputs=plain.header["inputs"],
+            site_key=owner_public_key("site_a"),
+        )
+        output = _pack_refused(tmp_path, msg.FILE_DAMAGED)
+        assert shows(said(msg.FILE_DAMAGED, name="site_a.linkage.pprl"), output)
+
     def test_not_locked(self, tmp_path: Path) -> None:
         """Pack refuses a linkage file that is not locked, as pprl link locks it."""
         _ready_to_pack(tmp_path)
@@ -1431,8 +1448,8 @@ class TestHash:
         """Before its bundle arrives, a site's hash checks its exports alone.
 
         It takes the settings from the site's invitation, needs no secret, and
-        writes no file. Its run's data line says that it only checked, and
-        counts what it checked.
+        writes no file. It reports what it kept of the tables. Its run's data
+        line says that it only checked, and counts what it checked.
         """
         folder = project.parent / "site_a"
         _ready_to_hash(folder)
@@ -1446,7 +1463,9 @@ class TestHash:
         assert facts is not None
         assert facts["checked"] is True, facts
         assert facts["kept"] == 5, facts
+        assert facts["select"]["scores"]["kept"] == 5, facts
         assert "records" not in facts, "Nothing was hashed"
+        assert "[NOTE] scores: kept 5 of 5 rows." in output, output
 
     def test_check_finds_problems(self, project: Path) -> None:
         """Before its bundle arrives, a site's hash reports problems in the exports.
