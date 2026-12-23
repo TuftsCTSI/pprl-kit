@@ -117,6 +117,12 @@ def _appended(path: Path) -> None:
     _io.for_appending(path).close()
 
 
+def _appended_bytes(path: Path) -> None:
+    """Make the file at ``path`` by appending bytes to it, in a new folder."""
+    _io.make_folder(path.parent)
+    _io.for_appending(path, binary=True).close()
+
+
 @pytest.fixture
 def no_umask() -> Iterator[None]:
     """Let new files and folders be open to everyone, unless their maker says not."""
@@ -503,9 +509,13 @@ class TestSecurity:
             _written_together,
             _written_in_folder,
             _appended,
+            _appended_bytes,
             _io.make_folder,
         ],
-        ids=["write", "replace", "together", "folder", "append", "make folder"],
+        ids=[
+            *("write", "replace", "together", "folder", "append", "append bytes"),
+            "make folder",
+        ],
     )
     @pytest.mark.usefixtures("no_umask")
     def test_made_private(self, tmp_path: Path, make: Callable[[Path], object]) -> None:

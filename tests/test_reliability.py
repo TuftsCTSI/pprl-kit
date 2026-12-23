@@ -17,7 +17,9 @@ import re
 import shutil
 import signal
 import sys
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -114,7 +116,6 @@ from tools.synth.omop_cdm import OMOP_TABLES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
-    from pathlib import Path
 
     from pprl_kit._encoding import Encoding
     from tests.helpers import Said
@@ -904,14 +905,27 @@ class TestReliability:
         )
         assert link() == 0
 
+    def test_file_kept(self, tmp_path: Path) -> None:
+        """A file that is already there is replaced only if the writer says so."""
+        path = tmp_path / "kept.txt"
+        write_text(path, "old\n")
+        with pytest.raises(FileExistsError) as raised:
+            write_text(path, "new\n")
+        assert shows(said(msg.OUTPUT_EXISTS, name="kept.txt"), str(raised.value))
+        assert read_text(path) == "old\n"
+        write_text(path, "new\n", replace=True)
+        assert read_text(path) == "new\n"
+
+    @pytest.mark.parametrize("when", ["before writing", "while writing"])
     def test_output_that_appears(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
     ) -> None:
         """A file that appears while a command writes it is never overwritten.
 
         Here, something else writes hash's prepared file after hash has
-        checked for it. Hash leaves that file as it is, and says the file
-        exists.
+        checked for it: just before hash starts to write it, or while hash
+        writes it to a temp file. Hash leaves that file as it is, and says
+        the file exists.
         """
         make_workspace(tmp_path)
         write_text(
@@ -920,31 +934,51 @@ class TestReliability:
         )
         write_text(tmp_path / "tables" / "scores.csv", "person_id,score\n1,5\n")
         output_path = tmp_path / "site_a.prepared.pprl"
-        written = _pprl_file.write
+        written, made = _pprl_file.write, tempfile.mkstemp
+        writing = []
 
-        def written_meanwhile(*args: Any, **kwargs: Any) -> dict:  # noqa: ANN401 (passed on)
-            output_path.write_bytes(b"left here")
-            return written(*args, **kwargs)
+        def left_here() -> None:
+            if not output_path.exists():
+                output_path.write_bytes(b"left here")
+
+        def written_meanwhile(path: Path | str, *args: Any, **kwargs: Any) -> dict:  # noqa: ANN401 (passed on)
+            if Path(path).name == output_path.name:
+                writing.append(path)
+                if when == "before writing":
+                    left_here()
+            return written(path, *args, **kwargs)
+
+        def made_meanwhile(*args: Any, **kwargs: Any) -> tuple[int, str]:  # noqa: ANN401 (passed on)
+            temp = made(*args, **kwargs)
+            if writing:
+                left_here()
+            return temp
 
         with monkeypatch.context() as patched:
             patched.setattr(_pprl_file, "write", written_meanwhile)
+            patched.setattr(tempfile, "mkstemp", made_meanwhile)
             rc, output = run_in(tmp_path, ["hash"])
         assert rc == 1, output
-        assert shows(msg.OUTPUT_EXISTS, output), output
+        assert shows(said(msg.OUTPUT_EXISTS, name=output_path.name), output), output
         assert output_path.read_bytes() == b"left here", "The file is left as it is"
-        assert files_in(tmp_path) == [
-            "outbox",
-            "outbox/coordinator",
-            "outbox/coordinator/site_a.public_key.pprl",
-            "patients.csv",
-            "pprl-workspace.yml",
-            "site_a.bundle.pprl",
-            "site_a.log",
-            "site_a.prepared.pprl",
-            "site_a.private_key.pprl",
-            "tables",
-            "tables/scores.csv",
-        ], "No part of hash's own output is left"
+        # While writing, hash has made the hash file's folder, which stays.
+        folders = ["outbox/link"] if when == "while writing" else []
+        assert files_in(tmp_path) == sorted(
+            [
+                *folders,
+                "outbox",
+                "outbox/coordinator",
+                "outbox/coordinator/site_a.public_key.pprl",
+                "patients.csv",
+                "pprl-workspace.yml",
+                "site_a.bundle.pprl",
+                "site_a.log",
+                "site_a.prepared.pprl",
+                "site_a.private_key.pprl",
+                "tables",
+                "tables/scores.csv",
+            ]
+        ), "No part of hash's own output is left"
 
     @pytest.mark.parametrize("command", ["invite", "bundles"])
     def test_files_that_appear(

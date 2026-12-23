@@ -840,9 +840,11 @@ class TestWhatItCan:
     def test_blocked(self, tmp_path: Path) -> None:
         """Files in a folder the user may not change are left in place and listed.
 
-        Everything else is deleted.
+        Each keeps its permissions, and everything else is deleted.
         """
         study = _study(tmp_path)
+        kept = study / "tables" / "scores.csv"
+        mode = kept.stat().st_mode
         (study / "tables").chmod(0o555)
         try:
             rc, output = _destroy_in(tmp_path / "study", DESTROY_YES)
@@ -854,6 +856,7 @@ class TestWhatItCan:
         left = [name for name in files_in(study) if (study / name).is_file()]
         receipt = _relative(_receipt(study), study)
         assert left == [receipt, "pprl-workspace.yml", "tables/scores.csv"], left
+        assert kept.stat().st_mode == mode, oct(kept.stat().st_mode)
 
     @pytest.mark.parametrize("role", ["site", "coordinator"])
     def test_receipt_unwritable(

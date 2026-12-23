@@ -97,7 +97,7 @@ def inside_workspace(path: Path | str, *, through_link: bool = False) -> Path:
     path = Path(path)
     if not _confined.get():
         return path
-    if through_link or path.name in ("", os.pardir):
+    if through_link or path.name == os.pardir:
         real = path.resolve()
     else:
         real = path.parent.resolve() / path.name
@@ -159,7 +159,13 @@ def for_appending(
     file = inside_workspace(file, through_link=True)
     if binary:
         return open(file, mode="ab", opener=_private)
-    return open(file, "a", encoding="utf_8", newline=newline, opener=_private)
+    return open(
+        file,
+        "a",
+        encoding="utf_8",  # pragma: no mutate, the default except on Windows
+        newline=newline,  # pragma: no mutate, the default except on Windows
+        opener=_private,
+    )
 
 
 def _private(file: str, flags: int) -> int:
@@ -167,7 +173,11 @@ def _private(file: str, flags: int) -> int:
     return os.open(file, flags, mode=0o600)
 
 
-def read_text(file: Path | str, *, errors: str = "strict") -> str:
+def read_text(
+    file: Path | str,
+    *,
+    errors: str = "strict",  # pragma: no mutate, only pprl's templates use it
+) -> str:
     r"""Read a whole text file as UTF-8, converting any line endings to \n.
 
     This ignores the computer's own default encoding. Every text file that
@@ -251,7 +261,9 @@ def _put_in_place(tmp: Path, file: Path) -> None:
     try:
         rename_new(tmp, file)
     except BaseException:
+        # pragma: no mutate start, tmp is gone only after a Ctrl+C during the rename
         tmp.unlink(missing_ok=True)
+        # pragma: no mutate end
         raise
 
 
@@ -266,9 +278,11 @@ def rename_new(path: Path, new: Path) -> None:
     """
     path, new = inside_workspace(path), inside_workspace(new)
     try:
+        # pragma: no mutate start, only Windows renames this way
         if os.name == "nt":
             path.rename(new)
             return
+        # pragma: no mutate end
         try:
             os.link(path, new)
         except FileExistsError:
@@ -351,7 +365,9 @@ def _make_folders(folder: Path) -> None:
         if folder.parent == folder:  # A drive, or the current folder, is gone.
             raise
         _make_folders(folder.parent)
+        # pragma: no mutate start, only another program making it just now needs this
         folder.mkdir(mode=0o700, exist_ok=True)
+        # pragma: no mutate end
 
 
 def remove_folder(folder: Path) -> None:
@@ -415,10 +431,14 @@ def remove(path: Path) -> None:
         if is_link(path):
             path.rmdir()  # On Windows, a link to a folder
             return
+        # pragma: no mutate start, only Windows clears a read-only file to delete it
+        if os.name != "nt":  # Elsewhere, a file's own permissions never stop this
+            raise
         if not path.is_file():
             raise
         path.chmod(stat.S_IWRITE)
         path.unlink()
+        # pragma: no mutate end
 
 
 @contextlib.contextmanager
