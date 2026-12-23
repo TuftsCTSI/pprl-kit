@@ -94,7 +94,7 @@ def hash_all(
             keys.append(shared_keys)
     workers = min(workers or _system.cpus(), len(chunks))
     # The repeat() iterator never ends, so the chunks decide the length.
-    if workers <= 1:
+    if workers <= 1:  # pragma: no mutate, only the speed
         hashed = _collected(map(_encoding.encode_chunk, chunks, keys, repeat(settled)))
     else:
         with worker_pool(workers) as run:

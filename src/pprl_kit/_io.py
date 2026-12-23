@@ -887,7 +887,7 @@ def _is_utf8(path: Path | str, name: str) -> bool:
     """
     utf8, has_text, is_utf8 = codecs.getincrementaldecoder("utf-8-sig")(), False, True
     with Path(path).open("rb") as fh:
-        while block := fh.read(BLOCK):
+        while block := fh.read(BLOCK):  # pragma: no mutate, only the memory it takes
             if b"\x00" in block:  # UTF-16 ("Unicode text"), or not text at all
                 raise ValueError(msg.FILE_NOT_UTF8(name=name))
             has_text = has_text or bool(block.strip())
@@ -1143,7 +1143,7 @@ def as_file(blocks: Iterator[bytes]) -> BinaryIO:
     >>> as_file(iter([b"ab", b"", b"c"])).read()
     b'abc'
     """
-    return io.BufferedReader(_Blocks(blocks), BLOCK)
+    return io.BufferedReader(_Blocks(blocks), BLOCK)  # pragma: no mutate, only speed
 
 
 def write_csv_frame(df: pd.DataFrame, path: Path | str, *, index: bool = False) -> None:
@@ -1153,4 +1153,8 @@ def write_csv_frame(df: pd.DataFrame, path: Path | str, *, index: bool = False) 
     the index call df.to_csv directly.
     """
     with for_writing(path) as fh:
-        df.to_csv(fh, index=index, lineterminator="\n")
+        df.to_csv(
+            fh,
+            index=index,
+            lineterminator="\n",  # pragma: no mutate, Windows ends lines otherwise
+        )

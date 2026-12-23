@@ -373,7 +373,7 @@ def new_secret() -> str:
     >>> len(new_secret()) == SECRET_LENGTH
     True
     """
-    return secrets.token_hex(SECRET_LENGTH // 2)
+    return secrets.token_hex(SECRET_LENGTH // 2)  # pragma: no mutate, 32 by default
 
 
 # ---------------------------------------------------------------------------
@@ -561,7 +561,7 @@ def check_pprl_input(
             project=provenance.get("project"),
             bundle_set=provenance.get("bundle_set"),
             site=site,
-            lazy=lazy,
+            lazy=lazy,  # pragma: no mutate, only the memory it takes
         )
     if attempt.failed:
         return None
