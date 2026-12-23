@@ -21,7 +21,7 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from pprl_kit import _facts, _locking, _pprl_file, _report, _ui, _wording
+from pprl_kit import _destroy, _facts, _locking, _pprl_file, _report, _ui, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
 from pprl_kit._config import read_config
@@ -1171,12 +1171,25 @@ def _outbox_files(flow: Flow) -> set[tuple[str, str]]:
     }
 
 
+def _names_known(workspace: Path) -> None:
+    """Check that pprl destroy knows the name of every file in ``workspace``.
+
+    Each is a file that pprl wrote or asked for, so destroy shows its name
+    rather than withholding it as the user's.
+    """
+    marker = read_workspace(workspace)
+    known = _destroy.known_names(marker, _destroy._settings(workspace, marker))
+    unknown = [n for n, _ in _destroy.contents(workspace, marker) if n not in known]
+    assert unknown == [], f"{workspace.name} holds unknown files: {unknown}"
+
+
 class Checks:
     """What the test checks once each step is done, and what it keeps to do so.
 
     After every step, it checks what each workspace holds (see Holdings),
-    and records every file in an outbox and each participant's log. After
-    some steps, it checks or changes what they leave.
+    that pprl destroy knows every file in it, and records every file in an
+    outbox and each participant's log. After some steps, it checks or
+    changes what they leave.
     """
 
     def __init__(self, project: Project, flow: Flow) -> None:
@@ -1214,6 +1227,7 @@ class Checks:
             workspace = self.flow.workspace(person)
             if (workspace / MARKER_NAME).exists():
                 self.logs[person] = read_text(log_of(workspace))
+                _names_known(workspace)
 
     def _packed(self) -> None:
         _spent_deleted(self.flow)

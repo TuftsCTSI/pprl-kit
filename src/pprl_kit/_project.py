@@ -302,7 +302,8 @@ def _bundles(project: dict, sites: list[str], project_id: str) -> dict[str, dict
 
     Each bundle holds its role's settings from project.yml. A site's bundle
     also holds the site's own name. Each bundle holds only the table rules
-    that its role applies. The link agent's and the merge agent's bundles
+    that its role applies, and the recipient's names the tables with no
+    rules, as pprl destroy needs. The link agent's and the merge agent's bundles
     list the sites, in the order of `sites`. A linkage report project has no
     tables, merge agent or recipient.
     """
@@ -317,6 +318,7 @@ def _bundles(project: dict, sites: list[str], project_id: str) -> dict[str, dict
         tables = {
             Role.SITE: site_tables(project["tables"]),
             Role.MERGE: _merge_tables(project["tables"]),
+            Role.RECIPIENT: list(project["tables"]),
         }
     roles = [role for role in BUNDLE_ROLES if role in output_roles(output)]
     bundles = {}

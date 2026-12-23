@@ -65,7 +65,7 @@ ROLE_KEYS = {
     ),
     Role.LINK: ("sites", "linkage"),
     Role.MERGE: ("patient_id", "sites", "tables"),
-    Role.RECIPIENT: (),
+    Role.RECIPIENT: ("tables",),
 }
 
 # The agents, who link and merge the sites' data.
