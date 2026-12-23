@@ -209,19 +209,29 @@ FIX_PREFIX = "[IDEA] "
 LISTED_AT_MOST = 20
 
 
-def template_pattern(template: str, *, named: bool = False) -> str:
+def template_pattern(
+    template: str, *, named: bool = False, details: Mapping[str, str] | None = None
+) -> str:
     """Make a regular expression that matches text made from a message template.
 
-    Each {placeholder} matches any text. If ``named``, each placeholder
-    becomes a group with the placeholder's name.
+    Each {placeholder} matches any text, or, if ``details`` gives it, only
+    that text. If ``named``, each placeholder becomes a group with the
+    placeholder's name.
+
     >>> pattern = template_pattern("{count:row(s)} of {site}", named=True)
     >>> re.fullmatch(pattern, "3 rows of site_a")["site"]
     'site_a'
+    >>> pattern = template_pattern("{count:row(s)} of {site}", details={"site": "a"})
+    >>> [bool(re.fullmatch(pattern, f"3 rows of {site}")) for site in ("a", "b")]
+    [True, False]
     """
+    details = details or {}
     parts = []
     for literal, name, _, _ in string.Formatter().parse(template):
         parts.append(re.escape(literal))
-        if name is not None:
+        if name is not None and name in details:
+            parts.append(re.escape(details[name]))
+        elif name is not None:
             parts.append(f"(?P<{name}>.*?)" if named else ".*?")
     return "".join(parts)
 

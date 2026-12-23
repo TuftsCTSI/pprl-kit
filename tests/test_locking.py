@@ -84,6 +84,7 @@ from tests.helpers import (
     rewrite_header,
     role_settings,
     run_in,
+    said,
     save_public_keys,
     sent_hashes,
     shows,
@@ -108,6 +109,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pprl_kit._wording import Message
+    from tests.helpers import Said
 
 # The id of a different project, or of a different bundle set.
 OTHER_ID = "11111111-1111-4111-8111-111111111111"
@@ -890,7 +892,7 @@ class TestInit:
         assert not (folder / "site_a.private_key.pprl").exists()
 
 
-def _bundles_refused(project: Path, says: Message | None = None) -> str:
+def _bundles_refused(project: Path, says: Message | Said | None = None) -> str:
     """Run pprl bundles in ``project``, and check that it is refused.
 
     The output shows ``says``, if given, and follows the rules for messages.
@@ -1026,8 +1028,27 @@ class TestBundleKeys:
         path = project / "merge.public_key.pprl"
         path.unlink()
         shutil.copy(project / "link.public_key.pprl", path)
-        output = _bundles_refused(project, msg.KEY_NO_ROLE)
-        assert "merge.public_key.pprl" in output
+        _bundles_refused(
+            project,
+            said(msg.KEY_NO_ROLE, name="merge.public_key.pprl", who="the merge agent"),
+        )
+
+    def test_site_key_of_another_role(self, project: Path) -> None:
+        """A site's public key file that holds only the link agent's key is refused.
+
+        The message names the site's participant, from the file's header.
+        """
+        path = project / "site_a.public_key.pprl"
+        link_key = _pprl_file.read(project / "link.public_key.pprl")
+        write_again(path, link_key.members, _pprl_file.read(path).header)
+        _bundles_refused(
+            project,
+            said(
+                msg.KEY_NO_ROLE,
+                name="site_a.public_key.pprl",
+                who="the site_a participant",
+            ),
+        )
 
     @pytest.mark.parametrize("owner", KEYED_ROLES)
     def test_unusable_role_key(self, project: Path, owner: str) -> None:

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+import string
 import struct
 import sys
 import uuid
@@ -1853,19 +1854,54 @@ def strip_ansi(text: str) -> str:
     return ANSI.sub("", text)
 
 
-def shows(message: Message | str, output: str) -> bool:
+@dataclass(frozen=True)
+class Said:
+    """A message from the catalog, and the text that some of its placeholders show.
+
+    Make one with ``said``.
+    """
+
+    message: Message
+    details: dict[str, str]
+
+
+def said(message: Message, **details: str) -> Said:
+    """Return ``message`` as shown with ``details``, the text of its placeholders.
+
+    Each detail is written as the terminal shows it, such as "the site_a
+    participant" for {who}. A placeholder that is not given may show any
+    text. Raise ValueError if the message has no placeholder of that name.
+    """
+    names = {
+        name
+        for template in (message.text, message.fix)
+        for _, name, _, _ in string.Formatter().parse(template)
+    }
+    if unknown := sorted(set(details) - names):
+        problem = f"The message has no placeholder {unknown[0]}: {message.text}"
+        raise ValueError(problem)
+    return Said(message, details)
+
+
+def shows(message: Message | Said | str, output: str) -> bool:
     """Tell whether ``output`` shows ``message``, however its lines are laid out.
 
-    ``message`` is a Message, with any details, or plain text. Its fix may
-    come straight after its text, or, in a table, after the summary and the
-    labels of its problems.
+    ``message`` is a Message, with any details, a Message with the details
+    that ``said`` gives, or plain text. Its fix may come straight after its
+    text, or, in a table, after the summary and the labels of its problems.
     """
     output = " ".join(strip_ansi(output).split())
+    details = {}
+    if isinstance(message, Said):
+        message, details = message.message, message.details
     if not isinstance(message, _wording.Message):
         return " ".join(message.split()) in output
 
     def pattern(template: str) -> str:
-        return _wording.template_pattern(" ".join(template.split()))
+        return _wording.template_pattern(
+            " ".join(template.split()),
+            details={name: " ".join(text.split()) for name, text in details.items()},
+        )
 
     # A problem with the settings shows the coordinator's fix in the commands
     # on the project, and the user's fix in the others (see Message).
