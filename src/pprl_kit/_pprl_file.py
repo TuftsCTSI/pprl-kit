@@ -578,7 +578,7 @@ def verify_build(header: dict, name: str) -> None:
         raise PprlFileError(problem)
 
 
-def _unpack(path: Path | str, name: str, *, lazy: bool = False) -> PprlFile:
+def _unpack(path: Path | str, name: str, *, lazy: bool) -> PprlFile:
     """Read the header and members of a pprl file, checking that it is complete.
 
     If ``lazy``, read only the header and the JSON members, which are small.

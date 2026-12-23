@@ -262,6 +262,10 @@ class TestQuality:
                 outputs=linkage_names(),
                 provenance=provenance(),
                 **call_kwargs(link_dir),
+                summary=False,
+                delete_hashes=False,
+                delete_key=False,
+                linkage_files=True,
             )
             assert rc == 0, f"link at threshold={t} failed"
             linkages = linked_groups(link_dir)
@@ -335,6 +339,10 @@ class TestQuality:
             outputs=linkage_names(),
             provenance=provenance(),
             **call_kwargs(tmp_path, output_folder=link_dir),
+            summary=False,
+            delete_hashes=False,
+            delete_key=False,
+            linkage_files=True,
         )
         assert rc == 0, f"link failed with exit code {rc}"
 

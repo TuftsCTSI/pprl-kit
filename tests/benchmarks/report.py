@@ -102,7 +102,7 @@ def bar_shares(command: str, size: int) -> dict[str, float]:
     """
     bar = _ui._Bar(command, COMMANDS[command].bar(MERGED_DATASET, checking=False))
     if command == "link":
-        bar.plan(_link.work([size] * len(SITES), summary=True))
+        bar.plan(_link.work([size] * len(SITES), summary=True, writing=True))
     return dict(bar.steps)
 
 
