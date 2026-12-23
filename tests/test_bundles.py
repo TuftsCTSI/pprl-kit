@@ -394,6 +394,24 @@ class TestReadingBundles:
             _read(path)
         assert shows(says, str(problem.value))
 
+    def test_unusable_never_written(self, tmp_path: Path) -> None:
+        """No bundle is written that its roles could not open.
+
+        That would be a bundle with two parts for one role, or with a part
+        whose key member is not the one its role needs.
+        """
+        _coordinator(tmp_path)
+        valid_path = _bundle_path(tmp_path, "site_a.bundle.pprl")
+        contents = _read(valid_path)
+        key = open_test_bundle(valid_path, "site_a").members["key"]
+        owner = owner_key_files("site_a")[1]
+        part = _bundle.Part(contents, key, owner)
+        path = tmp_path / "unusable.pprl"
+        for parts in ([part, part], [_bundle.Part(contents, {}, owner)]):
+            with pytest.raises(ValueError):  # noqa: PT011 (an internal error, with no message)
+                _bundle.write(path, parts, signing_file=coordinator_key_file())
+            assert not path.exists()
+
     def test_not_a_bundle(self, tmp_path: Path) -> None:
         """A file that is not a bundle is refused, however it differs from one."""
         _coordinator(tmp_path)
@@ -401,7 +419,8 @@ class TestReadingBundles:
         valid = _read(valid_path)
         key = open_test_bundle(valid_path, "site_a").members["key"]
         link_path = _bundle_path(tmp_path, "link.bundle.pprl")
-        link_settings = open_test_bundle(link_path, "link").members["settings"]
+        link_part = open_test_bundle(link_path, "link").members
+        link_settings, link_key = link_part["settings"], link_part.get("key", {})
         path = tmp_path / "other.pprl"
         site_a_key = owner_key_files("site_a")[1]
 
@@ -421,6 +440,7 @@ class TestReadingBundles:
         }
         stored = {
             "name": "x",
+            "output": valid["project"]["output"],
             "role": "site",
             **{
                 k: v
@@ -430,17 +450,25 @@ class TestReadingBundles:
         }
 
         def raw(
-            settings: dict, site: str | None = "site_a", own_key: dict | None = key
+            settings: dict,
+            site: str | None = "site_a",
+            own_key: object = key,
+            owner: str = "site_a",
         ) -> Callable[[], object]:
             """Write a bundle with ``settings``, for ``site``, as pprl never would.
 
-            Its ``key`` member is ``own_key``, if any. It is locked to site_a's
-            test key, as a bundle pprl wrote would be.
+            Its ``key`` member is ``own_key``, if any. It is locked to the test
+            key of ``owner``, as a bundle pprl wrote would be.
             """
             keyed = {} if own_key is None else {"key": own_key}
             of = of_site_a | {"site": site}
             sealed = _locking.lock_bundle(
-                {"site": ({"settings": settings, **keyed}, site_a_key)},
+                {
+                    owner_role(owner): (
+                        {"settings": settings, **keyed},
+                        owner_key_files(owner)[1],
+                    )
+                },
                 of,
                 coordinator_key_file(),
             )
@@ -451,6 +479,15 @@ class TestReadingBundles:
         cases = {
             "a missing setting": raw(
                 {k: v for k, v in stored.items() if k != "fields"}
+            ),
+            "an unknown setting": raw(stored | {"other": "x"}),
+            "a name that is not text": raw(stored | {"name": 5}),
+            "a key that is not text": raw(stored, own_key=dict.fromkeys(key, 5)),
+            "the link agent's sites not in a list": raw(
+                link_settings | {"sites": "site_a"},
+                site=None,
+                own_key=link_key,
+                owner="link",
             ),
             "no role": raw({k: v for k, v in stored.items() if k != "role"}),
             "the coordinator's role": raw(stored | {"role": "coordinator"}),
@@ -472,11 +509,19 @@ class TestReadingBundles:
                 provenance=of_site_a,
             ),
         }
+        for owner, valid_part in (
+            ("site_a", raw(stored)),
+            ("link", raw(link_settings, site=None, own_key=link_key, owner="link")),
+        ):
+            path.unlink(missing_ok=True)
+            valid_part()
+            assert read_test_bundle(path, owner), "Each case changes a valid bundle"
         for what, make in cases.items():
             path.unlink(missing_ok=True)
             make()
+            owner = "link" if what.startswith("the link agent's sites") else "site_a"
             with pytest.raises(_bundle.BundleError) as problem:
-                read_test_bundle(path, "site_a")
+                read_test_bundle(path, owner)
             assert str(problem.value) == msg.BUNDLE_REASONS["not a bundle"](), what
         for what, data in {
             "a YAML bundle, as earlier releases wrote": b"role: site\n",

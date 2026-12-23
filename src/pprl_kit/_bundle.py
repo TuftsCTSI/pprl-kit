@@ -255,6 +255,10 @@ def fits(size: int) -> bool:
     """Tell whether a bundle can hold parts whose settings take ``size`` bytes.
 
     ``size`` is the sum of each part's ``settings_size``.
+
+    >>> room = _pprl_file.MAX_JSON - _ROOM_FOR_KEYS
+    >>> fits(room), fits(room + 1)
+    (True, False)
     """
     return size + _ROOM_FOR_KEYS <= _pprl_file.MAX_JSON
 
@@ -297,7 +301,7 @@ def write(
         role = part.contents["role"]
         members = {Member.SETTINGS: _settings(part.contents), Member.KEY: part.key}
         if not _has_key_member(role, members) or role in locked:
-            raise ValueError(role)
+            raise ValueError
         locked[role] = (members, part.owner_key)
     first = parts[0].contents
     provenance = {
@@ -365,7 +369,7 @@ def _contents(header: dict, members: dict) -> dict | None:
     if role is None or not _has_key_member(role, members):
         return None
     if not isinstance(settings, dict):  # Never: _role has checked it.
-        raise TypeError(settings)
+        raise TypeError
     output = settings["output"]
     return {
         "project": {
@@ -476,10 +480,10 @@ def read_invitation(path: Path) -> dict:
     """Read and check the invitation at ``path``.
 
     The file must be a complete invitation from this build of pprl. Return
-    the project (its id, name and output), the release, the participant's roles, the
-    coordinator's public signing key and, for a site's participant, the site
-    and its checking settings (see ``check_keys``). The commands that use those
-    check them.
+    the project (its id, name and output), the participant's roles, the
+    coordinator's public signing key, the site, which is None unless a site
+    is among the roles, and a site's checking settings (see ``check_keys``).
+    The commands that use those check them.
 
     Raise BundleError if the invitation is not valid, and FileNotFoundError
     if there is no file.
@@ -507,12 +511,8 @@ def read_invitation(path: Path) -> dict:
             "name": settings["name"],
             "output": output,
         },
-        "release": header["release"],
         "roles": roles,
         "signing": settings["signing"],
-        **(
-            {"site": header["site"], **{key: settings[key] for key in checks}}
-            if checks
-            else {}
-        ),
+        "site": header["site"],
+        **{key: settings[key] for key in checks},
     }
