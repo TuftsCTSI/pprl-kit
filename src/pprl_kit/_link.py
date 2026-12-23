@@ -30,14 +30,21 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
-from . import _encoding, _histogram, _locking, _pprl_file, _quality, _wording
+from . import (
+    _encoding,
+    _histogram,
+    _locking,
+    _pprl_file,
+    _quality,
+    _system,
+    _wording,
+)
 from . import _messages as msg
 from ._inputs import (
     check_hash_files,
     check_number_in_range,
     check_output,
     check_pprl_input,
-    check_workers,
     checked_hash_files,
     delete_spent,
     opened_bundle,
@@ -395,7 +402,7 @@ def link(
     """
     ctx = ValidationContext()
     check_number_in_range(ctx, Label.THRESHOLD, msg.THRESHOLD_INVALID, threshold)
-    workers = check_workers(ctx, workers)  # pragma: no mutate, only the speed
+    workers = workers or _system.cpus()  # pragma: no mutate, only the speed
     linkage_paths = (
         _linkage_outputs(ctx, outputs, hashes, output_folder) if linkage_files else []
     )

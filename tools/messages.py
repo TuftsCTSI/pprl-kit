@@ -25,11 +25,16 @@ class Label:
     THRESHOLDS = "thresholds"
     SETTINGS = "settings"
     ASSESSMENT = "assessment"
+    WORKERS = "workers"
 
 
 THRESHOLDS_INVALID = Message(
     "`thresholds` should be a list of numbers from 0.0 to 1.0, but is {value}.",
     "Write it as a list, such as `thresholds: [0.9, 0.95, 0.975]`.",
+)
+WORKERS_INVALID = Message(
+    "`workers` should be a whole number of 1 or more, but is {value}.",
+    "Remove the line to use every processor, or give a number such as `workers: 4`.",
 )
 CONFIG_NOT_TRUE_FALSE = Message(
     "`{key}` should be true or false, but is {value}.",

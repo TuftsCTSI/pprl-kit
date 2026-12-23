@@ -1460,11 +1460,6 @@ RECORD_SALT_NOT_REQUIRED = Message(
     "the value is not hashed.",
     kind=SETTINGS,
 )
-WORKERS_INVALID = Message(
-    "`workers` should be a whole number of 1 or more, but is {value}.",
-    "Remove the line to use every processor, or give a number such as `workers: 4`.",
-    kind=SETTINGS,
-)
 DUPLICATE_SITES = Message(
     "More than one hash file comes from {sites}.",
     kind=ESCALATES,
@@ -1968,7 +1963,6 @@ class Label:
     FILL = "fill"
     XOR_FOLDS = "xor_folds"
     RECORD_SALT = "record_salt"
-    WORKERS = "workers"
     HASH_FILES = "hash files"
     HASH_FILE = Message("hash file {n}")
     HASH_RECORDS = Message("hash file {n} rows")

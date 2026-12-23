@@ -20,7 +20,7 @@ import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
 
 import pandas as pd
@@ -28,7 +28,7 @@ import pytest
 import yaml
 from bitarray import bitarray
 
-from pprl_kit import _hash, _inputs, _link, _pack, _pprl_file, _project, _ui
+from pprl_kit import _hash, _inputs, _link, _pack, _pprl_file, _project, _ui, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import (
     FILL_MAX,
@@ -2022,6 +2022,25 @@ class TestPackDeletes:
             rc, output = run_in(tmp_path, [command])
             assert rc == 1, output
 
+    def test_spent_already_gone(self, tmp_path: Path) -> None:
+        """A spent file that the site has already deleted is passed over.
+
+        Pack deletes the others, and logs only those.
+        """
+        self._ready(tmp_path)
+        (tmp_path / "patients.csv").unlink()
+        rc, output = run_in(tmp_path, ["pack"])
+        assert rc == 0, output
+        for name in self.SPENT:
+            assert not (tmp_path / name).exists(), name
+        [logged] = [
+            line
+            for line in read_text(log_of(tmp_path)).splitlines()
+            if shows(msg.DELETED_SPENT, line)
+        ]
+        assert "patients.csv" not in logged, logged
+        assert all(name in logged for name in self.SPENT[1:]), logged
+
     def test_failed_pack_deletes_nothing(self, tmp_path: Path) -> None:
         """A pack that stops leaves every file it needs to run again."""
         self._ready(tmp_path)
@@ -2053,6 +2072,106 @@ class TestPackDeletes:
         assert "patients.csv" in output, output
         assert (tmp_path / "patients.csv").is_file()
         assert not (tmp_path / PREPARED).exists()
+
+
+class TestHashFileChecks:
+    """Each hash file that link reads is checked, whatever the others hold."""
+
+    HASHES: ClassVar[dict[str, list[str]]] = {
+        "usable": ["qv8=", "AAA="],
+        "empty": [],
+        "unreadable": ["qv8=", "qv8= "],
+        "uneven": ["qv8=", "qg=="],
+    }
+
+    def _checked(
+        self, folder: Path, names: list[str], **held: str
+    ) -> list[tuple[str, str]]:
+        """Check hash files, each site's holding hashes as ``held`` names them.
+
+        A site that ``held`` leaves out has no hash file. Return the rows of
+        problems found.
+        """
+        for site, hashes in held.items():
+            rows = pd.DataFrame(
+                {STUDY_ID: [str(i) for i in range(len(self.HASHES[hashes]))]}
+                | {"hash": self.HASHES[hashes]},
+                dtype=str,
+            )
+            _pprl_file.write(
+                folder / f"{site}.hashes.pprl",
+                "hashes",
+                {"hashes": rows},
+                provenance=provenance(site),
+            )
+        ctx = _ui.ValidationContext()
+        check_hash_files(ctx, names, folder, provenance=provenance())
+        return ctx.rows
+
+    def test_too_few(self, tmp_path: Path) -> None:
+        """One hash file is too few to link."""
+        names = ["site_a.hashes.pprl"]
+        assert self._checked(tmp_path, names, site_a="usable") == [
+            (msg.Label.HASH_FILES, msg.HASHES_NOT_LIST(value=_wording.shown(names)))
+        ]
+
+    def test_not_locked(self, tmp_path: Path) -> None:
+        """Link reads only locked hash files, and reports each one that is not."""
+        sites = ("site_a", "site_b", "site_c")
+        for site in sites:
+            self._checked(tmp_path, [], **{site: "usable"})
+        ctx = _ui.ValidationContext()
+        names = [f"{site}.hashes.pprl" for site in sites]
+        check_hash_files(ctx, names, tmp_path, provenance=provenance(), locked=True)
+        assert ctx.rows == [
+            (
+                msg.Label.HASH_FILE(n=n),
+                msg.HASHES_NOT_LOCKED(name=name, site=site),
+            )
+            for n, (name, site) in enumerate(zip(names, sites, strict=True), start=1)
+        ]
+
+    def test_one_site_twice(self, tmp_path: Path) -> None:
+        """A site's hash file given twice is reported once, by the site's name."""
+        names = ["site_a.hashes.pprl"] * 2
+        assert self._checked(tmp_path, names, site_a="usable") == [
+            (msg.Label.SITE_PAIRING, msg.DUPLICATE_SITES(sites="site_a"))
+        ]
+
+    @pytest.mark.parametrize(
+        "held",
+        [
+            {"site_a": "empty", "site_b": "uneven", "site_c": "unreadable"},
+            {"site_b": "unreadable", "site_c": "uneven"},
+        ],
+        ids=["empty first", "missing first"],
+    )
+    def test_every_file_checked(self, tmp_path: Path, held: dict[str, str]) -> None:
+        """A problem with one file is reported for that file, and the next is checked.
+
+        Each problem names its file, and the file's place in the list. Every
+        file is read before any file's hashes are.
+        """
+        names = [f"{site}.hashes.pprl" for site in ("site_a", "site_b", "site_c")]
+        read, hashes = [], []
+        for n, name in enumerate(names, start=1):
+            held_there = held.get(name.removesuffix(".hashes.pprl"))
+            if held_there is None:
+                what = msg.FILE_KINDS["hashes"]
+                read.append(
+                    (msg.Label.HASH_FILE(n=n), msg.FILE_NOT_FOUND(what=what, name=name))
+                )
+            elif held_there == "empty":
+                read.append((msg.Label.HASH_RECORDS(n=n), msg.FILE_NO_ROWS(name=name)))
+            elif held_there == "unreadable":
+                hashes.append(
+                    (msg.Label.HASH_VALUES(n=n), msg.HASHES_UNREADABLE(name=name))
+                )
+            elif held_there == "uneven":
+                hashes.append(
+                    (msg.Label.HASH_VALUES(n=n), msg.HASHES_UNEVEN(name=name))
+                )
+        assert self._checked(tmp_path, names, **held) == read + hashes
 
 
 class TestLinkageRules:

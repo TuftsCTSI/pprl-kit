@@ -54,7 +54,7 @@ import yaml
 from . import _builds, _bundle, _system
 from . import _messages as msg
 from ._installation import CODE
-from ._io import YamlParseError, for_writing, load_yaml
+from ._io import YamlParseError, YamlRepeatedKeyError, for_writing, load_yaml
 from ._names import SITE, is_name
 from ._shared import (
     Build,
@@ -233,7 +233,7 @@ def read(folder: Path) -> Marker:
         raise WorkspaceError(msg.NOT_A_WORKSPACE())
     try:
         contents = load_yaml(Path(folder) / MARKER_NAME)
-    except OSError, UnicodeDecodeError, YamlParseError:
+    except OSError, UnicodeDecodeError, YamlParseError, YamlRepeatedKeyError:
         raise WorkspaceError(msg.MARKER_DAMAGED()) from None
     if not _valid(contents) or not isinstance(contents, dict):
         raise WorkspaceError(msg.MARKER_DAMAGED())

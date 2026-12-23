@@ -116,6 +116,55 @@ class TestCsvChunks:
             ]
         )
 
+    @pytest.mark.parametrize(
+        ("text", "problem"),
+        [
+            (b"a,b\x00\n1,2\n", msg.FILE_NOT_UTF8(name="t.csv")),
+            (b"\na,b\n1,2\n", msg.BLANK_ROWS(name="t.csv", rows=[1])),
+            (b'"a,b\n', msg.FILE_MALFORMED(name="t.csv", near=" (near line 1)")),
+        ],
+        ids=["not text", "blank header", "malformed header"],
+    )
+    def test_header_problem(self, tmp_path: Path, text: bytes, problem: str) -> None:
+        """A file with no header to read its rows by is reported for that alone."""
+        path = tmp_path / "t.csv"
+        path.write_bytes(text)
+        assert _problem(path, rows=1) == problem
+
+    def test_cut_short(self, tmp_path: Path) -> None:
+        """A file that ends partway through a character is not UTF-8.
+
+        Its rows are still read, with the bytes left over written as escapes.
+        """
+        path = tmp_path / "t.csv"
+        path.write_bytes(b"a,b\n1,Jos\xc3")
+        chunks = csv_chunks(path, chunk_rows=5)
+        [read] = [next(chunks)]
+        with pytest.raises(FileProblemsError) as raised:
+            next(chunks)
+        assert read.to_numpy().tolist() == [["1", "Jos\\xc3"]]
+        assert raised.value.problems == [msg.FILE_NOT_UTF8(name="t.csv")]
+
+    def test_line_break_in_value(self, tmp_path: Path) -> None:
+        """A value may hold a line break, which is kept exactly as written."""
+        path = tmp_path / "t.csv"
+        path.write_bytes(b'a,b\r\n1,"x\r\ny"\r\n2,"x\ny"\r\n')
+        [chunk] = _chunks(path, 5)
+        assert list(chunk["b"]) == ["x\r\ny", "x\ny"]
+
+    def test_bytes_told(self, tmp_path: Path) -> None:
+        """Each chunk read tells how many more bytes of the file were read.
+
+        Together, they tell the file's size.
+        """
+        path = tmp_path / "t.csv"
+        write_text(path, "id\n" + "".join(f"{i}\n" for i in range(200_000)))
+        told = []
+        chunks = list(csv_chunks(path, chunk_rows=50_000, on_read=told.append))
+        assert len(chunks) == len(told) > 1
+        assert all(size >= 0 for size in told), told
+        assert sum(told) == path.stat().st_size
+
     def test_every_problem(self, tmp_path: Path) -> None:
         """Every problem with a file is raised together, after its readable rows.
 

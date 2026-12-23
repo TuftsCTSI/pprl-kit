@@ -45,6 +45,7 @@ from tests.helpers import (
     TEST_SET,
     coordinator_key_file,
     hashed_field,
+    key_provenance,
     link_key,
     other_public_key,
     owner_key_files,
@@ -58,6 +59,7 @@ from tests.helpers import (
     with_sites,
     write_again,
     write_bundle,
+    write_bundle_file,
     write_locked_tables,
 )
 from tests.helpers import SYNTH_FIELDS as FIELDS
@@ -1679,6 +1681,43 @@ def copied(name: str) -> Callable[[Path], bytes]:
     return data
 
 
+def _earlier_private_key(folder: Path) -> bytes:
+    """Make file bytes: a private key of site_a's from another key pair.
+
+    It is site_b's test key, under site_a's name, as an earlier pprl init in
+    another folder could have left it.
+    """
+    path = Path(folder) / ".earlier.private_key.pprl"
+    _pprl_file.write(
+        path,
+        "private_key",
+        owner_key_files("site_b")[0].members,
+        provenance=key_provenance("site_a"),
+    )
+    data = path.read_bytes()
+    path.unlink()
+    return data
+
+
+def _site_b_bundle(bundle: Path) -> bytes:
+    """Make bundle bytes: site_b's own bundle, as pprl bundles writes it."""
+    path = bundle.with_name(".site_b.bundle.pprl")
+    write_bundle_file(path, "site", site="site_b")
+    data = path.read_bytes()
+    path.unlink()
+    return data
+
+
+# The coordinator's key, which signs the bundles, is read only by pprl bundles.
+BUNDLES += pprl_cases(
+    "bundles",
+    "coordinator.private_key.pprl",
+    skip=("pprl-other-site",),
+    # A private key belongs to no set of bundles, and is read as one, so a
+    # header that says otherwise is damaged.
+    **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+)
+
 HASH = [
     *bundle_cases(),
     setting_case("hash"),
@@ -1687,6 +1726,26 @@ HASH = [
         "has no private key (it was deleted)",
         (msg.PRIVATE_KEY_MISSING, "site_a.private_key.pprl"),
         files={"site_a.private_key.pprl": DROP},
+    ),
+    *pprl_cases(
+        "hash",
+        "site_a.private_key.pprl",
+        skip=(),
+        # A private key belongs to no set of bundles, and is read as one, so
+        # a header that says otherwise is damaged.
+        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+    ),
+    Case(
+        "hash",
+        "gave site_b's bundle under its name",
+        (msg.BUNDLE_OTHER_KEY, "site_a.bundle.pprl"),
+        bundle_text=_site_b_bundle,
+    ),
+    Case(
+        "hash",
+        "gave a private key from an earlier pprl init",
+        (msg.BUNDLE_OTHER_KEY, "site_a.bundle.pprl"),
+        files={"site_a.private_key.pprl": _earlier_private_key},
     ),
     # The tables
     Case(
@@ -1849,17 +1908,17 @@ HASH = [
         for did, says, rows in (
             (
                 "wrote a date of birth as mm/dd/yyyy",
-                ("dob column", "row 2"),
+                ("[FAIL] dob format: ", "dob column", "row 2"),
                 (JOHN.replace("1990-01-01", "03/15/1990"), JANE),
             ),
             (
                 "gave a date of birth with a time, as Excel writes it",
-                ("dob column", "row 2"),
+                ("[FAIL] dob format: ", "dob column", "row 2"),
                 (JOHN.replace("1990-01-01", "1990-01-01 00:00:00"), JANE),
             ),
             (
                 "gave a date of birth that does not exist",
-                ("dob column", "row 2"),
+                ("[FAIL] dob format: ", "dob column", "row 2"),
                 (JOHN.replace("1990-01-01", "1990-02-30"), JANE),
             ),
             (
@@ -2209,6 +2268,7 @@ UNPACK = [
 LINKED = "Wrote each site's linkage file: outbox/site_a/site_a.linkage.pprl"
 SITE_B_HASHES = "site_b.hashes.pprl"
 LINK_PRIVATE_KEY = "link.private_key.pprl"
+MERGE_PRIVATE_KEY = "merge.private_key.pprl"
 
 
 def site_b_hashes(data: object) -> dict:
@@ -2378,6 +2438,14 @@ def _tables_of_another_link(folder: Path) -> bytes:
 
 MERGE = [
     setting_case("merge"),
+    *pprl_cases(
+        "merge",
+        MERGE_PRIVATE_KEY,
+        skip=("pprl-other-site",),
+        # A private key belongs to no set of bundles, and is read as one, so
+        # a header that says otherwise is damaged.
+        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+    ),
     Case(
         "merge",
         "gave site_b's tables, packed with a linkage file of another run of link",
@@ -2636,6 +2704,12 @@ INSPECT = [
         "gave no file name",
         (msg.MISSING_ARGUMENTS, "the file to describe"),
         argv=("inspect",),
+    ),
+    Case(
+        "inspect",
+        "gave an empty file name",
+        (msg.MISSING_ARGUMENTS, "the file to describe"),
+        argv=("inspect", ""),
     ),
     Case(
         "inspect",

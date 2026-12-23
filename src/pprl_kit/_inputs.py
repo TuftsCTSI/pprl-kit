@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
-from . import _encoding, _locking, _pprl_file, _system, _wording
+from . import _encoding, _locking, _pprl_file, _wording
 from . import _messages as msg
 from ._io import (
     OutsideWorkspaceError,
@@ -44,7 +44,6 @@ from ._shared import (
     is_column_name,
     is_number,
     is_own_column,
-    is_whole_number,
     repeated,
 )
 from ._ui import ValidationContext, info_log, note_user, warn_user
@@ -370,19 +369,6 @@ def check_number_in_range(
     return True
 
 
-def check_workers(ctx: ValidationContext, workers: object) -> int:
-    """Check the number of worker processes.
-
-    It must be a positive whole number, or absent, meaning all cores.
-    """
-    if workers is None:
-        return _system.cpus()
-    if is_whole_number(workers) and workers > 0:
-        return workers
-    ctx.fail(Label.WORKERS, msg.WORKERS_INVALID(value=_wording.shown(workers)))
-    return 1
-
-
 # If hashes leak, the secret is the only thing that stops someone from hashing
 # guessed values and comparing. It is 32 random bytes, written in hexadecimal.
 SECRET_LENGTH = 64
@@ -485,7 +471,7 @@ def prepared_fields(df: pd.DataFrame, types: dict) -> pd.DataFrame:
     """Prepare each field of ``df`` for hashing, as its type in ``types`` says."""
     return pd.DataFrame(
         {column: df[column].map(PREPARERS[kind]) for column, kind in types.items()},
-        index=df.index,
+        index=df.index,  # pragma: no mutate, each field's column carries it
     )
 
 
@@ -611,7 +597,7 @@ def checked_key_file(
         return None
     with ctx.attempt(label, _pprl_file.PprlFileError) as attempt:
         check(key_file)
-    return None if attempt.failed else key_file
+    return None if attempt.failed else key_file  # pragma: no mutate, ctx has it
 
 
 def opened_bundle(
@@ -631,6 +617,9 @@ def opened_bundle(
     command needs is not usable. Return the opened part (see
     _locking.open_bundle), or None if any of this fails or ``private_file``
     is None; ``ctx`` records the problem.
+
+    Before any command runs, the workspace checks that its bundle is for its
+    own project, role and site, so the site needs no check here.
     """
     bundle_file = check_pprl_input(
         ctx,
@@ -639,14 +628,13 @@ def opened_bundle(
         folder,
         "bundle",
         provenance=provenance,
-        site=provenance.get("site"),
     )
     if bundle_file is None or private_file is None:
         return None
     with ctx.attempt(Label.OWN_BUNDLE, _pprl_file.PprlFileError) as attempt:
         opened = _locking.open_bundle(bundle_file, private_file, role)
         check(opened)
-    return None if attempt.failed else opened
+    return None if attempt.failed else opened  # pragma: no mutate, ctx has it
 
 
 def unlocked_secret(
@@ -664,16 +652,13 @@ def unlocked_secret(
     public keys, and the private key file. The public key of ``agent``, the
     role that the command's output is locked to, must be usable. Each is
     None if it fails; ``ctx`` records the problem.
+
+    Before any command runs, the workspace checks that its private key is
+    for its own project and site, and opens its bundle, so neither needs a
+    check here.
     """
-    site = provenance["site"]
     private = check_pprl_input(
-        ctx,
-        Label.PRIVATE_KEY,
-        private_key,
-        folder,
-        "private_key",
-        provenance=provenance,
-        site=site,
+        ctx, Label.PRIVATE_KEY, private_key, folder, "private_key"
     )
 
     def usable(opened: PprlFile) -> None:
@@ -837,13 +822,11 @@ def _check_hashes(
             found[i] = None
             continue
         bit_lengths.append((i, len(record.hashes[0])))
-    if len(bit_lengths) > 1:
-        first_bits = bit_lengths[0][1]
-        if any(bits != first_bits for _, bits in bit_lengths):
-            details = _wording.listed(
-                msg.HASH_BITS(name=hashes[i], bits=bits) for i, bits in bit_lengths
-            )
-            ctx.fail(Label.HASH_LENGTH, msg.HASH_LENGTH_MISMATCH(details=details))
+    if len({bits for _, bits in bit_lengths}) > 1:
+        details = _wording.listed(
+            msg.HASH_BITS(name=hashes[i], bits=bits) for i, bits in bit_lengths
+        )
+        ctx.fail(Label.HASH_LENGTH, msg.HASH_LENGTH_MISMATCH(details=details))
 
 
 # ---------------------------------------------------------------------------
