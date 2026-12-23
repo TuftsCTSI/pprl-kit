@@ -16,13 +16,12 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pprl_kit import cli
 from pprl_kit._io import for_reading, read_text, write_text
 from pprl_kit._platforms import PLATFORMS
 from pprl_kit._shipped import shipped
 from tests import message_catalog, pins
 from tests import test_reliability as reliability
-from tests.commands import DESTROY_YES, run_text
+from tests.commands import DESTROY_YES, for_running_release, run_text
 from tests.helpers import (
     RECEIPT_GLOB,
     SOURCE_ROOT,
@@ -32,16 +31,10 @@ from tests.helpers import (
     python_files,
     run_in,
 )
-from tests.objectives import OBJECTIVES
-from tests.usability_cases import CASES
-from tests.usability_grid import grid_problems
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Iterator
     from pathlib import Path
-
-pytestmark = pytest.mark.maintainability
 
 # The places where pprl's code may show text without going through the UI
 # module (which logs everything): the help text (pprl on its own, which is not
@@ -418,14 +411,6 @@ def fixture_problems() -> list[str]:
     ]
 
 
-def _ruff(*args: str) -> subprocess.CompletedProcess[str]:
-    return run_text(
-        [sys.executable, "-m", "ruff", *args, "src/", "tools/", "tests/"],
-        cwd=SOURCE_ROOT,
-        capture_output=True,
-    )
-
-
 class _Collector:
     """Pytest plugin that keeps the collected test items."""
 
@@ -558,60 +543,7 @@ def _assert_own_receipts_alone(root: Path) -> None:
 
 
 class TestMaintainability:
-    """Checks of the code itself: lint, format, types, spelling and conventions."""
-
-    def test_ruff_check(self) -> None:
-        """The code has no lint violations."""
-        result = _ruff("check")
-        assert result.returncode == 0, (
-            f"ruff check failed:\n{result.stdout}{result.stderr}"
-        )
-
-    def test_ruff_format(self) -> None:
-        """All files are formatted consistently."""
-        result = _ruff("format", "--check")
-        assert result.returncode == 0, (
-            f"ruff format --check failed:\n{result.stdout}{result.stderr}"
-        )
-
-    @pytest.mark.slow
-    @pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
-    def test_type_check(self, platform: str) -> None:
-        """The code type-checks for every platform pprl runs on.
-
-        This holds whichever platform the tests are running on.
-        """
-        result = run_text(
-            [sys.executable, "-m", "ty", "check", "--python-platform", platform],
-            cwd=SOURCE_ROOT,
-            capture_output=True,
-        )
-        assert result.returncode == 0, (
-            f"ty check failed for {platform}:\n{result.stdout}{result.stderr}"
-        )
-
-    def test_spelling(self) -> None:
-        """The project's files have no known misspellings.
-
-        Data files are left out (see [tool.codespell] in pyproject.toml).
-        """
-        # The top-level names alone, since Windows limits a command's length
-        tracked = sorted({name.split("/")[0] for name in _tracked_files()})
-        result = run_text(
-            [
-                sys.executable,
-                "-m",
-                "codespell_lib",
-                "--toml",
-                "pyproject.toml",
-                *tracked,
-            ],
-            cwd=SOURCE_ROOT,
-            capture_output=True,
-        )
-        assert result.returncode == 0, (
-            f"codespell failed:\n{result.stdout}{result.stderr}"
-        )
+    """Checks of the code itself: its layout and conventions."""
 
     def test_text_files_tidy(self) -> None:
         r"""The tracked text files that ruff does not format are tidy.
@@ -650,20 +582,6 @@ class TestMaintainability:
             "\n".join(f"  {problem}" for problem in problems)
         )
 
-    def test_every_test_has_one_objective(self) -> None:
-        """Every test belongs to exactly one objective."""
-        items = _collect_suite()
-        assert len(items) > len(OBJECTIVES), "The test suite was not collected"
-        wrong = {}
-        for item in items:
-            objectives = {m.name for m in item.iter_markers() if m.name in OBJECTIVES}
-            if len(objectives) != 1:
-                wrong[item.nodeid] = sorted(objectives)
-        assert not wrong, (
-            f"Each test needs exactly one of the markers {sorted(OBJECTIVES)}:\n"
-            + "\n".join(f"  {node}: {found or 'none'}" for node, found in wrong.items())
-        )
-
     def test_every_test_has_a_description(self) -> None:
         """Every test says what it checks in its docstring."""
         missing = [
@@ -673,17 +591,6 @@ class TestMaintainability:
         ]
         assert not missing, "Tests without a docstring:\n" + "\n".join(
             f"  {node}" for node in missing
-        )
-
-    def test_usability_grid_complete(self) -> None:
-        """Every kind of input is covered, or excused, for every command.
-
-        Every command pprl has is a column of the grid, or is named in
-        OUTSIDE_GRID with the test file that covers its inputs.
-        """
-        problems = grid_problems(CASES, cli._COMMANDS)
-        assert not problems, "The usability grid is incomplete:\n" + "\n".join(
-            f"  {problem}" for problem in problems
         )
 
     def test_messages_only_in_catalog(self) -> None:
@@ -768,7 +675,8 @@ class TestMaintainability:
         """
         root = tmp_path / "walkthrough"  # The walkthrough's build/walkthrough folder
         root.mkdir()
-        lines = read_text(SOURCE_ROOT / "docs" / "walkthrough.md").splitlines()
+        walkthrough = read_text(SOURCE_ROOT / "docs" / "walkthrough.md")
+        lines = for_running_release(walkthrough).splitlines()
         where, to_create, block = None, None, None
         n_run = {TRANSFER: 0, "tool": 0, "pprl": 0}
         for line in lines:

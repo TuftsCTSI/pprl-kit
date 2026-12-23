@@ -18,8 +18,6 @@ from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.reliability
-
 SITES = ["site_a", "site_b"]
 
 

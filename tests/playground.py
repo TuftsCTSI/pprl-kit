@@ -39,7 +39,7 @@ from tests.helpers import (
 )
 from tests.project_flow import Flow
 from tests.usability_cases import CASES
-from tests.usability_grid import COMMANDS, Case, build_inputs, prepare_case, role_of
+from tests.usability_runner import COMMANDS, Case, build_inputs, prepare_case, role_of
 
 PLAYGROUND = SOURCE_ROOT / "build" / "playground"
 OURS = PLAYGROUND / ".playground"  # Marks the folder as made by the playground

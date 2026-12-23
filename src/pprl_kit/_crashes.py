@@ -94,6 +94,8 @@ class Crash:
 class WorkerCrashError(Exception):
     """Raised in place of an error in a worker process, which it describes."""
 
+    crash: Crash
+
     def __init__(self, crash: Crash) -> None:
         super().__init__(crash)
         self.crash = crash

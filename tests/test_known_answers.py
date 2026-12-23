@@ -30,8 +30,6 @@ from pprl_kit._link import _candidate_pairs, _comparing, _solved, best_scores
 from pprl_kit._shared import STUDY_ID
 from tests.helpers import EXPECTED_DIR, HASHING
 
-pytestmark = pytest.mark.reliability
-
 ANSWERS = EXPECTED_DIR / "known_answers"
 CLKHASH = json.loads((ANSWERS / "clkhash.json").read_text("utf-8"))
 ANONLINK = json.loads((ANSWERS / "anonlink.json").read_text("utf-8"))

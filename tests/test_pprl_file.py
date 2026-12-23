@@ -60,8 +60,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._pprl_file import _Payload
 
-pytestmark = pytest.mark.reliability
-
 LENGTH = struct.Struct(">Q")
 ID = "11111111-1111-4111-8111-111111111111"
 LONG = "x" * 10_000

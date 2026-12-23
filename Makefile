@@ -1,4 +1,4 @@
-.PHONY: help synth sweep test update-fixtures coverage coverage-report mutate mutate-summary report try errors demo reset bench pins pins-upgrade audit clean
+.PHONY: help synth sweep test update-fixtures coverage coverage-report lint mutate mutate-quick mutate-summary try errors demo reset bench pins pins-upgrade audit clean
 
 help:
 	@echo
@@ -17,11 +17,12 @@ help:
 	@echo "  make update-fixtures                              Make current output the new standard"
 	@echo "  make bench                                        Measure time and memory usage"
 	@echo "  make coverage                                     Measure what the tests run, in build/coverage"
+	@echo "  make lint                                         Check lint, formatting, types and spelling"
 	@echo "  make mutate MODULE=_locking [TESTS=...]           Verify that tests detect changes to a module"
+	@echo "  make mutate-quick [MODULE=_a,_b] [SEED=...]       Verify a sample of changes to modules"
 	@echo "  make mutate-summary                               Show report of latest mutation tests"
 	@echo
 	@echo "Maintenance:"
-	@echo "  make report                                       Write build/input-handling.md"
 	@echo "  make pins                                         Record exact current package versions"
 	@echo "  make pins-upgrade                                 Record exact latest package versions"
 	@echo "  make audit                                        Check for known vulnerabilities"
@@ -53,6 +54,14 @@ coverage-report:
 	uv run coverage report
 	uv run coverage report --include="$(CRITICAL)" --fail-under=100
 
+lint:
+	uv run ruff check src/ tools/ tests/
+	uv run ruff format --check src/ tools/ tests/
+	uv run ty check --python-platform linux
+	uv run ty check --python-platform darwin
+	uv run ty check --python-platform win32
+	uv run codespell --toml pyproject.toml $$(git ls-files | cut -d/ -f1 | sort -u)
+
 # Changes MODULE in small ways, shows each change that no test noticed, and
 # fails if there is any. TESTS names the test files to use. The results stay
 # in build/mutants/MODULE, with a summary in summary.md. See tests/mutation.py.
@@ -64,12 +73,17 @@ mutate:
 	@echo
 	@$(MUTATION) report
 
+QUICK = 100
+QUICK_MUTATION = uv run --group mutation python tests/mutation.py --module $(or $(MODULE),$(subst src/pprl_kit/,,$(subst .py,,$(CRITICAL)))) --sample $(QUICK)
+
+mutate-quick:
+	$(QUICK_MUTATION) $(if $(SEED),--seed $(SEED) )run
+	@echo
+	@$(QUICK_MUTATION) report
+
 # Joins the summaries into one table, also saved as build/mutants/summary.md
 mutate-summary:
 	@uv run python tests/mutation.py summary
-
-report:
-	uv run python -m tests.usability_cases
 
 try:
 ifdef CASE

@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pytest
 from bitarray import bitarray
 
 from pprl_kit import _encoding, _link
@@ -35,8 +34,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pandas as pd
-
-pytestmark = pytest.mark.reliability
+    import pytest
 
 SHARED = 40
 

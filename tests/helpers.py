@@ -133,7 +133,7 @@ def folded_hashing(folds: int) -> dict[str, Any]:
 
 
 # The merge agent's merge rules for the scores table that each site has in the
-# usability grid's inputs.
+# usability cases' inputs.
 MERGE_TABLES: dict[str, dict] = {
     "scores": {
         "primary_key": ["person_id"],

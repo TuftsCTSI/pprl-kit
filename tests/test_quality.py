@@ -49,8 +49,6 @@ if TYPE_CHECKING:
 
     from bitarray import bitarray
 
-pytestmark = pytest.mark.quality
-
 HASH_FILES = ["site_a.hashes.pprl", "site_b.hashes.pprl"]
 
 

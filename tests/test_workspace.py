@@ -45,7 +45,6 @@ _ARGVS = [
 ]
 
 
-@pytest.mark.reliability
 class TestMarker:
     """A workspace's marker."""
 
@@ -166,7 +165,6 @@ class TestMarker:
                 _workspace.read(folder)
 
 
-@pytest.mark.security
 class TestWorkspaceChecks:
     """The checks every command makes of its workspace."""
 

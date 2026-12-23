@@ -219,12 +219,6 @@ def render_markdown() -> str:
             f"{_wording.WITHHELD} in its place. Technical details are written to "
             f"the log only, each after {msg.INFO_TAG}."
         ),
-        "",
-        (
-            "`uv run python -m tests.usability_cases` writes "
-            "build/input-handling.md, which shows the message each kind of input "
-            "gets."
-        ),
     ]
     section = None
     for message in named_messages().values():

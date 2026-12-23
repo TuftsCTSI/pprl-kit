@@ -243,7 +243,6 @@ OTHER_ID = "11111111-1111-4111-8111-111111111111"
 ONE_PERSON = (("1", "site_a", "p1"), ("1", "site_b", "p2"))
 
 
-@pytest.mark.reliability
 class TestMergeStrategies:
     """Merge strategies resolve conflicts correctly."""
 
@@ -426,7 +425,6 @@ class TestMergeStrategies:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestTieBreaking:
     """Ties are broken by the order of the sites."""
 
@@ -459,7 +457,6 @@ class TestTieBreaking:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestRankBy:
     """A column ranked by several strategies.
 
@@ -565,7 +562,6 @@ class TestRankBy:
         assert winner == ("1", "2024-03-01")
 
 
-@pytest.mark.reliability
 class TestTetheredColumns:
     """Tethered columns pull values from the same winning row."""
 
@@ -610,7 +606,6 @@ class TestTetheredColumns:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestPartitionedTables:
     """Partitioned tables apply different strategies per partition value."""
 
@@ -729,7 +724,6 @@ class TestPartitionedTables:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestMissingValues:
     """Missing values are excluded from comparison."""
 
@@ -814,7 +808,6 @@ def _said(capsys: pytest.CaptureFixture[str], message: Message) -> bool:
     return shows(message, captured.out + captured.err)
 
 
-@pytest.mark.usability
 class TestValidationErrors:
     """Configuration and data validation errors are caught."""
 
@@ -1043,7 +1036,6 @@ class TestValidationErrors:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestPersonIdReassignment:
     """Output person_ids are sequential and carry no provenance."""
 
@@ -1070,7 +1062,6 @@ class TestPersonIdReassignment:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestCompoundPrimaryKey:
     """Tables with multiple primary key columns merge correctly."""
 
@@ -1099,7 +1090,6 @@ class TestCompoundPrimaryKey:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestKeyOnlyTable:
     """A table with only primary_key and no column block produces unique keys."""
 
@@ -1119,7 +1109,6 @@ class TestKeyOnlyTable:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestNewIds:
     """Each run gives every person a new id: a random shuffle of 1 to M."""
 
@@ -1153,7 +1142,6 @@ class TestNewIds:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestDropColumns:
     """Columns marked drop_after_merge: true are excluded from output."""
 
@@ -1205,7 +1193,6 @@ class TestDropColumns:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.reliability
 class TestPeopleAcrossTables:
     """Each person is one person_id in every table, and only theirs."""
 
@@ -1253,7 +1240,6 @@ class TestPeopleAcrossTables:
         assert not (tmp_path / "output").exists()
 
 
-@pytest.mark.security
 class TestMergedFile:
     """Merge writes one merged dataset file, for the recipient.
 
@@ -1394,7 +1380,6 @@ class TestMergedFile:
         assert not (tmp_path / "output").exists()
 
 
-@pytest.mark.security
 class TestLockedTables:
     """Merge unlocks each site's tables file with the merge agent's private key.
 
@@ -1528,7 +1513,6 @@ class TestLockedTables:
         assert not shows(msg.AGENT_OTHER_KEY, output), output
 
 
-@pytest.mark.reliability
 class TestRuns:
     """Merge merges the sites' tables only if they come from one run of pprl link.
 
@@ -1680,7 +1664,6 @@ def _earlier_rules(config: dict) -> dict:
     return config | {"partitions": parts}
 
 
-@pytest.mark.reliability
 class TestAgainstReference:
     """Merge compared with the earlier merge, which worked one group at a time."""
 
@@ -1742,7 +1725,6 @@ _RULES = {
 }
 
 
-@pytest.mark.reliability
 class TestMergeReport:
     """What merge reports about each table."""
 
@@ -2010,7 +1992,6 @@ def _at_sites(case: MergeCase, table: pd.DataFrame) -> MergeCase:
     )
 
 
-@pytest.mark.reliability
 class TestBuckets:
     """Merging in buckets of people."""
 
@@ -2090,7 +2071,6 @@ def _accepted(rows: pd.DataFrame, settings: dict) -> pd.DataFrame:
     return rows[~_rules.repeats_key(settings, rows)]
 
 
-@pytest.mark.reliability
 class TestAcceptedData:
     """Whatever pprl hash accepts at every site, merge merges."""
 

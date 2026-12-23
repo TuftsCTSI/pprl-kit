@@ -4,7 +4,7 @@ The coordinator writes project.yml in a new folder, and runs ``pprl invite``
 there to start the project:
 
     name: Study 2026
-    pprl_version: 5.0.0              # the pprl-kit that everyone installs
+    pprl_version: 5.0.1              # the pprl-kit that everyone installs
     output: merged_dataset           # what the project produces
     sites: [site_a, site_b]          # every site, the one merge prefers first
     people:                          # each participant, and what they hold

@@ -2,9 +2,7 @@
 
 Every kind of user input runs through the CLI and is either accepted or
 rejected with a message the user can act on. The cases are defined in one
-module, and the grid of inputs and commands they fill in another.
-`uv run python -m tests.usability_cases` writes both into a table for
-review.
+module, and run by another.
 
 Every message comes from the message catalog, and every case's output
 follows the same rules (see ``style_problems``).
@@ -41,14 +39,12 @@ from tests.helpers import (
     strip_ansi,
 )
 from tests.usability_cases import CASES
-from tests.usability_grid import STARTING, build_inputs, run_case
+from tests.usability_runner import STARTING, build_inputs, run_case
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from tests.usability_grid import Case
-
-pytestmark = pytest.mark.usability
+    from tests.usability_runner import Case
 
 
 @pytest.fixture(scope="module")

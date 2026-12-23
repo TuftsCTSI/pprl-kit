@@ -13,8 +13,6 @@ from tests.usability_cases import CASES
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.usability
-
 
 @pytest.fixture(autouse=True)
 def _own_playground(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -25,8 +25,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._wording import Message
 
-pytestmark = pytest.mark.reliability
-
 SCENARIO = {
     "seed": 2026,
     "sites": ["site_a", "site_b"],

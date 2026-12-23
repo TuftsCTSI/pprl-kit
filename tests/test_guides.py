@@ -65,8 +65,6 @@ from pprl_kit._shared import (
 from pprl_kit.cli import PROJECT_COMMANDS
 from tests.helpers import EXAMPLES, SOURCE_ROOT, as_linkage_report
 
-pytestmark = pytest.mark.maintainability
-
 # When the guides are generated
 GENERATED = datetime.fromisoformat("2026-11-16T08:30:00-05:00")
 # The most pages a guide may fill, the process diagram included.

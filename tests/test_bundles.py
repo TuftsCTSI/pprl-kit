@@ -40,6 +40,7 @@ from pprl_kit._shared import (
     Role,
 )
 from pprl_kit._ui import ValidationContext
+from tests.commands import for_running_release
 from tests.helpers import (
     EXAMPLES,
     HASHING,
@@ -130,7 +131,6 @@ def _bundle_path(folder: Path, name: str) -> Path:
     return _outbox(folder) / name.partition(".")[0] / name
 
 
-@pytest.mark.security
 class TestBundleContents:
     """What each role's bundle holds."""
 
@@ -349,7 +349,6 @@ class TestBundleContents:
                 assert shown not in text.lower(), (name, shown)
 
 
-@pytest.mark.reliability
 class TestReadingBundles:
     """Reading a bundle, either as it was written or after a change."""
 
@@ -492,7 +491,6 @@ class TestReadingBundles:
             read_test_bundle(tmp_path / "missing.pprl", "site_a")
 
 
-@pytest.mark.reliability
 class TestProjectCommands:
     """The commands on the project: init, bundles and the others."""
 
@@ -685,7 +683,7 @@ class TestProjectCommands:
 
         CI makes its test bundles from it.
         """
-        example = read_text(EXAMPLES / "project.yml")
+        example = for_running_release(read_text(EXAMPLES / "project.yml"))
         rc, output = _invite(tmp_path / "invited", example)
         assert rc == 0, output
         write_text(tmp_path / "project.yml", example)
@@ -1327,7 +1325,6 @@ tables:
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
 
-@pytest.mark.reliability
 class TestLongestSettings:
     """The longest settings that a project can have."""
 

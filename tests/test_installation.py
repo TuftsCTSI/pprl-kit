@@ -27,8 +27,6 @@ from tests.helpers import SOURCE_ROOT
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.reliability
-
 
 def _package(folder: Path) -> Path:
     """Write a package folder for pprl in ``folder``, and return it."""

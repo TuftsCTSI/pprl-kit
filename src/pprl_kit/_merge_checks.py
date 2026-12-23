@@ -112,6 +112,13 @@ class TableFacts:
     _comparisons), the values the strategy cannot compare.
     """
 
+    columns: list[str]
+    partition_by: str | None
+    rows: int
+    empty: int
+    values: set[str]
+    bad: dict[tuple, _Uncompared]
+
     def __init__(
         self, columns: list[str], config: dict, partition_by: str | None = None
     ) -> None:
@@ -184,6 +191,10 @@ class _Uncompared:
 
 class _PartFacts:
     """The facts of one partition of a table, or of the whole table."""
+
+    facts: TableFacts
+    scope: str | None
+    columns: list[str]
 
     def __init__(self, facts: TableFacts, scope: str | None) -> None:
         self.facts, self.scope, self.columns = facts, scope, facts.columns

@@ -813,6 +813,8 @@ class ValidationContext:
     Nothing is shown if there are no problems. Each row is (label, detail).
     """
 
+    _reported: int
+
     def __init__(self) -> None:
         self.rows: list[tuple[str, str]] = []
         self._reported = 0
@@ -907,6 +909,11 @@ class ValidationContext:
 
 class _Attempt:
     """A block of checks, run with ``with ctx.attempt(label, problems)``."""
+
+    _ctx: ValidationContext
+    _label: str
+    _problems: type[BaseException] | tuple[type[BaseException], ...]
+    failed: bool
 
     def __init__(
         self,
@@ -1055,6 +1062,23 @@ class _Bar:
     were separate writes, the line would be blank between them whenever the
     main thread kept Python busy, and the timer would flash.
     """
+
+    command: str
+    parent: _Bar | None
+    started: float
+    step_started: float
+    steps: list[tuple[str, float]]
+    place: int
+    before: float
+    done: float
+    total: float | None
+    spent: dict[str, float]
+    farthest: float
+    whole: int | None
+    stopped: bool
+    finished: bool
+    lock: threading.Lock
+    stop_drawing: threading.Event
 
     def __init__(
         self,

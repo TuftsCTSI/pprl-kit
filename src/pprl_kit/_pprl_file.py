@@ -632,6 +632,10 @@ class _Payload:
     The payload is a series of parts, each preceded by its length.
     """
 
+    fh: BinaryIO
+    stream: zlib._Decompress
+    buffer: bytearray
+
     def __init__(self, fh: BinaryIO) -> None:
         self.fh, self.stream, self.buffer = fh, zlib.decompressobj(), bytearray()
 
@@ -679,6 +683,9 @@ class _Part(io.RawIOBase):
 
     pandas reads a member through this in chunks.
     """
+
+    payload: _Payload
+    left: int
 
     def __init__(self, payload: _Payload, size: int) -> None:
         self.payload, self.left = payload, size

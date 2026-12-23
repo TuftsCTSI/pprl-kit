@@ -79,9 +79,6 @@ if TYPE_CHECKING:
     from pprl_kit._wording import Message
 
 
-pytestmark = pytest.mark.security
-
-
 def _linkage_of_one_run(site: str) -> dict:
     """Describe ``site``'s linkage file, from one run of link, as a tables input."""
     return {
@@ -341,8 +338,7 @@ class TestSecurity:
         """Commands refuse paths that lead out of their folder, even if called directly.
 
         The CLI also forces every command's data and output folder to be the
-        workspace, and the usability grid runs these paths through the CLI
-        for every command.
+        workspace, and the usability cases run such paths through the CLI.
         """
         assert synthesize_patients(tmp_path, n=5) == 0
         assert synthesize_patients(tmp_path, n=5, records=False) == 0

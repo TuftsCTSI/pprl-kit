@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
     from pprl_kit._wording import Message
 
-pytestmark = pytest.mark.reliability
-
 # Names that can't all be used, by what is wrong with them, and what pprl says.
 BAD_NAMES: dict[str, tuple[list, Message]] = {
     "space": (["a b"], msg.NAMES_BAD_CHARACTERS),

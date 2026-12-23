@@ -324,6 +324,9 @@ def _number(value: int) -> str:
 class _Cells:
     """Write each count as a table's cell."""
 
+    _counts: dict[tuple, int]
+    _via: set[tuple]
+
     def __init__(self, counts: dict, via: set) -> None:
         self._counts, self._via = counts, via
 
