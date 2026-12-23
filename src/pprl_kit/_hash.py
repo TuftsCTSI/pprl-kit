@@ -251,6 +251,7 @@ def hash_site(
                     hashes_path, hashes, provenance=provenance, link_key=link_key
                 )
         else:
+            step(msg.STEP_WRITING_PREPARED, _select.kept_count(selection))
             _write_prepared(
                 (prepared_path, hashes_path),
                 hashes,
@@ -259,7 +260,6 @@ def hash_site(
                     Member.NOT_HASHED: found.not_hashed,
                     **_select.kept_rows(selection, working),
                 },
-                count=_select.kept_count(selection),
                 provenance=provenance,
                 link_key=link_key,
             )
@@ -295,18 +295,15 @@ def _write_prepared(
     hashes: pd.DataFrame,
     members: dict,
     *,
-    count: int,
     provenance: dict,
     link_key: PprlFile,
 ) -> None:
     """Write the prepared file and the hash file, at ``paths``, together.
 
-    ``members`` are the prepared file's, which hold ``count`` kept rows of
-    the tables. An earlier prepared file is replaced. The hash file names the
-    prepared file as its input.
+    ``members`` are the prepared file's. An earlier prepared file is
+    replaced. The hash file names the prepared file as its input.
     """
     prepared_path, hashes_path = paths
-    step(msg.STEP_WRITING_PREPARED, count)
     if prepared_path.exists():
         remove(prepared_path)
     with for_writing_together(prepared_path, hashes_path):

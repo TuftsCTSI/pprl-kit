@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import pprl_kit  # noqa: F401 (installs the handler restored below)
-from pprl_kit import _system
+from pprl_kit import _system, _ui
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -58,6 +58,24 @@ def _one_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     workers.
     """
     monkeypatch.setattr(_system, "cpus", lambda: 1)
+
+
+@pytest.fixture(autouse=True)
+def _progress_counted() -> Generator[None]:
+    """Fail a test whose finished progress bars miscounted a step.
+
+    A step with a total must count exactly that many units by its end, and a
+    step without one counts none. This way the bar fills as the work is
+    done. A run that stops with a problem leaves its steps unfinished, which
+    is not checked.
+    """
+    _ui._state.miscounted.clear()
+    yield
+    miscounted = list(_ui._state.miscounted)
+    _ui._state.miscounted.clear()
+    assert not miscounted, "Steps that counted other than their totals:\n" + (
+        "\n".join(f"  {each}" for each in miscounted)
+    )
 
 
 def _guide_stand_in(source: str, generated: datetime) -> bytes:

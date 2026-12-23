@@ -553,7 +553,7 @@ class TestProgress:
         """
         terminal = _in_terminal(monkeypatch)
         with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
-            _ui.add_work(10)
+            _ui.add_work(3)
             for _ in range(3):
                 _ui.advance()
                 assert _ui._state.on_screen is not None
@@ -646,6 +646,7 @@ class TestProgress:
                 _ui.add_work(2)
                 _ui.advance()
                 assert outer.share() == pytest.approx(0.25)
+                _ui.advance()
             assert outer.share() == pytest.approx(0.5)
             assert _ui._state.bar is outer
         done = [strip_ansi(w) for w in terminal.writes if "[DONE]" in w]
