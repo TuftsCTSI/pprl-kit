@@ -213,6 +213,9 @@ def _must_be_new(path: Path) -> None:
 _together: contextvars.ContextVar[dict[Path, Path | None] | None] = (
     contextvars.ContextVar("together", default=None)
 )
+# The folders that did not exist when that block began, which it removes if
+# they are empty when it fails.
+_new_folders: contextvars.ContextVar[set[Path]] = contextvars.ContextVar("new_folders")
 
 
 @contextlib.contextmanager
@@ -307,26 +310,32 @@ def for_writing_together(*files: Path | str) -> Generator[None]:
     outputs. Raise FileExistsError before the block starts if any of the
     files already exists. If one appears while the block runs, raise
     FileExistsError at the end instead, and leave none of the files.
+    A folder that writing them made is removed too, if it is left empty.
     Inside another such block, the files join that block's, and are moved
     into place with them.
     """
     for file in files:
         _must_be_new(inside_workspace(file))
+    paths = [Path(file).absolute() for file in files]
     outer = _together.get()
     if outer is not None:
-        for file in files:
-            outer.setdefault(Path(file).absolute(), None)
+        for path in paths:
+            outer.setdefault(path, None)
+        _new_folders.get().update(_missing_folders(paths))
         yield
         return
-    staged = dict.fromkeys(Path(f).absolute() for f in files)
-    token = _together.set(staged)
+    staged = dict.fromkeys(paths)
+    folders = _missing_folders(paths)
+    tokens = _together.set(staged), _new_folders.set(folders)
     try:
         yield
     except BaseException:
         _discard(staged.values())
+        _remove_empty(folders)
         raise
     finally:
-        _together.reset(token)
+        _together.reset(tokens[0])
+        _new_folders.reset(tokens[1])
     placed = []
     try:
         for file, tmp in staged.items():
@@ -335,7 +344,29 @@ def for_writing_together(*files: Path | str) -> Generator[None]:
                 placed.append(file)
     except BaseException:
         _discard([*placed, *staged.values()])
+        _remove_empty(folders)
         raise
+
+
+def _missing_folders(files: Iterable[Path]) -> set[Path]:
+    """Find the folders above ``files`` that do not exist yet."""
+    missing = set()
+    for file in files:
+        for folder in file.parents:
+            if folder.exists():
+                break
+            missing.add(folder)
+    return missing
+
+
+def _remove_empty(folders: set[Path]) -> None:
+    """Remove each of ``folders`` that is empty, the deepest first.
+
+    A folder that holds anything, or is already gone, is left as it is.
+    """
+    for folder in sorted(folders, key=lambda folder: len(folder.parts), reverse=True):
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 def _discard(paths: Iterable[Path | None]) -> None:
