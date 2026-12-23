@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _names, _pprl_file, _wording, _workspace
-from ._bundle import invitation_name
+from ._bundle import bundle_name, invitation_name
 from ._commands import FILES, ROLE_FILES, SITE, workspace_bundle
 from ._config import ConfigError, read_config
 from ._io import (
@@ -128,8 +128,9 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
     outputs, and the files it receives. An
     upload is listed under its own name and also under the name the role
     that receives it gives it.
-    The coordinator's are its private key, its settings and the guides (see
-    ``_guides``), and if they are also a site's participant, the site's
+    The coordinator's are its private key, its settings, and the files named
+    for each participant (see ``_project_files``), and if they are also a
+    site's participant, the site's
     files too, with no invitation.
     Each table's CSV file in a folder of tables is listed too. If the marker
     cannot be read, no role-specific names are included.
@@ -141,7 +142,7 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
     settings = settings or {}
     if Role.COORDINATOR in marker.roles:
         private_key = FILES["private_key"].named(Role.COORDINATOR)
-        known |= {private_key, PROJECT_FILE, *_guides(settings)}
+        known |= {private_key, PROJECT_FILE, *_project_files(settings)}
     else:
         known.add(invitation_name(marker.name))
     if marker.bundle_name is None:
@@ -177,19 +178,28 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
     return known
 
 
-def _guides(settings: dict) -> list[str]:
-    """List the guides that pprl invite writes in the coordinator's workspace.
+def _project_files(settings: dict) -> list[str]:
+    """List the files in the coordinator's workspace named for each participant.
 
-    There is one for each entry in `people` that holds anything, named as
-    that participant's files are. The coordinator's own guide is in the
-    workspace itself, and every other in the outbox folder named for its
-    reader. ``settings`` are the project's, in which only the roles and
-    sites that are text are read.
+    These are the ones for each entry in `people` that holds anything: the
+    guide that pprl invite writes, and for each participant who holds a role
+    besides the coordinator's, the public key file they send back and the
+    bundle that pprl bundles writes. Every participant but the coordinator
+    also has an invitation, and the receipt they send at the end (see
+    receipt_name). The coordinator's own guide and bundle are in the
+    workspace itself, and every other participant's in the outbox folder
+    named for them. ``settings`` are the project's, in which only the roles
+    and sites that are text are read.
 
-    >>> _guides({"people": [{"site": "site_a"}, {"site": 2}, "jo"]})
-    ['outbox/site_a/site_a.guide.pdf']
-    >>> _guides({"people": [{"role": ["coordinator"], "site": "a"}, {"role": "x"}]})
-    ['a.guide.pdf']
+    >>> _project_files({"people": ["jo", {"site": 2}, {"site": "site_a"}]})
+    ['outbox/site_a/site_a.guide.pdf', 'outbox/site_a/site_a.invitation.pprl', \
+'site_a.public_key.pprl', 'outbox/site_a/site_a.bundle.pprl', 'site_a.receipt.txt']
+    >>> coordinator = {"role": ["coordinator"], "site": "a"}
+    >>> people = [{"role": "x"}, {"role": "link"}, coordinator]
+    >>> _project_files({"people": people})[-4:]
+    ['link.receipt.txt', 'a.guide.pdf', 'a.public_key.pprl', 'a.bundle.pprl']
+    >>> _project_files({"people": [{"role": "link"}, {"role": ["coordinator"]}]})[-2:]
+    ['link.receipt.txt', 'coordinator.guide.pdf']
     """
     people = settings.get("people")
     found = []
@@ -201,10 +211,22 @@ def _guides(settings: dict) -> list[str]:
         site = entry.get("site") if is_text(entry.get("site")) else None
         held = [Role(r) for r in roles if isinstance(r, str) and r in HELD_ROLES]
         held += [Role.SITE] if site else []
-        if held:
-            owner = participant_name(held, site)
-            name = guide_name(owner)
-            found.append(name if Role.COORDINATOR in held else outbox(owner, name))
+        if not held:
+            continue
+        owner = participant_name(held, site)
+        public_key = FILES["public_key"].named(owner)
+        if held == [Role.COORDINATOR]:
+            found.append(guide_name(owner))
+        elif Role.COORDINATOR in held:
+            found += [guide_name(owner), public_key, bundle_name(owner)]
+        else:
+            found += [
+                outbox(owner, guide_name(owner)),
+                outbox(owner, invitation_name(owner)),
+                public_key,
+                outbox(owner, bundle_name(owner)),
+                receipt_name(owner, 1),
+            ]
     return found
 
 

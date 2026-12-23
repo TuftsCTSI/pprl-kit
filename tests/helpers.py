@@ -303,7 +303,7 @@ def role_settings(role: str, site: str | None = None) -> dict:
             "sites": list(SITES),
             "tables": MERGE_TABLES,
         },
-        "recipient": {},
+        "recipient": {"tables": list(MERGE_TABLES)},
     }[role]
 
 

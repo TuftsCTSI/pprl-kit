@@ -182,8 +182,8 @@ class TestBundleContents:
         assert all(b["patient_id"] == "person_id" for b in site_bundles)
         assert merge["patient_id"] == "person_id"
         assert "linkage" not in merge, "The merge agent does not link"
-        assert set(bundles["recipient.bundle.pprl"]) == common, (
-            "The recipient's bundle holds no settings of its own"
+        assert bundles["recipient.bundle.pprl"]["tables"] == list(MERGE_TABLES), (
+            "The recipient's bundle names the tables it receives, without their rules"
         )
         assert all(b["tables"] == SITE_TABLES for b in site_bundles), (
             "Each site's bundle gives the columns, primary key and "

@@ -558,8 +558,7 @@ COMMANDS = {
         ),
     ),
     # unpack takes the bundle's role, and runs only in the recipient's
-    # workspace: the recipient's bundle has no setting of its own that
-    # another bundle lacks.
+    # workspace: it reads no setting from the recipient's bundle.
     "unpack": Command(
         Role.RECIPIENT,
         "_unpack",

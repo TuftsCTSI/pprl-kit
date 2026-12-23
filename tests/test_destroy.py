@@ -430,6 +430,26 @@ class TestDeleting:
         ):
             assert name in text, name
 
+    def test_folder_link_named(self, tmp_path: Path) -> None:
+        """The receipt names a folder that pprl asks for, given as a link.
+
+        A site may keep its exported tables elsewhere, and link tables/ to
+        them.
+        """
+        study = tmp_path / "study"
+        make_workspace(study)
+        exports = tmp_path / "exports"
+        exports.mkdir()
+        write_text(exports / "scores.csv", "person_id\n")
+        try:
+            (study / "tables").symlink_to(exports, target_is_directory=True)
+        except OSError:
+            pytest.skip("This system does not allow symbolic links")
+        rc, output = _destroy_in(study, DESTROY_YES)
+        assert rc == 0, output
+        lines = read_text(_receipt(study)).splitlines()
+        assert any(line.split()[:1] == ["tables"] for line in lines), output
+
     def test_deletes(self, tmp_path: Path) -> None:
         """Every file in the workspace is deleted, but not what a link points to.
 
