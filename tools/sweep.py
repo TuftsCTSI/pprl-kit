@@ -10,7 +10,7 @@ shares, and links them at each threshold.
 import sys
 from itertools import pairwise
 from math import isnan, nan
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pandas as pd
 
@@ -19,11 +19,13 @@ from pprl_kit import _messages as pprl_msg
 from pprl_kit._config import load_config
 from pprl_kit._inputs import (
     HashFile,
+    badly_written,
+    check_columns,
     check_fields,
+    check_formats,
     check_id_column,
     check_input_csv,
     check_output,
-    check_patients,
     check_workers,
     find_unhashed,
     new_secret,
@@ -31,6 +33,7 @@ from pprl_kit._inputs import (
 )
 from pprl_kit._io import (
     display_name,
+    spreadsheet_rows,
     workspace,
     write_csv_frame,
 )
@@ -385,6 +388,93 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
                     allow_unhashed=True,
                 )
     return frames, grid, assessment, workers, out_path
+
+
+def check_patients(
+    ctx: ValidationContext,
+    df: pd.DataFrame | None,
+    name: str | None,
+    fields: object,
+    *,
+    id_column: str = STUDY_ID,
+    allow_unhashed: bool = False,
+) -> pd.DataFrame | None:
+    """Check the rows of a synthetic patient file named ``name``, and the fields.
+
+    ``df`` is None if the file could not be read.
+
+    The rows must have the columns study_id and the fields, and any other
+    column is left out. ``id_column`` allows an id column other than
+    study_id. Rows that pprl hash would not hash (see Unhashed) are an
+    error, unless ``allow_unhashed`` is set and other rows remain.
+
+    Return the rows ready to hash, or None if anything failed.
+    """
+    types = check_fields(ctx, fields)
+    if df is not None and len(df) == 0:
+        ctx.fail(Label.PATIENTS_CONTENT, pprl_msg.FILE_NO_ROWS(name=name))
+        df = None
+
+    if df is None:
+        return None
+    columns_ok = types is not None and check_columns(
+        ctx, Label.COLUMNS, df, [id_column, *types], name
+    )
+    if id_column in df.columns:
+        _check_ids(ctx, df, name, id_column)
+    if types is None:
+        return None
+    check_formats(ctx, df, types, name, msg.BAD_FORMAT)
+    if not columns_ok:
+        return None
+    prepared = prepared_fields(df, types)
+    unhashed = find_unhashed(prepared, cast("dict", fields)).rows
+    if unhashed.all() if allow_unhashed else unhashed.any():
+        ctx.fail(
+            Label.IDENTIFIERS,
+            msg.NO_IDENTIFIERS(
+                name=name,
+                count=int(unhashed.sum()),
+                rows=spreadsheet_rows(df.index[unhashed]),
+            ),
+        )
+    if ctx.has_failures:
+        return None
+    ids = df[[id_column]].rename(columns={id_column: STUDY_ID})
+    return pd.concat([ids, prepared], axis="columns")
+
+
+def _check_ids(
+    ctx: ValidationContext, df: pd.DataFrame, name: str | None, column: str
+) -> None:
+    """Check that every id in ``column`` has no surrounding spaces and is unique.
+
+    Each offending row is listed by its row number, never by its id.
+    """
+    ids = df[column]
+    bad = badly_written(ids)
+    if bad.any():
+        ctx.fail(
+            Label.IDS,
+            msg.IDS_INVALID(
+                column=column,
+                name=name,
+                count=int(bad.sum()),
+                rows=spreadsheet_rows(df.index[bad]),
+            ),
+        )
+    counts = ids[~bad].value_counts()
+    repeated = counts[counts > 1].index
+    if len(repeated):
+        ctx.fail(
+            Label.IDS,
+            msg.DUPLICATE_IDS(
+                column=column,
+                name=name,
+                count=len(repeated),
+                rows=spreadsheet_rows(df.index[ids.isin(repeated) & ~bad]),
+            ),
+        )
 
 
 def _planned(sizes: list[int], share_sets: int, thresholds: int) -> list:

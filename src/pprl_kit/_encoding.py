@@ -373,7 +373,7 @@ def keyed_records(
     """Group the records in ``rows`` by the keys that each one is hashed with.
 
     ``rows`` is a DataFrame of the record columns and the fields, as
-    ``check_patients`` returns it. Every field's value is a string.
+    Patients.rows holds them (see _patients). Every field's value is a string.
 
     Yield each group's positions in ``rows``, its records, and its keys, for
     ``encode_chunk``. A record is its fields' values, in order.
@@ -417,7 +417,7 @@ def _salted_records(rows: pd.DataFrame, settled: Encoding) -> dict:
 def _record_salt_values(rows: pd.DataFrame, record_salt: dict) -> pd.Series:
     """Return each row's salt value for a project's `record_salt` setting.
 
-    The value is the row's ``field``, as ``check_patients`` prepared it,
+    The value is the row's ``field``, as _patients prepared it,
     shortened to ``length`` characters, or whole if that is None. Only a
     ``date``, ``zip`` or ``state`` field is shortened, since a ``text``
     field's words are sorted.
