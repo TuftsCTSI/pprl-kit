@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from pprl_kit._wording import Message
+    from tests.helpers import Said
 
 # The commands that the cases run: pprl on its own, and each command that
 # takes input from its user
@@ -169,12 +170,13 @@ class Case:
     output (or the exception's message), or else the [INFO] lines that the
     run logged, must contain ``says``. That is a
     text, a Message from the catalog (with any details in its
-    placeholders), or a tuple of these, which must all be shown.
+    placeholders), a Message with the details that ``said`` gives, or a
+    tuple of these, which must all be shown.
     """
 
     command: str
     did: str  # What the user did, in a few words
-    says: str | Message | tuple
+    says: str | Message | Said | tuple
     config: dict = field(default_factory=dict)
     config_text: str | _Drop | None = None
     bundle: dict = field(default_factory=dict)

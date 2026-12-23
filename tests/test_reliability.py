@@ -88,6 +88,7 @@ from tests.helpers import (
     provenance,
     run_in,
     run_scenario,
+    said,
     salt_fields,
     save_public_keys,
     sent_hashes,
@@ -683,10 +684,19 @@ class TestReliability:
         assert files_in(tmp_path) == before, "Nothing is written"
 
     @pytest.mark.parametrize(
-        "outputs", ["site_a.linkage.pprl", ["site_a.linkage.pprl"]], ids=str
+        ("outputs", "described"),
+        [
+            ("site_a.linkage.pprl", "site_a.linkage.pprl"),
+            (["site_a.linkage.pprl"], "[site_a.linkage.pprl]"),
+        ],
+        ids=["text", "list"],
     )
     def test_outputs_not_one_per_site(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], outputs: object
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        outputs: object,
+        described: str,
     ) -> None:
         """Link refuses outputs that are not a list of one file per hash file.
 
@@ -704,7 +714,7 @@ class TestReliability:
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
-        assert shows(msg.LINK_OUTPUTS_NOT_LIST, output), output
+        assert shows(said(msg.LINK_OUTPUTS_NOT_LIST, value=described), output), output
         assert files_in(tmp_path) == before, "Nothing is written"
 
     @pytest.mark.parametrize("threshold", [1.5, -0.1, "high"], ids=str)

@@ -33,6 +33,7 @@ from tests.helpers import (
     make_workspace,
     rewrite_marker,
     run_in,
+    said,
     shows,
 )
 from tests.test_usability import style_problems
@@ -189,7 +190,13 @@ class TestListing:
         assert deleted == ["study"], output
         names = files_in(study)
         files = [n for n in names if (study / n).is_file()]
-        assert f"holds {_wording.counted(len(files), 'file(s)')}" in output, output
+        holds = said(
+            msg.DESTROY_HOLDS,
+            folder="study",
+            owner="the site_a participant",
+            count=_wording.counted(len(files), "file(s)"),
+        )
+        assert shows(holds, output), output
         listed = [
             line
             for line in output.splitlines()

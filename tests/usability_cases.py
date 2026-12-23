@@ -51,6 +51,7 @@ from tests.helpers import (
     people,
     provenance,
     read_test_bundle,
+    said,
     site_key,
     with_sites,
     write_again,
@@ -857,7 +858,7 @@ INVITE = [
     Case(
         "invite",
         "asked for a negative number of XOR folds",
-        msg.XOR_FOLDS_INVALID,
+        said(msg.XOR_FOLDS_INVALID, value="-1"),
         config={"hashing": HASHING | {"xor_folds": -1}},
     ),
     Case(
@@ -934,7 +935,7 @@ INVITE = [
     Case(
         "invite",
         "gave a record salt of a column that is not hashed",
-        msg.RECORD_SALT_NOT_A_FIELD,
+        said(msg.RECORD_SALT_NOT_A_FIELD, value="shoe_size"),
         config={
             "hashing": HASHING | {"record_salt": {"field": "shoe_size", "length": None}}
         },
