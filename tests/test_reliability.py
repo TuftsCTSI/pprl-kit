@@ -463,7 +463,8 @@ class TestReliability:
     ) -> None:
         """Linkage in chunks and processes finds the same pairs, in the same order.
 
-        The pairs match those of one chunk in this process.
+        The pairs match those of one chunk in this process. The progress bar
+        counts each comparison once, whatever the chunks.
         """
         _, hashes, _ = pipeline("typo_heavy")
         clks = [
@@ -474,7 +475,11 @@ class TestReliability:
             expected = _candidate_pairs(compare, sizes, 0.7, chunk_comparisons=10**9)
         assert len(expected[0]) > 100, "The test needs many candidate pairs"
         for workers, chunk in ((1, 1_000), (2, 1_000)):
-            with _comparing(clks, workers, min_comparisons=0) as compare:
+            with (
+                _comparing(clks, workers, min_comparisons=0) as compare,
+                _ui.progress("link", ((msg.STEP_COMPARING, 1),)),
+            ):
+                _ui.add_work(_link.comparisons(sizes))
                 found = _candidate_pairs(compare, sizes, 0.7, chunk_comparisons=chunk)
             case = f"{workers} worker(s), chunks of {chunk}"
             assert list(found[0]) == list(expected[0]), case

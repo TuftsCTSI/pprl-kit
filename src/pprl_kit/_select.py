@@ -179,16 +179,17 @@ def _selected(
     skipped table. Return the cohort, and the names of the tables selected.
     """
     cohort: set[str] = set()
-    selected = set()
-    step(msg.STEP_SELECTING, count * len(tables))
+    selected = []
     for name in in_order(tables):
-        if name in exported and looked_in({name: tables[name]}) <= selected:
-            _select(exported, name, id_column, cohort)
-            selected.add(name)
+        if name in exported and looked_in({name: tables[name]}) <= set(selected):
+            selected.append(name)
+    step(msg.STEP_SELECTING, count * len(selected))
+    for name in selected:
+        _select(exported, name, id_column, cohort)
     for name, table in exported.items():
         if name in selected:
             _check_kept(ctx, name, table)
-    return cohort, selected
+    return cohort, set(selected)
 
 
 def report(selection: Selection) -> None:

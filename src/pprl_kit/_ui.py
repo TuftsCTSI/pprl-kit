@@ -143,6 +143,9 @@ class _Output:
     bar: _Bar | None = None  # The innermost open bar, if any (see progress)
     on_screen: _Bar | None = None  # The bar drawn on screen, if any
     facts: dict | None = None  # The run's data line, while it is logged (see fact)
+    # The steps of finished bars that counted other than their totals (see
+    # _Bar.finish), for the tests to check
+    miscounted: list[str] = field(default_factory=list)
 
 
 _state = _Output()
@@ -1077,6 +1080,7 @@ class _Bar:
     whole: int | None
     stopped: bool
     finished: bool
+    miscounts: list[str]
     lock: threading.Lock
     stop_drawing: threading.Event
 
@@ -1095,6 +1099,7 @@ class _Bar:
         self.farthest = 0.0
         self.whole = None  # The total time shown (see _steadied)
         self.stopped = self.finished = False
+        self.miscounts = []  # Each step that counted other than its total
         self.lock = threading.Lock()
         self.stream: TextIO = sys.stdout  # Where the bar is drawn (see show)
         self.thread: threading.Thread | None = None
@@ -1132,6 +1137,8 @@ class _Bar:
         again in ``later``.
         """
         word = self.steps[self.place][0]
+        if not _counted(self.done, self.total):
+            self.miscounts.append(f"{word}: {self.done:g} of {self.total or 0:g}")
         moment = time.perf_counter()
         self.spent[word] = self.spent.get(word, 0.0) + moment - self.step_started
         self.step_started = moment
@@ -1222,6 +1229,7 @@ class _Bar:
             return
         self.finished = True
         self._end_step(())
+        _state.miscounted += [f"{self.command}, {each}" for each in self.miscounts]
         if self.parent is not None:
             self.parent.done, self.parent.total = 1, 1
             return
@@ -1233,6 +1241,20 @@ class _Bar:
                 command=self.command, time=f"{Style.DIM}{spent}{Style.RESET_ALL}"
             )
             _emit(f"{_BRIGHT_GREEN}{_DONE}{Style.RESET_ALL} {line}")
+
+
+def _counted(done: float, total: float | None) -> bool:
+    """Tell whether a step that ends with ``done`` units counted exactly ``total``.
+
+    A step with no total counts nothing. A sum of fractions of units may be
+    off by a rounding error.
+
+    >>> _counted(3, 3), _counted(0.1 + 0.2, 0.3), _counted(0, None)
+    (True, True, True)
+    >>> _counted(2, 3), _counted(4, 3), _counted(1, None)
+    (False, False, False)
+    """
+    return math.isclose(done, total or 0, rel_tol=1e-9, abs_tol=1e-9)
 
 
 def _draws(stream: object) -> bool:

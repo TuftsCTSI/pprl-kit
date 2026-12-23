@@ -291,6 +291,7 @@ def _write(project: dict, settings: str, people: list[Person], folder: Path) -> 
                 site=coordinator.site,
                 settings=settings,
             )
+            advance()
         undo.pop_all()
 
 

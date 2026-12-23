@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from bitarray import bitarray
 
-from pprl_kit import _encoding, _histogram, _inputs, _link, _pprl_file, _quality
+from pprl_kit import _encoding, _histogram, _inputs, _link, _pprl_file, _quality, _ui
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import hash_from_text
 from pprl_kit._link import _comparing, best_scores
@@ -214,7 +214,8 @@ class TestBestScores:
         """Each sampled hash's best score is its highest Dice similarity.
 
         The highest is taken over all of the other site's hashes, whether
-        compared in chunks or not.
+        compared in chunks or not. The progress bar counts each comparison
+        once.
         """
         rng = np.random.default_rng(1)
 
@@ -235,7 +236,11 @@ class TestBestScores:
         expected = [max(dice(site[r], b) for b in others) for r in records]
         # One chunk; chunks of 13 hashes; chunks of 7 in worker processes
         for workers, chunk in ((1, 10**9), (1, 100), (2, 100)):
-            with _comparing([site, others], workers, min_comparisons=0) as compare:
+            with (
+                _comparing([site, others], workers, min_comparisons=0) as compare,
+                _ui.progress("link", ((msg.STEP_BEST_SCORES, 1),)),
+            ):
+                _ui.add_work(len(records) * len(others))
                 found = best_scores(
                     compare, 0, records, 1, 50, workers=workers, chunk_comparisons=chunk
                 )
