@@ -477,18 +477,20 @@ class YamlParseError(Exception):
     column: int | str
 
     def __init__(self, line: int | str, column: int | str) -> None:
-        super().__init__(line, column)
         self.line, self.column = line, column
 
 
-class YamlRepeatedKeyError(YamlParseError):
-    """Raised for a YAML mapping that gives a key again, after line ``first``."""
+class YamlRepeatedKeyError(Exception):
+    """Raised for a YAML mapping that gives a key again on ``line``.
 
+    It gave the key first on line ``first``. Both count from 1.
+    """
+
+    line: int
     first: int
 
-    def __init__(self, line: int, column: int, first: int) -> None:
-        super().__init__(line, column)
-        self.first = first
+    def __init__(self, line: int, first: int) -> None:
+        self.line, self.first = line, first
 
 
 class _Loader(yaml.SafeLoader):
@@ -515,30 +517,38 @@ class _Loader(yaml.SafeLoader):
     """
 
     def compose_node(self, parent: yaml.Node | None, index: object) -> yaml.Node:
-        """Read a node, and raise a YAMLError at its tag, anchor or alias."""
-        event = self.peek_event()
-        if getattr(event, "tag", None) is not None:
-            raise yaml.MarkedYAMLError(
-                problem="explicit tag", problem_mark=event.start_mark
-            )
-        if getattr(event, "anchor", None) is not None:
-            raise yaml.MarkedYAMLError(
-                problem="anchor or alias", problem_mark=event.start_mark
-            )
-        return super().compose_node(parent, index)
+        """Read a node, and raise a YAMLError at its tag, anchor or alias.
 
-    def construct_object(self, node: yaml.Node, deep: bool = False) -> object:  # noqa: FBT001, FBT002 (as SafeLoader has it)
+        No resolver here goes by a node's place, so ``parent`` and ``index``
+        make no difference.
+        """
+        event = self.peek_event()
+        if getattr(event, "tag", None) is not None:  # An explicit tag
+            raise yaml.MarkedYAMLError(problem_mark=event.start_mark)
+        # pragma: no mutate start, the event of every node has an anchor
+        if getattr(event, "anchor", None) is not None:  # An anchor or an alias
+            # pragma: no mutate end
+            raise yaml.MarkedYAMLError(problem_mark=event.start_mark)
+        return super().compose_node(parent, index)  # pragma: no mutate, see above
+
+    def construct_object(
+        self,
+        node: yaml.Node,
+        deep: bool = False,  # noqa: FBT001, FBT002  # pragma: no mutate, see below
+    ) -> object:
         """Read a value, and raise a YAMLError at its place if that fails.
 
         The safe loader lets Python's own errors through for a number that is
-        too long to read.
+        too long to read. ``deep`` is as SafeLoader has it, and makes no
+        difference to the values a settings file holds.
         """
         try:
-            return super().construct_object(node, deep=deep)
+            return super().construct_object(
+                node,
+                deep=deep,  # pragma: no mutate, see above
+            )
         except AttributeError, LookupError, ValueError:
-            raise yaml.MarkedYAMLError(
-                problem="unreadable value", problem_mark=node.start_mark
-            ) from None
+            raise yaml.MarkedYAMLError(problem_mark=node.start_mark) from None
 
     def construct_yaml_timestamp(self, node: yaml.ScalarNode) -> object:
         try:
@@ -552,24 +562,24 @@ class _Loader(yaml.SafeLoader):
         Keys are compared as the values they stand for, so `name` and
         `"name"` are the same key. A merge key, `<<`, raises a YAMLError.
         """
+        # pragma: no mutate start, anchors are refused, so there is never one
         node = super().compose_mapping_node(anchor)
+        # pragma: no mutate end
         lines = {}
         for key_node, _value in node.value:
             if key_node.tag == _MERGE:
-                raise yaml.MarkedYAMLError(
-                    problem="merge key", problem_mark=key_node.start_mark
-                )
+                raise yaml.MarkedYAMLError(problem_mark=key_node.start_mark)
             key = (
                 key_node.value
                 if key_node.tag == _VALUE
                 else self.construct_object(key_node)
             )
-            if not isinstance(key, Hashable):
-                continue  # Not usable as a key, which the loader reports itself
-            mark = key_node.start_mark
+            if not isinstance(key, Hashable):  # Not usable as a key
+                continue  # pragma: no mutate, the loader refuses the mapping anyway
+            line = key_node.start_mark.line + 1
             if key in lines:
-                raise YamlRepeatedKeyError(mark.line + 1, mark.column + 1, lines[key])
-            lines[key] = mark.line + 1
+                raise YamlRepeatedKeyError(line, lines[key])
+            lines[key] = line
         return node
 
 
@@ -611,9 +621,7 @@ def load_yaml(path: Path | str) -> object:
         try:
             return yaml.load(handle, Loader=_Loader)  # noqa: S506 (_Loader is a SafeLoader)
         except (yaml.YAMLError, RecursionError) as error:  # Or nested too deeply
-            mark = getattr(error, "problem_mark", None) or getattr(
-                error, "context_mark", None
-            )
+            mark = getattr(error, "problem_mark", None)
             if mark is None:
                 unknown = "?"
                 raise YamlParseError(unknown, unknown) from None
@@ -655,6 +663,31 @@ def validated_name(
         pprl reads and writes files only inside it.
         [IDEA] Move the file into the workspace, and give its name there, such
         as site_a/patients.csv.
+        >>> validated_name("/patients.csv", what="The config file name")
+        ... # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: The config file name is outside the workspace (/patients.csv), ...
+        >>> validated_name("", key="patients")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        TypeError: The config file has no `patients` setting.
+        ...
+        >>> validated_name(None, key="patients")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        TypeError: The config file has no `patients` setting.
+        ...
+        >>> validated_name(5, key="patients")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        TypeError: `patients` should be one file name, but is 5.
+        ...
+        >>> validated_name(5, what="The scenario name")  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        TypeError: `The scenario name` should be one file name, but is 5.
+        ...
     """
     if not isinstance(file_name, str) or not file_name:
         raise TypeError(_name_problem(file_name, key, what))
@@ -676,7 +709,8 @@ def _name_problem(file_name: object, key: str | None, what: str | None) -> str:
     describes (see validated_name).
     """
     if file_name is None or file_name == "":
-        return msg.CONFIG_MISSING_KEY(key=key or "file name")
+        setting = key or "file name"  # pragma: no mutate, pprl itself names it
+        return msg.CONFIG_MISSING_KEY(key=setting)
     return msg.CONFIG_KEY_NOT_A_NAME(key=key or what, value=_wording.shown(file_name))
 
 
@@ -865,7 +899,7 @@ def _is_utf8(path: Path | str, name: str) -> bool:
     if not has_text:
         raise ValueError(msg.FILE_EMPTY(name=name))
     try:
-        utf8.decode(b"", final=True)
+        utf8.decode(b"", final=True)  # pragma: no mutate, only the end is checked
     except UnicodeDecodeError:
         is_utf8 = False
     return is_utf8
@@ -887,7 +921,9 @@ def _chunks(
     encoding, so the file's structure and most values can still be checked.
     """
     problems = [] if utf8 else [msg.FILE_NOT_UTF8(name=name)]
+    # pragma: no mutate start, a file found to be UTF-8 reads the same either way
     errors = "strict" if utf8 else "backslashreplace"
+    # pragma: no mutate end
     with for_reading(path, encoding="utf-8-sig", newline="", errors=errors) as fh:
         told = 0
         for chunk in _table(fh, name, chunk_rows, problems, needed):
@@ -966,9 +1002,14 @@ def _frame(
     """
     import pandas as pd  # noqa: PLC0415 (slow to load)
 
-    if rows and len(columns) < len(rows[0]):
+    if rows and len(columns) < len(rows[0]):  # pragma: no mutate, equal is as good
         rows = [[row[place] for place in columns.values()] for row in rows]
-    return pd.DataFrame(rows, columns=list(columns), dtype=str, index=positions)
+    return pd.DataFrame(
+        rows,
+        columns=list(columns),
+        dtype=str,  # pragma: no mutate, the values are text either way
+        index=positions,
+    )
 
 
 def _is_blank(row: list[str]) -> bool:
@@ -1045,12 +1086,15 @@ def read_strings_csv(
     names: list[str] | None = None,
     chunksize: int | None = None,
 ) -> pd.DataFrame | Iterator[pd.DataFrame]:
-    """Read a CSV file that pprl wrote, as a DataFrame of strings.
+    r"""Read a CSV file that pprl wrote, as a DataFrame of strings.
 
     Each value is kept exactly as written; an empty value is "", never NaN.
     No line is skipped as blank, since in a file of one column a line of
     spaces is a value. ``header`` and ``names`` are passed to pandas.read_csv.
     With ``chunksize``, the rows are read that many at a time, as DataFrames.
+
+    >>> read_strings_csv(io.StringIO("a\n\n NA\n"))["a"].tolist()
+    ['', ' NA']
     """
     import pandas as pd  # noqa: PLC0415 (slow to load)
 
@@ -1059,7 +1103,7 @@ def read_strings_csv(
         dtype=str,
         keep_default_na=False,
         skip_blank_lines=False,
-        header=header,
+        header=header,  # pragma: no mutate, pandas infers the same header
         names=names,
         chunksize=chunksize,
     )

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, cast
 
 import pandas as pd
 
-from pprl_kit import _encoding, _hash, _link, _wording
+from pprl_kit import _encoding, _hash, _link, _system, _wording
 from pprl_kit import _messages as pprl_msg
 from pprl_kit._config import load_config
 from pprl_kit._inputs import (
@@ -26,7 +26,6 @@ from pprl_kit._inputs import (
     check_id_column,
     check_input_csv,
     check_output,
-    check_workers,
     find_unhashed,
     new_secret,
     prepared_fields,
@@ -39,7 +38,7 @@ from pprl_kit._io import (
 )
 from pprl_kit._messages import Kind, Label
 from pprl_kit._schema import field_shares, field_types
-from pprl_kit._shared import STUDY_ID, is_number, paired
+from pprl_kit._shared import STUDY_ID, is_number, is_whole_number, paired
 from pprl_kit._ui import (
     ValidationContext,
     finish_progress,
@@ -109,6 +108,19 @@ def _is_share(value: object) -> bool:
     [True, True, True, False, False]
     """
     return is_number(value) and 0 <= value <= 1
+
+
+def _check_workers(ctx: ValidationContext, workers: object) -> int:
+    """Check the number of worker processes.
+
+    It must be a positive whole number, or absent, meaning all cores.
+    """
+    if workers is None:
+        return _system.cpus()
+    if is_whole_number(workers) and workers > 0:
+        return workers
+    ctx.fail(msg.Label.WORKERS, msg.WORKERS_INVALID(value=_wording.shown(workers)))
+    return 1
 
 
 def _threshold_problem(thresholds: object) -> str | None:
@@ -357,7 +369,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
     assessment = None
     if "assessment" in config:
         assessment = _check_assessment(ctx, config["assessment"])
-    workers = check_workers(ctx, config.get("workers"))
+    workers = _check_workers(ctx, config.get("workers"))
     grid, id_ok = _check_hashed(ctx, config)
 
     out_path = None

@@ -326,7 +326,6 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The `field` of `record_salt` is {value}, which is not one of `fields`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name one of the fields to hash.) |
 | `record_salt` cuts {field}, a `text` field, to `length: {length}`. Its words are sorted before hashing, so the salt is the start of whichever word sorts first, and one word more or less can change it. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `length: null` to salt by the whole value, or salt by a `date`, `zip` or `state` field.) |
 | The `field` of `record_salt`, {field}, is not required for hashing. A record without a value in it could match only other records without one. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `required_for_hashing: true` for {field}, so that a patient without the value is not hashed.) |
-| `workers` should be a whole number of 1 or more, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove the line to use every processor, or give a number such as `workers: 4`.) |
 | More than one hash file comes from {sites}. | Send {log} to the coordinator by encrypted email. |
 | {name} has hashes (the hash column) that cannot be read. | Send {log} to the coordinator by encrypted email. |
 | {name} has hashes of different lengths, which pprl hash never writes. | Send {log} to the coordinator by encrypted email. |

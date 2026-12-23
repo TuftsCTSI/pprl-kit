@@ -877,6 +877,7 @@ tables:
             ("0x10", "0x10"),
             ("11:00", "11:00"),
             ("11:00.5", "11:00.5"),
+            ("2026-02-30", "2026-02-30"),
         ],
     )
     def test_values_as_written(
@@ -885,7 +886,8 @@ tables:
         """Only plain numbers are read as numbers, and only true and false as such.
 
         Anything else stays text, exactly as written. A code such as 010 is
-        never read as 8, nor a time as a number of seconds.
+        never read as 8, nor a time as a number of seconds. A date that does
+        not exist stays text, for the setting's own check to report.
         """
         path = tmp_path / "values.yml"
         write_text(path, f"value: {written}\n")
@@ -939,6 +941,12 @@ tables:
             load_yaml(path)
         assert (problem.value.line, problem.value.column) == (line, column)
 
+    def test_equals_key(self, tmp_path: Path) -> None:
+        """A key written `=`, which YAML gives a tag of its own, is read as text."""
+        path = tmp_path / "values.yml"
+        write_text(path, "=: 1\nname: Example\n")
+        assert load_yaml(path) == {"=": 1, "name": "Example"}
+
     @pytest.mark.parametrize("quoted", ["'010'", '"!!int 010"', "'&rules'", "'<<'"])
     def test_quoted_value_is_text(self, tmp_path: Path, quoted: str) -> None:
         """A quoted value is read as text, exactly as written inside the quotes."""
@@ -962,9 +970,17 @@ tables:
     def test_unreadable_value(self, tmp_path: Path, value: str) -> None:
         """A value that cannot be read is refused like any other bad layout.
 
-        The message never quotes it.
+        The message never quotes it, and gives its place, unless it is nested
+        too deeply to have one.
         """
-        rc, output = _invite(tmp_path, f"name: Example\npatient_id: {value}\n")
+        text = f"name: Example\npatient_id: {value}\n"
+        path = tmp_path / "values.yml"
+        write_text(path, text)
+        with pytest.raises(YamlParseError) as problem:
+            load_yaml(path)
+        place = ("?", "?") if value.startswith("[") else (2, 13)
+        assert (problem.value.line, problem.value.column) == place
+        rc, output = _invite(tmp_path / "project", text)
         assert rc == 1, output
         assert shows(msg.CONFIG_NOT_YAML, output), output
         assert "hidden" not in output, output

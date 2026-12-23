@@ -36,6 +36,7 @@ from pprl_kit._shared import (
 from tests import merge_reference
 from tests.helpers import (
     SITES,
+    Said,
     files_in,
     key_provenance,
     merge_key,
@@ -44,6 +45,7 @@ from tests.helpers import (
     recipient_bundle,
     recipient_key_pair,
     rewrite_header,
+    said,
     shows,
     strip_ansi,
     unusable_public_key,
@@ -802,7 +804,7 @@ def _one_site(tmp_path: Path, table: str, **columns: object) -> MergeCase:
     return case.table(table, "site_a", study_id="p1", **columns)
 
 
-def _said(capsys: pytest.CaptureFixture[str], message: Message) -> bool:
+def _said(capsys: pytest.CaptureFixture[str], message: Message | Said) -> bool:
     """Tell whether merge's output shows ``message``."""
     captured = capsys.readouterr()
     return shows(message, captured.out + captured.err)
@@ -941,7 +943,8 @@ class TestValidationErrors:
     @pytest.mark.parametrize(
         ("sites", "message"),
         [
-            ([], msg.MERGE_SITES_NOT_LIST),
+            ([], said(msg.MERGE_SITES_NOT_LIST, value="empty")),
+            ("site_a", said(msg.MERGE_SITES_NOT_LIST, value="site_a")),
             (["site a"], msg.NAMES_BAD_CHARACTERS),
             (["site_a", "site_a"], msg.NAMES_REPEATED),
         ],
@@ -951,13 +954,13 @@ class TestValidationErrors:
         tmp_path: Path,
         capsys: pytest.CaptureFixture[str],
         sites: list[str],
-        message: Message,
+        message: Message | Said,
     ) -> None:
         """Each mistake in `sites` is reported, and nothing is merged."""
         case = _one_site(tmp_path, "demo")
         rc = case.run({"demo": by_person({})}, sites=sites)
         assert rc == 1, "merge should refuse the sites"
-        assert _said(capsys, message), f"should say {message.text}"
+        assert _said(capsys, message), f"should say {message}"
         assert not (tmp_path / "output").exists(), "nothing should be written"
 
     def test_undeclared_column(self, tmp_path: Path) -> None:

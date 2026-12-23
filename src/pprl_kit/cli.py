@@ -448,6 +448,14 @@ class Parser(argparse.ArgumentParser):
                     example=_example(command or self.prog),
                 )
             )
+        if getattr(args, "file", None) == "":  # Given, but no name at all
+            raise CommandLineError(
+                msg.MISSING_ARGUMENTS(
+                    command=f"{self.prog} {args.command}",
+                    missing=msg.ARGUMENT_NAMES["file"],
+                    example=_example(args.command),
+                )
+            )
         return args
 
     def error(self, message: str) -> Never:
