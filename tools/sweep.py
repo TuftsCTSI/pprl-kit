@@ -376,6 +376,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
                 Kind.PATIENTS,
                 p,
                 folder=folder,
+                supplied=False,
             )
             frames.append(df)
             for fields in grid:

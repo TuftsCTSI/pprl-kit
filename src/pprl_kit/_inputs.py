@@ -83,7 +83,7 @@ def check_input(
     name: str | None,
     *,
     folder: Path | str,
-    supplied: bool = False,
+    supplied: bool,
 ) -> Path | None:
     """Check that the input file ``name`` (from setting ``key``) exists.
 
@@ -136,7 +136,7 @@ def _endings(data: bytes) -> str:
     return found[0] if len(found) == 1 else ("mixed" if found else "none")
 
 
-def log_csv(path: Path, rows: int, columns: int, *, supplied: bool = False) -> None:
+def log_csv(path: Path, rows: int, columns: int, *, supplied: bool) -> None:
     """Log how a CSV file that a command read was saved, and its shape.
 
     Never log its contents or its column names, which the user supplied.
@@ -198,8 +198,8 @@ def check_csv(
     label: str,
     path: Path | None,
     *,
-    need_rows: bool = False,
-    supplied: bool = False,
+    need_rows: bool,
+    supplied: bool,
     needed: Collection[str] | None = None,
 ) -> tuple[pd.DataFrame | None, bool]:
     """Read the CSV file at ``path`` (from check_input), recording problems in ctx.
@@ -223,7 +223,9 @@ def check_csv(
         return df, False
     log_csv(path, len(df), len(df.columns), supplied=supplied)
     if need_rows and len(df) == 0:
+        # pragma: no mutate start, no caller that needs rows reads a file the user named
         ctx.fail(label, msg.FILE_NO_ROWS(name=display_name(path, supplied=supplied)))
+        # pragma: no mutate end
         return df, False
     return df, True
 
@@ -236,8 +238,7 @@ def check_input_csv(
     name: str | None,
     *,
     folder: Path | str,
-    need_rows: bool = False,
-    supplied: bool = False,
+    supplied: bool,
 ) -> tuple[Path | None, pd.DataFrame | None]:
     """Run check_input, then check_csv. ``labels`` are for the file and its contents.
 
@@ -248,9 +249,7 @@ def check_input_csv(
     path = check_input(
         ctx, file_label, key, kind, name, folder=folder, supplied=supplied
     )
-    df, whole = check_csv(
-        ctx, content_label, path, need_rows=need_rows, supplied=supplied
-    )
+    df, whole = check_csv(ctx, content_label, path, need_rows=False, supplied=supplied)
     return path, df if whole or (df is not None and len(df)) else None
 
 
@@ -574,7 +573,9 @@ def check_pprl_input(
     provenance = provenance or {}
     problems = (FileNotFoundError, TypeError, ValueError, _pprl_file.PprlFileError)
     with ctx.attempt(label, problems) as attempt:
-        path = validated_file_path(kind, msg.FILE_KINDS[kind], name, folder)
+        path = validated_file_path(
+            kind, msg.FILE_KINDS[kind], name, folder, supplied=False
+        )
         pprl_file = _pprl_file.read(
             path,
             kind,

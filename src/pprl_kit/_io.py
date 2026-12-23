@@ -666,7 +666,7 @@ def validated_file_path(
     file_name: object,
     file_directory: Path | str,
     *,
-    supplied: bool = False,
+    supplied: bool,
 ) -> Path:
     """Build, validate, and return the path to an existing file.
 

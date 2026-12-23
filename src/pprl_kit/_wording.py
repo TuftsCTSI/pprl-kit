@@ -317,6 +317,12 @@ def supplied(value: object) -> str:
     'Workspace: <withheld>'
     >>> shown_text(f"Workspace: {supplied('study-2026')}")
     'Workspace: study-2026'
+
+    Text that is already marked, in whole or in part, is marked once.
+
+    >>> marked = supplied(f"{supplied('study-2026')}/patients.csv")
+    >>> logged(marked), shown_text(marked)
+    ('<withheld>', 'study-2026/patients.csv')
     """
     text = str(value).replace(SUPPLIED_START, "").replace(SUPPLIED_END, "")
     return f"{SUPPLIED_START}{text}{SUPPLIED_END}"

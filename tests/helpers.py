@@ -1669,6 +1669,7 @@ def hash_records(
         Kind.PATIENTS,
         patients,
         folder=data_folder,
+        supplied=False,
     )
     rows = sweep.check_patients(ctx, df, patients, fields)
     _encoding.check_settings(ctx, hashing, [fields])

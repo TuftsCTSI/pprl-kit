@@ -68,12 +68,12 @@ SUMMARY_DATA = "summary.json"
 # the changes in its sample
 SAMPLED = "sample"
 SAMPLE = "sample.json"
-# The test files left out by default. Each starts pprl, or Python, in a
-# subprocess for at least one test, except test_fuzz.py: mutmut runs the
-# tests more than once in one process, which Hypothesis refuses.
+# The test files left out by default. test_maintainability.py starts pprl,
+# or Python, in a subprocess for many of its tests, and checks the source
+# rather than what pprl does. mutmut runs the tests more than once in one
+# process, which Hypothesis, in test_fuzz.py, refuses.
 LEFT_OUT = {
     "test_fuzz.py",
-    "test_log.py",
     "test_maintainability.py",
 }
 DEFAULT_TESTS = sorted(
@@ -82,11 +82,15 @@ DEFAULT_TESTS = sorted(
     if path.name not in LEFT_OUT
 )
 # The tests left out of every run, from files that are otherwise worth
-# running. Each prepares a workspace with mutmut's copy of pprl, then runs the
-# unchanged pprl on it in a subprocess. pprl refuses a workspace that other
-# code made, so the test fails before mutmut has changed anything, and mutmut
-# stops.
-DESELECTED = ["tests/test_locking.py::TestNeverReadable::test_killed"]
+# running. Each runs the unchanged pprl in a subprocess, so it could never
+# notice a change. test_killed also prepares a workspace with mutmut's copy
+# of pprl first. pprl refuses a workspace that other code made, so that test
+# fails before mutmut has changed anything, and mutmut stops.
+DESELECTED = [
+    "tests/test_locking.py::TestNeverReadable::test_killed",
+    "tests/test_log.py::TestInterruptions::test_ctrl_c_while_starting",
+    "tests/test_log.py::TestInterruptions::test_ctrl_c_after_starting_line",
+]
 # What mutmut says of a change that no test noticed: a test ran and passed,
 # or mutmut found no test that runs the function. mutmut sees only what runs
 # in the tests' own process, so a function that only a worker process runs
