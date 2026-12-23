@@ -813,8 +813,9 @@ class TestWithheld:
         """Text the user supplied is shown, but withheld from the log.
 
         Examples are a column name in an export, a file name typed on the
-        command line, and an unknown command. The log, which is sent to
-        others, has <withheld> in its place.
+        command line, even in a problem with the file, and an unknown
+        command. The log, which is sent to others, has <withheld> in its
+        place.
         """
         folder = tmp_path / "workspace"
         make_workspace(folder)
@@ -826,6 +827,7 @@ class TestWithheld:
         write_text(folder / f"{CANARY}.csv", f"a,{CANARY}\n1,2\n")
         write_text(folder / "spaced.csv", f"a, {CANARY}\n1,2\n")
         write_text(folder / "twice.csv", f"{CANARY},{CANARY}\n1,2\n")
+        write_text(folder / f"ragged_{CANARY}.csv", "a,b\n1,2,3\n")
         (folder / f"{CANARY}.dat").write_bytes(_pprl_file.MAGIC + b"damaged\n")
         for argv in (
             ["hash"],
@@ -835,6 +837,7 @@ class TestWithheld:
             ["inspect", f"/{CANARY}.csv"],
             ["inspect", "spaced.csv"],
             ["inspect", "twice.csv"],
+            ["inspect", f"ragged_{CANARY}.csv"],
             ["inspect", f"{CANARY}.dat"],
             [CANARY],
             ["hash", CANARY],

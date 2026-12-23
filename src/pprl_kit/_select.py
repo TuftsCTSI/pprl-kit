@@ -357,7 +357,7 @@ def _read_table(
                 table.buckets.append(rows, bucket_of(rows[id_column], count))
         if header is None:  # Never: csv_chunks yields at least one chunk.
             raise AssertionError
-        log_csv(path, table.rows, len(header))
+        log_csv(path, table.rows, len(header), supplied=False)
     if len(bad_ids):
         ctx.fail(
             label,

@@ -132,10 +132,16 @@ def check(
         Kind.PATIENTS,
         patients,
         folder=data_folder,
+        supplied=False,
     )
     columns = [id_column, *types] if id_column and types else None
     df, whole = check_csv(
-        ctx, Label.PATIENTS_CONTENT, path, need_rows=True, needed=columns
+        ctx,
+        Label.PATIENTS_CONTENT,
+        path,
+        need_rows=True,
+        supplied=False,
+        needed=columns,
     )
     if df is None or not columns or not fields or not types or not id_column:
         return None
