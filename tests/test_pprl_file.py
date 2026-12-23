@@ -30,6 +30,7 @@ from pprl_kit._pprl_file import (
     MAX_JSON,
     MAX_LINEAGE,
     PprlFileError,
+    TooLongError,
 )
 from pprl_kit._shared import (
     LINKAGE_COLUMNS,
@@ -577,17 +578,27 @@ class TestHeaderSize:
         )
         _assert_reads(path)
 
-    def test_writing(self, tmp_path: Path) -> None:
-        """A header too long to be read back is refused, leaving no file."""
-        rows = pd.DataFrame(columns=["x" * MAX_HEADER])
-        with pytest.raises(ValueError, match="header is too long"):
-            _pprl_file.write(
-                tmp_path / "prepared.pprl",
-                "prepared",
-                {Member.STUDY_IDS: rows},
-                provenance=provenance("site_a"),
-            )
+    def test_writing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A header is written only if it can be read back.
+
+        One at the limit is, and one over it is refused, leaving no file.
+        """
+        path = tmp_path / "bundle.pprl"
+
+        def write() -> None:
+            members = {Member.KEY: {"locked": ""}}
+            _pprl_file.write(path, "bundle", members, provenance=provenance("site_a"))
+
+        write()
+        size = len(json.dumps(_pprl_file.read_header(path)).encode("utf-8"))
+        path.unlink()
+        monkeypatch.setattr(_pprl_file, "MAX_HEADER", size - 1)
+        with pytest.raises(TooLongError):
+            write()
         assert list(tmp_path.iterdir()) == []
+        monkeypatch.setattr(_pprl_file, "MAX_HEADER", size)
+        write()
+        _assert_reads(path)
 
     def test_declared_not_read(self, tmp_path: Path) -> None:
         """A file that declares an enormous header length counts as damaged.
@@ -640,7 +651,7 @@ class TestJsonMemberSize:
             members = {Member.KEY: {"locked": "0" * size}}
             _pprl_file.write(path, "bundle", members, provenance=provenance("site_a"))
 
-        with pytest.raises(ValueError, match="too long"):
+        with pytest.raises(TooLongError):
             write(room + 1)
         assert list(tmp_path.iterdir()) == []
         write(room)

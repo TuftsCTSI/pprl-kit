@@ -179,6 +179,13 @@ class PprlFileError(UserFacingError):
     """Raised for a pprl file that cannot be used."""
 
 
+class TooLongError(ValueError):
+    """Raised for a file too long to read back, which pprl never writes.
+
+    pprl itself is at fault, so the error carries no text.
+    """
+
+
 @dataclass
 class PprlFile:
     """A pprl file's header, and its members by name.
@@ -350,7 +357,7 @@ def write(
     are the PprlFiles this file was made from, or their lineage as a
     header's ``inputs`` gives it. A file with locked members is stored
     without compression, since encrypted bytes don't compress. Raise
-    ValueError if the header is longer than MAX_HEADER, or a JSON member
+    TooLongError if the header is longer than MAX_HEADER, or a JSON member
     longer than MAX_JSON, since the file could not be read back.
     """
     described = [_description(name, member) for name, member in members.items()]
@@ -371,8 +378,7 @@ def write(
     }
     data = json.dumps(header).encode("utf-8")
     if len(data) > MAX_HEADER:
-        reason = "The header is too long to be read back."
-        raise ValueError(reason)
+        raise TooLongError
     add_work(sum(_work(member) for member in members.values()))
     first = FIRST_LINE.format(kind=kind, release=header["release"]).encode("ascii")
     locked = any(isinstance(member, Streamed) for member in members.values())
@@ -442,8 +448,7 @@ def _bytes(member: object) -> tuple[int, Iterable[bytes]]:
         return size, _counted(blocks, len(member) / max(size, 1))
     data = json.dumps(member).encode("utf-8")
     if len(data) > MAX_JSON:
-        reason = "A JSON member is too long to be read back."
-        raise ValueError(reason)
+        raise TooLongError
     return len(data), [data]
 
 
@@ -650,16 +655,14 @@ class _Payload:
         while len(self.buffer) < size and not self.stream.eof:
             compressed = self.stream.unconsumed_tail or self.fh.read(BLOCK)
             if not compressed:
-                reason = "cut short"
-                raise EOFError(reason)
+                raise EOFError
             self.buffer += self.stream.decompress(compressed, BLOCK)
 
     def read(self, size: int) -> bytes:
         """Read the next ``size`` bytes. Raise EOFError if there are fewer."""
         self._fill(size)
         if len(self.buffer) < size:
-            reason = "cut short"
-            raise EOFError(reason)
+            raise EOFError
         data = bytes(self.buffer[:size])
         del self.buffer[:size]
         return data
@@ -882,8 +885,7 @@ def _member(described: dict, part: bytes) -> pd.DataFrame | object:
         return json.loads(part.decode("utf-8"))
     df = read_strings_csv(io.BytesIO(part))
     if list(df.columns) != described["columns"] or len(df) != described["rows"]:
-        reason = "not as its header describes it"
-        raise ValueError(reason)
+        raise ValueError
     return df
 
 
