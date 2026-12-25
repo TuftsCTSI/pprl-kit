@@ -20,6 +20,7 @@ from pprl_kit._encoding import hash_from_text
 from pprl_kit._link import _comparing, best_scores
 from pprl_kit._pprl_file import file_name
 from pprl_kit._quality import SMALL
+from pprl_kit._shared import Member
 from pprl_kit._ui import TEXT_COLUMN, held
 from tests.helpers import (
     HASHING,
@@ -30,10 +31,13 @@ from tests.helpers import (
     folded_hashing,
     hash_both_sites,
     hash_records,
+    link_sites,
     linkage_names,
+    linkage_rows,
     linked_groups,
     make_workspace,
     provenance,
+    read_hashes,
     records_name,
     run_in,
     salt_fields,
@@ -47,8 +51,6 @@ from tests.test_usability import style_problems
 if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
-
-    from pprl_kit._pprl_file import PprlFile
 
 
 def _quality_found(threshold: float = LINKAGE["threshold"]) -> dict:
@@ -298,31 +300,13 @@ class TestBestScores:
         assert registered == [], "The main process frees the memory"
 
 
-def _linked(
-    tmp_path: Path, *, summary: bool, shared: int = 490, delete_hashes: bool = False
-) -> list[PprlFile]:
-    """Link two synthetic sites' hashes, and return each site's linkage file.
+def _hashed(tmp_path: Path, *, shared: int = 490) -> None:
+    """Hash two synthetic sites' patients.
 
-    Each site has ``shared`` patients in common, and 10 of its own. With
-    ``summary``, link also logs the linkage summary (see ``_summarized``).
-    With ``delete_hashes``, link deletes the hashes, as pprl link does.
+    Each site has ``shared`` patients in common, and 10 of its own.
     """
     synthesize_sites(tmp_path, two_site_scenario(shared=shared, only_a=10, only_b=10))
     assert hash_both_sites(tmp_path) == [0, 0]
-    rc = _link.link(
-        hashes=[file_name("hashes", s) for s in SITES],
-        threshold=0.95,
-        outputs=linkage_names(),
-        sites=list(SITES),
-        summary=summary,
-        provenance=provenance(),
-        delete_hashes=delete_hashes,
-        folder=tmp_path,
-        delete_key=False,
-        linkage_files=True,
-    )
-    assert rc == 0
-    return [_pprl_file.read(tmp_path / name) for name in linkage_names()]
 
 
 @contextlib.contextmanager
@@ -340,9 +324,10 @@ def _summaries() -> Generator[list[dict]]:
 
 
 def _summarized(tmp_path: Path, *, shared: int = 490) -> dict:
-    """Link as ``_linked`` does, with a summary, and return its ``quality``."""
+    """Hash as ``_hashed`` does, link, and return the summary's ``quality``."""
+    _hashed(tmp_path, shared=shared)
     with _summaries() as found:
-        _linked(tmp_path, summary=True, shared=shared)
+        assert link_sites(tmp_path, 0.95) == 0
     [quality] = found
     return quality
 
@@ -369,8 +354,9 @@ class TestLinkageFile:
         quality = _summarized(tmp_path)
         files = [_pprl_file.read(tmp_path / name) for name in linkage_names()]
         for linkage in files:
-            assert list(linkage.members) == ["linkage"]
-            rows = linkage.members["linkage"]
+            held_there = [member["name"] for member in linkage.header["members"]]
+            assert held_there == [Member.SEAL, Member.LINKAGE]
+            rows = linkage_rows(linkage)
             assert list(rows.columns) == ["study_id", "group_id"], "No strength"
         assert not (tmp_path / "outbox" / "coordinator").exists(), "No report"
         assert not list(tmp_path.glob("*report*")), "No report"
@@ -393,8 +379,11 @@ class TestLinkageFile:
         The summary is the checklist that pprl inspect shows of the report.
         Every line of the histogram fits in 80 columns, and none holds a hash.
         """
+        _hashed(tmp_path)
+        hashes = [read_hashes(tmp_path / file_name("hashes", site)) for site in SITES]
+        capsys.readouterr()
         with held() as lines, _summaries() as found:
-            _linked(tmp_path, summary=True)
+            assert link_sites(tmp_path, 0.95) == 0
         [quality] = found
         shown = capsys.readouterr().out
         logged = "\n".join(lines)
@@ -412,9 +401,8 @@ class TestLinkageFile:
         for line in histogram.split("\n"):
             assert f"{' ' * TEXT_COLUMN}{line}" in logged, line
             assert TEXT_COLUMN + len(line) <= 80, line
-        for site in SITES:
-            hashes = _pprl_file.read(tmp_path / file_name("hashes", site))
-            for value in hashes.members["hashes"]["hash"]:
+        for rows in hashes:
+            for value in rows["hash"]:
                 assert str(value) not in histogram, "A hash"
 
     def test_histogram_text(self) -> None:
@@ -450,21 +438,6 @@ class TestLinkageFile:
             high=0.95,
         )
 
-    def test_without_summary(self, tmp_path: Path) -> None:
-        """Without a summary (as in a sweep), link logs no linkage summary.
-
-        It still writes each site's linkage file.
-        """
-        with held() as lines, _summaries() as found:
-            files = _linked(tmp_path, summary=False)
-        assert not found
-        assert not shows(msg.LINKAGE_SUMMARY, "\n".join(lines)), lines
-        assert [linkage.header["site"] for linkage in files] == list(SITES)
-        for site in SITES:
-            assert (tmp_path / file_name("hashes", site)).is_file(), (
-                "A sweep keeps them"
-            )
-
     def test_hashes_deleted(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -472,8 +445,10 @@ class TestLinkageFile:
 
         It logs so in one line, without showing it, and every output stays.
         """
+        _hashed(tmp_path)
+        capsys.readouterr()
         with held() as lines:
-            _linked(tmp_path, summary=True, delete_hashes=True)
+            assert link_sites(tmp_path, 0.95) == 0
         captured = capsys.readouterr()
         for site in SITES:
             assert not (tmp_path / file_name("hashes", site)).exists(), site
@@ -503,8 +478,10 @@ class TestLinkageFile:
             real(path)
 
         monkeypatch.setattr(_inputs, "remove", in_use)
+        _hashed(tmp_path)
+        capsys.readouterr()
         with held() as lines:
-            _linked(tmp_path, summary=True, delete_hashes=True)
+            assert link_sites(tmp_path, 0.95) == 0
         captured = capsys.readouterr()
         [deleted] = [line for line in lines if shows(msg.DELETED_SPENT, line)]
         assert file_name("hashes", SITES[1]) in deleted, deleted
@@ -617,9 +594,7 @@ class TestSameSecret:
         clks = [
             [
                 hash_from_text(clk)
-                for clk in _pprl_file.read(folder / file_name("hashes", site)).members[
-                    "hashes"
-                ]["hash"]
+                for clk in read_hashes(folder / file_name("hashes", site))["hash"]
             ]
             for site in SITES
         ]
@@ -725,18 +700,7 @@ class TestSameSecret:
                 )
             capsys.readouterr()
             with _summaries() as found:
-                rc = _link.link(
-                    hashes=[file_name("hashes", s) for s in SITES],
-                    threshold=0.95,
-                    outputs=linkage_names(),
-                    sites=list(SITES),
-                    summary=True,
-                    provenance=provenance(),
-                    folder=cleaned,
-                    delete_hashes=False,
-                    delete_key=False,
-                    linkage_files=True,
-                )
+                rc = link_sites(cleaned, 0.95)
             captured = capsys.readouterr()
             assert rc == 0, captured.err
             assert not shows(msg.LINK_SECRET_UNCONFIRMED, captured.out), (
@@ -750,7 +714,7 @@ class TestSameSecret:
                 (msg.LINK_SECRET_UNCONFIRMED, not same),
             ):
                 assert shows(message, output) == expected, (record_salt, output)
-            for name in (*linkage_names(), *(file_name("hashes", s) for s in SITES)):
+            for name in linkage_names():
                 (cleaned / name).unlink()
 
 

@@ -39,12 +39,10 @@ from ._shared import (
     CHECKED_FIELD_KEYS,
     LONGEST_COLUMN,
     PERSON_KEY,
-    Member,
     Role,
     is_column_name,
     is_number,
     is_own_column,
-    repeated,
 )
 from ._ui import ValidationContext, info_log, note_user, warn_user
 
@@ -691,23 +689,21 @@ def check_hash_files(
     ctx: ValidationContext,
     hashes: object,
     folder: Path | str,
-    sites: list[str] | None = None,
-    provenance: dict | None = None,
+    sites: list[str],
+    provenance: dict,
     *,
-    private_key: PprlFile | None = None,
-    locked: bool = False,
+    private_key: PprlFile | None,
 ) -> list[HashFile | None]:
     """Check the hash files for link, recording results in ctx.
 
     Check that there are at least 2 files, and that each is a complete hash
-    file with rows (see check_pprl_input). Check that their sites differ and
-    that every hash, in every file, has the same length, as pprl hash writes
-    them. With ``sites``, the i-th file must belong to the i-th site.
+    file with rows (see check_pprl_input), the i-th from the i-th of
+    ``sites``. Check that every hash, in every file, has the same length, as
+    pprl hash writes them.
 
-    If ``locked``, as in pprl link, each file must be locked, as pprl hash
-    locks it, and is unlocked with the link agent's ``private_key`` file. If
-    that file failed its own checks, the files are not unlocked. If not
-    ``locked``, the files are taken to be unlocked.
+    Each file must be locked, as pprl hash locks it, and is unlocked with the
+    link agent's ``private_key`` file. If that is None, since it failed its
+    own checks, the files are not unlocked.
 
     Return a HashFile for each file, in order, with None for a file that
     failed.
@@ -729,26 +725,17 @@ def check_hash_files(
             folder,
             "hashes",
             provenance=provenance,
-            site=sites[i] if sites else None,
+            site=sites[i],
         )
         if pprl_file is None:
             continue
-        df = _hashes_of(
-            ctx, pprl_file, Label.HASH_FILE(n=n), private_key, locked=locked
-        )
+        df = _hashes_of(ctx, pprl_file, Label.HASH_FILE(n=n), private_key)
         if df is None:
             continue
         if len(df) == 0:
             ctx.fail(Label.HASH_RECORDS(n=n), msg.FILE_NO_ROWS(name=names[i]))
             continue
         found[i] = HashFile(pprl_file, pprl_file.header["site"], df)
-
-    known_sites = [record.site for record in found if record is not None]
-    if duplicates := repeated(known_sites):
-        ctx.fail(
-            Label.SITE_PAIRING,
-            msg.DUPLICATE_SITES(sites=_wording.listed(duplicates)),
-        )
 
     _check_hashes(ctx, names, found)
     return found
@@ -759,18 +746,13 @@ def _hashes_of(
     pprl_file: PprlFile,
     label: str,
     private_key: PprlFile | None,
-    *,
-    locked: bool,
 ) -> pd.DataFrame | None:
-    """Return the rows of the hash file ``pprl_file``, unlocking it if need be.
+    """Unlock the hash file ``pprl_file``, and return its rows.
 
-    If ``locked``, the file must be locked, and is unlocked with the link
-    agent's ``private_key`` file, if there is one. If not, the file is taken
-    to be unlocked. Return None if it fails; ``ctx`` records the problem under
-    ``label``.
+    The file must be locked, and is unlocked with the link agent's
+    ``private_key`` file, if that passed its own checks. Return None if it
+    fails; ``ctx`` records the problem under ``label``.
     """
-    if not locked:
-        return pprl_file.members[Member.HASHES]
     name = display_name(pprl_file.path)
     if not pprl_file.locked:
         ctx.fail(label, msg.HASHES_NOT_LOCKED(name=name, site=pprl_file.header["site"]))

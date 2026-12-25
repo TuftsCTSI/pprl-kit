@@ -66,7 +66,6 @@ from tests.helpers import (
     key_provenance,
     link_key,
     linkage_rows,
-    locked_copy,
     log_facts,
     log_of,
     make_workspace,
@@ -79,6 +78,7 @@ from tests.helpers import (
     owner_role,
     packed_tables,
     provenance,
+    read_hashes,
     recipient_bundle,
     recipient_key_pair,
     rewrite_header,
@@ -97,6 +97,7 @@ from tests.helpers import (
     write_bundle_file,
     write_combined_bundle,
     write_linkage,
+    write_locked_hashes,
     write_locked_linkage,
     write_locked_tables,
     write_yaml,
@@ -1669,8 +1670,8 @@ def _ready_to_link(folder: Path) -> Path:
     """Make the link agent's workspace ``folder``, with each site's hash file.
 
     Each hash file is locked to the link agent's public key, as pprl hash
-    locks it. The plain hash files they were made from are in a staging
-    folder beside the workspace. Return that folder.
+    locks it. Copies of them stay in a staging folder beside the workspace.
+    Return that folder.
     """
     staging = folder.parent / "staging"
     staging.mkdir()
@@ -1679,7 +1680,7 @@ def _ready_to_link(folder: Path) -> Path:
     make_workspace(folder, role="link")
     for site in SITES:
         name = file_name("hashes", site)
-        locked_copy(staging / name, folder / name)
+        shutil.copy(staging / name, folder / name)
     return staging
 
 
@@ -1730,11 +1731,10 @@ class TestLockedHashes:
         The site's own private key does not unlock it either.
         """
         folder = tmp_path / "link"
-        staging = _ready_to_link(folder)
+        _ready_to_link(folder)
         path = folder / file_name("hashes", "site_a")
-        plain = members(staging / file_name("hashes", "site_a"), Member.HASHES)
         stored = b"".join(_parts(path)[2])
-        for value in plain["hash"]:
+        for value in read_hashes(path)["hash"]:
             assert value.encode("ascii") not in stored
         site_private, _ = _key_pair(tmp_path)
         with pytest.raises(PprlFileError) as problem:
@@ -1747,7 +1747,12 @@ class TestLockedHashes:
         staging = _ready_to_link(folder)
         name = file_name("hashes", "site_b")
         (folder / name).unlink()
-        shutil.copy(staging / name, folder / name)
+        _pprl_file.write(
+            folder / name,
+            "hashes",
+            {Member.HASHES: read_hashes(staging / name)},
+            provenance=provenance("site_b"),
+        )
         output = _link_refused(folder, msg.HASHES_NOT_LOCKED)
         assert name in output, output
 
@@ -1757,7 +1762,12 @@ class TestLockedHashes:
         staging = _ready_to_link(folder)
         name = file_name("hashes", "site_b")
         (folder / name).unlink()
-        locked_copy(staging / name, folder / name, link_key=other_public_key())
+        write_locked_hashes(
+            folder / name,
+            read_hashes(staging / name),
+            provenance=provenance("site_b"),
+            link_key=other_public_key(),
+        )
         _link_refused(folder, msg.AGENT_OTHER_KEY)
 
     def test_site_bound(self, tmp_path: Path) -> None:

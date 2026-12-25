@@ -6,7 +6,7 @@ This is the only module that knows how pprl hashes. The others use:
   travel as one dict, its `hashing` settings, and only this module reads what
   is in it.
 - Encoding: ``keyed_records`` and ``encode_chunk``.
-- A hash as text: ``hash_text``, ``hash_from_text`` and ``hash_bits``.
+- A hash as text: ``hash_text`` and ``hash_from_text``.
 - Comparing: ``similar_pairs`` and ``highest_similarities``, which score
   two hashes from 0 to 1.
 - The same-secret check: ``bit_correlations`` and ``same_secret``.
@@ -488,15 +488,6 @@ def hash_from_text(text: str) -> bitarray:
         reason = "not a hash as pprl hash writes one"
         raise ValueError(reason)
     return clk
-
-
-def hash_bits(encoded: str) -> int:
-    """Count the bits in a hash, written as text (see ``hash_text``).
-
-    >>> hash_bits("qv8=")
-    16
-    """
-    return 8 * len(base64.b64decode(encoded.encode("utf-8")))
 
 
 # ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from bitarray import bitarray
 
-from pprl_kit import _encoding, _link
+from pprl_kit import _encoding
 from pprl_kit._pprl_file import file_name
 from pprl_kit._ui import ValidationContext, held
 from tests.helpers import (
@@ -20,7 +20,7 @@ from tests.helpers import (
     SYNTH_FIELDS,
     SYNTH_SECRET,
     hash_records,
-    linkage_names,
+    link_sites,
     linked_groups,
     provenance,
     records_name,
@@ -113,18 +113,7 @@ def test_another_scheme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     for site in SITES:
         assert _hash_site(tmp_path, site, {"digest_bytes": 24}) == 0
     with held():
-        rc = _link.link(
-            hashes=[file_name("hashes", site) for site in SITES],
-            threshold=0.95,
-            outputs=linkage_names(),
-            sites=list(SITES),
-            summary=True,
-            provenance=provenance(),
-            folder=tmp_path,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, 0.95)
     assert rc == 0
     groups = linked_groups(tmp_path)
     assert groups["group_id"].nunique() == SHARED

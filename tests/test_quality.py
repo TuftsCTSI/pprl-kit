@@ -16,13 +16,11 @@ study_ids are synth's person_ids.)
 """
 
 import dataclasses
-import shutil
 from typing import TYPE_CHECKING
 
 import pandas as pd
 import pytest
 
-from pprl_kit import _link
 from pprl_kit._encoding import Encoding, after_folding, settle
 from pprl_kit._hash import hash_all
 from pprl_kit._io import read_csv_frame
@@ -34,9 +32,8 @@ from tests.helpers import (
     folded_hashing,
     hash_both_sites,
     hashed_field,
-    linkage_names,
+    link_sites,
     linked_groups,
-    provenance,
     records_name,
     synthesize_sites,
     two_site_scenario,
@@ -250,24 +247,9 @@ class TestQuality:
         results = []
 
         for t in thresholds:
-            link_dir = tmp_path / f"link_{t:.3f}"
-            link_dir.mkdir()
-            for name in HASH_FILES:
-                shutil.copy(tmp_path / name, link_dir / name)
-
-            rc = _link.link(
-                hashes=HASH_FILES,
-                threshold=t,
-                outputs=linkage_names(),
-                provenance=provenance(),
-                folder=link_dir,
-                summary=False,
-                delete_hashes=False,
-                delete_key=False,
-                linkage_files=True,
-            )
+            rc = link_sites(tmp_path, t, copied_to=f"link_{t:.3f}")
             assert rc == 0, f"link at threshold={t} failed"
-            linkages = linked_groups(link_dir)
+            linkages = linked_groups(tmp_path / f"link_{t:.3f}")
             pr = precision_recall(linkages, n_true)
             pr["threshold"] = t
             results.append(pr)
@@ -330,20 +312,8 @@ class TestQuality:
         results = hash_both_sites(tmp_path)
         assert all(rc == 0 for rc in results), "hashing failed"
 
-        link_dir = tmp_path / "link_output"
-        link_dir.mkdir()
-        rc = _link.link(
-            hashes=HASH_FILES,
-            threshold=threshold,
-            outputs=[f"{link_dir.name}/{name}" for name in linkage_names()],
-            provenance=provenance(),
-            folder=tmp_path,
-            summary=False,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, threshold)
         assert rc == 0, f"link failed with exit code {rc}"
 
-        linkages = linked_groups(link_dir)
+        linkages = linked_groups(tmp_path)
         return precision_recall(linkages, n_true)

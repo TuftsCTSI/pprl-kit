@@ -16,7 +16,6 @@ Every run in a workspace starts with ``_runs.in_workspace``.
 """
 
 import argparse
-import contextlib
 import difflib
 import sys
 from typing import TYPE_CHECKING, Never
@@ -159,12 +158,7 @@ def _show_settings(settings: dict) -> None:
 
 
 def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
-    """List the (label, value) lines describing a pprl file.
-
-    The file is read lazily (see ``_pprl_file.read``). Of its CSV members,
-    only a hash file's first hash is read, to show its bits. Raise
-    PprlFileError if that hash cannot be read.
-    """
+    """List the (label, value) lines describing a pprl file, from its header."""
     header, labels = pprl_file.header, msg.INSPECT_LABELS
     lines = [
         (labels["file"], name),
@@ -205,21 +199,6 @@ def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
                 ),
             )
         )
-    hashes = pprl_file.member(Member.HASHES)
-    if (
-        header["kind"] == "hashes"
-        and hashes is not None
-        and hashes["type"] == "csv"
-        and hashes["rows"]
-    ):
-        with contextlib.closing(pprl_file.chunks(Member.HASHES, 1)) as chunks:
-            first = next(chunks)["hash"].iloc[0]
-        # If the hash can't be read, the other lines still describe the file.
-        from ._encoding import hash_bits  # noqa: PLC0415 (loads numpy)
-
-        with contextlib.suppress(ValueError):
-            bits = str(hash_bits(first))
-            lines.append((labels["bits"], _wording.supplied(bits)))
     for entry in header["inputs"]:
         lines.append(
             (

@@ -1455,10 +1455,6 @@ RECORD_SALT_NOT_REQUIRED = Message(
     "the value is not hashed.",
     kind=SETTINGS,
 )
-DUPLICATE_SITES = Message(
-    "More than one hash file comes from {sites}.",
-    kind=ESCALATES,
-)
 HASHES_UNREADABLE = Message(
     "{name} has hashes (the hash column) that cannot be read.",
     kind=ESCALATES,
@@ -1962,7 +1958,6 @@ class Label:
     HASH_FILE = Message("hash file {n}")
     HASH_RECORDS = Message("hash file {n} rows")
     HASH_VALUES = Message("hash file {n} hashes")
-    SITE_PAIRING = "site pairing"
     HASH_LENGTH = "hash length"
     LINKAGE_FILE = "linkage file"
     SENT_HASHES = "sent hash file"
@@ -2043,7 +2038,6 @@ INSPECT_LABELS = {
     "packages": "Packages:",
     "created": "Written:",
     "member": "Holds:",
-    "bits": "Bits:",
     "input": "Made from:",
     "rows": "Rows:",
     "columns": "Columns:",

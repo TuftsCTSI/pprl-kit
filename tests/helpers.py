@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import string
 import struct
@@ -894,31 +895,17 @@ def write_locked_hashes(
     )
 
 
-def locked_copy(source: Path, path: Path, link_key: str | None = None) -> None:
-    """Write the hash file ``source``, which is not locked, again at ``path``, locked.
-
-    It is locked as ``write_locked_hashes`` locks it, with the same
-    provenance and inputs.
-    """
-    plain = _pprl_file.read(source)
-    write_locked_hashes(
-        path,
-        plain.members[Member.HASHES],
-        provenance=plain.header,
-        inputs=plain.header["inputs"],
-        link_key=link_key,
-    )
-
-
 def hash_rows(hash_file: PprlFile) -> pd.DataFrame:
-    """Return the rows of ``hash_file``.
+    """Return the rows of ``hash_file``, unlocked as a test's link agent unlocks it.
 
-    A hash file that a test site's pprl hash locked is unlocked as the link
-    agent unlocks it (see agent_private_key).
+    See agent_private_key.
     """
-    if hash_file.locked:
-        return _locking.unlock_hashes(hash_file, agent_private_key("link"))
-    return hash_file.members[Member.HASHES]
+    return _locking.unlock_hashes(hash_file, agent_private_key("link"))
+
+
+def read_hashes(path: Path) -> pd.DataFrame:
+    """Return the rows of the hash file at ``path`` (see hash_rows)."""
+    return hash_rows(_pprl_file.read(path))
 
 
 def write_locked_tables(
@@ -1007,7 +994,7 @@ def linked_records(
 
     Return one row for each record whose group holds records at two or more
     of the files' sites, with the columns group_id, site and study_id. A
-    test judges a linkage by these rows. Each locked file is unlocked with
+    test judges a linkage by these rows. Each file is unlocked with
     its site's private key file in ``private_keys``, if given (see
     linkage_rows).
     """
@@ -1026,15 +1013,12 @@ def linkage_rows(
 ) -> pd.DataFrame:
     """Return the rows of ``linkage_file``.
 
-    A linkage file that pprl link locked to its site is unlocked with the
-    private key file ``private``, or else as the site of a test unlocks it
-    (see owner_key_files).
+    It is unlocked with the private key file ``private``, or else as the
+    site of a test unlocks it (see owner_key_files).
     """
-    if linkage_file.locked:
-        if private is None:
-            private = owner_key_files(linkage_file.header["site"])[0]
-        return _locking.unlock_linkage(linkage_file, private)
-    return linkage_file.members[Member.LINKAGE]
+    if private is None:
+        private = owner_key_files(linkage_file.header["site"])[0]
+    return _locking.unlock_linkage(linkage_file, private)
 
 
 def linked_groups(folder: Path, sites: Sequence[str] = SITES) -> pd.DataFrame:
@@ -1639,17 +1623,15 @@ def hash_records(
     provenance: dict,
     folder: Path | str,
     hashing: dict | None = None,
-    link_key: PprlFile | None = None,
     inputs: Sequence[PprlFile] = (),
 ) -> int:
     """Hash the records file ``patients`` as pprl hash hashes a site's patients.
 
     The records file is in ``folder`` (see ``write_records``), where the
-    hash file ``output`` is written, made from
-    ``inputs``, such as a prepared file. With a ``link_key``, a site's opened
-    bundle, the hash file is locked to the link agent's public key. Return
-    the exit code: 1 if the records or settings are refused, as the table of
-    problems shows.
+    hash file ``output`` is written, made from ``inputs``, such as a prepared
+    file. The hash file is locked to the test link agent's public key (see
+    agent_keys). Return the exit code: 1 if the records or settings are
+    refused, as the table of problems shows.
     """
     ctx = ValidationContext()
     out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, folder)
@@ -1668,8 +1650,9 @@ def hash_records(
         return 1
     settled = _encoding.settle(cast("dict", fields), cast("dict", hashing))
     hashes = _hash.hashes_of(rows, cast("str", secret), settled)
+    site_bundle = PprlFile({}, out_path, {Member.KEY: agent_keys()})
     _hash.write_hashes(
-        out_path, hashes, provenance=provenance, link_key=link_key, inputs=inputs
+        out_path, hashes, provenance=provenance, link_key=site_bundle, inputs=inputs
     )
     return 0
 
@@ -1831,6 +1814,68 @@ def hash_both_sites(
         )
         results.append(rc)
     return results
+
+
+def write_link_keys(folder: Path, sites: Sequence[str] = SITES) -> None:
+    """Write what link opens in ``folder``, unless it is there already.
+
+    This is the link agent's test private key, and its bundle for ``sites``.
+    """
+    private_key = Path(folder) / file_name("private_key", "link")
+    if not private_key.exists():
+        _pprl_file.write(
+            private_key,
+            "private_key",
+            agent_private_key("link").members,
+            provenance=key_provenance(),
+        )
+    bundle = Path(folder) / _bundle.bundle_name("link")
+    if not bundle.exists():
+        write_bundle_file(bundle, "link", sites=list(sites))
+
+
+def link_sites(
+    folder: Path,
+    threshold: float,
+    *,
+    sites: Sequence[str] = SITES,
+    hashes: list[str] | None = None,
+    outputs: list[str] | None = None,
+    copied_to: str | None = None,
+    workers: int | None = None,
+) -> int:
+    """Link ``sites``' hash files in ``folder`` as pprl link does.
+
+    Return the exit code. The hash files and the linkage files have pprl's
+    names, unless ``hashes`` and ``outputs`` name them. The link agent's
+    private key and bundle are written first (see write_link_keys).
+
+    Link deletes the hash files. To keep them, name a new folder in
+    ``folder`` as ``copied_to``: link then runs there, on copies of them.
+    """
+    folder = Path(folder)
+    if hashes is None:
+        hashes = [file_name("hashes", site) for site in sites]
+    if copied_to is not None:
+        copies = folder / copied_to
+        copies.mkdir()
+        for name in hashes:
+            shutil.copy(folder / name, copies)
+        folder = copies
+    write_link_keys(folder, sites)
+    return _link.link(
+        hashes=hashes,
+        threshold=threshold,
+        outputs=linkage_names(sites) if outputs is None else outputs,
+        sites=list(sites),
+        private_key=file_name("private_key", "link"),
+        bundle=_bundle.bundle_name("link"),
+        provenance=provenance(),
+        linkage_files=True,
+        delete_key=False,
+        folder=folder,
+        workers=workers,
+    )
 
 
 # ---------------------------------------------------------------------------

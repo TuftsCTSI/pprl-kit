@@ -392,25 +392,17 @@ def write_hashes(
     hashes: pd.DataFrame,
     *,
     provenance: dict,
-    link_key: PprlFile | None,
+    link_key: PprlFile,
     inputs: Iterable[PprlFile | dict] = (),
 ) -> dict:
     """Write ``hashes``, each record's study_id and hash, as a hash file at ``path``.
 
-    With a ``link_key``, the site's opened bundle, the file is locked to the
-    link agent's public key, which the bundle holds beside the secret.
-    Without one, it is not locked. ``provenance`` and ``inputs`` are as
-    ``_pprl_file.write`` takes them. Return the file's header.
+    The file is locked to the link agent's public key, which ``link_key``,
+    the site's opened bundle, holds beside the secret. ``provenance`` and
+    ``inputs`` are as ``_pprl_file.write`` takes them. Return the file's
+    header.
     """
     hashes = hashes[list(HASH_COLUMNS)]
-    if link_key is None:
-        return _pprl_file.write(
-            path,
-            "hashes",
-            {Member.HASHES: hashes},
-            provenance=provenance,
-            inputs=inputs,
-        )
     return _locking.write_for_agent(
         path,
         "hashes",
