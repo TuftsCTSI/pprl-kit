@@ -228,7 +228,6 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The config file {name} cannot be read: line {line} gives a setting that line {first} already gives. | Send {log} to the coordinator by encrypted email. (For the coordinator: Keep only one of them.) |
 | The config file {name} does not hold settings. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each setting on a line of its own, as its name, a colon and its value, such as `threshold: 0.80`.) |
 | The config file {name} has the {keys:setting(s)}, which this command does not read. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove them, or correct their spelling. The settings it reads are: {allowed}.) |
-| The config file {name} sets {keys}, which only pprl itself may set. | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove those lines from {name}.) |
 | The config file {name} |  |
 | The field {field} in `fields` |  |
 | The table {table} |  |

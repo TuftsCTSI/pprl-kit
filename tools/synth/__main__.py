@@ -23,7 +23,7 @@ def main(argv: Sequence[str]) -> int:
     """Run synth on the scenario that ``argv`` names, and return the exit code."""
 
     def run(name: str) -> int:
-        return synthesize(name, data_folder=workspace(), output_folder=workspace())
+        return synthesize(name, folder=workspace())
 
     return run_tool("synth", argv, STEPS, run)
 

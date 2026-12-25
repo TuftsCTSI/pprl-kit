@@ -238,14 +238,6 @@ REPORT_SETTINGS = as_linkage_report(PROJECT_SETTINGS)
 # ---------------------------------------------------------------------------
 
 
-def call_kwargs(tmp_path: Path, *, output_folder: Path | None = None) -> dict:
-    """Return the data folder and output folder arguments for an internal function."""
-    return {
-        "data_folder": tmp_path,
-        "output_folder": tmp_path if output_folder is None else output_folder,
-    }
-
-
 # The project that every test workspace belongs to, and its bundle set.
 # Another build of pprl, as a header or a marker records it: its code, how it was
 # installed, and how a message names those.
@@ -1546,7 +1538,7 @@ def run_scenario(folder: Path, scenario: dict, name: str = "scenario") -> int:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     write_yaml(folder / f"{name}.yml", scenario)
-    return synthesize(scenario=f"{name}.yml", data_folder=folder, output_folder=folder)
+    return synthesize(scenario=f"{name}.yml", folder=folder)
 
 
 def records_name(site: str) -> str:
@@ -1645,30 +1637,29 @@ def hash_records(
     output: str | None = None,
     *,
     provenance: dict,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
     hashing: dict | None = None,
     link_key: PprlFile | None = None,
     inputs: Sequence[PprlFile] = (),
 ) -> int:
     """Hash the records file ``patients`` as pprl hash hashes a site's patients.
 
-    The records file is in ``data_folder`` (see ``write_records``), and the
-    hash file ``output`` is written to ``output_folder``, made from
+    The records file is in ``folder`` (see ``write_records``), where the
+    hash file ``output`` is written, made from
     ``inputs``, such as a prepared file. With a ``link_key``, a site's opened
     bundle, the hash file is locked to the link agent's public key. Return
     the exit code: 1 if the records or settings are refused, as the table of
     problems shows.
     """
     ctx = ValidationContext()
-    out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, output_folder)
+    out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, folder)
     _path, df = check_input_csv(
         ctx,
         (Label.PATIENTS_FILE, Label.PATIENTS_CONTENT),
         "patients",
         Kind.PATIENTS,
         patients,
-        folder=data_folder,
+        folder=folder,
         supplied=False,
     )
     rows = sweep.check_patients(ctx, df, patients, fields)
@@ -1836,7 +1827,7 @@ def hash_both_sites(
             output=file_name("hashes", site),
             hashing=HASHING,
             provenance=provenance(site),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         results.append(rc)
     return results

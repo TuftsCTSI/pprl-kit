@@ -20,11 +20,11 @@ from ._io import (
     validated_name,
 )
 from ._messages import Label
-from ._shared import RESERVED_KEYS, UserFacingError
+from ._shared import UserFacingError
 from ._ui import ValidationContext
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Collection
 
 
 class ConfigError(UserFacingError):
@@ -61,15 +61,9 @@ def read_config(config_path: Path | str) -> dict:
 
 
 def _key_problem(
-    configuration: dict, allowed: Iterable[str], config_name: str
+    configuration: dict, allowed: Collection[str], config_name: str
 ) -> str | None:
-    """Return a message about reserved or unknown keys in a config, or None."""
-    disallowed = sorted(RESERVED_KEYS & configuration.keys())
-    if disallowed:
-        return msg.CONFIG_RESERVED_KEYS(
-            name=config_name, keys=_wording.listed(disallowed)
-        )
-    allowed = [key for key in allowed if key not in RESERVED_KEYS]
+    """Return a message about unknown keys in a config, or None."""
     unknown = sorted(map(str, configuration.keys() - set(allowed)))
     if unknown:
         return msg.CONFIG_UNKNOWN_KEYS(
@@ -78,7 +72,7 @@ def _key_problem(
     return None
 
 
-def load_config(config_path: Path | str, allowed_keys: Iterable[str]) -> dict | int:
+def load_config(config_path: Path | str, allowed_keys: Collection[str]) -> dict | int:
     """Load a config file from the workspace and check its keys.
 
     Return the config if it is valid. Otherwise report the problem and return

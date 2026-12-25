@@ -151,10 +151,6 @@ SCENARIO_SHORT_TABLE_NAME = Message(
     "write `{short}` for the {table} table",
     "Rename the key to `{short}`.",
 )
-SCENARIO_RESERVED_KEYS = Message(
-    "only pprl itself may set these keys",
-    "Remove them from the scenario.",
-)
 SCENARIO_PERSON_ROWS_AT_TOP = Message(
     "{key} rows belong to an individual",
     "List them under an individual in `individuals`.",

@@ -190,8 +190,7 @@ class MergeCase:
             output=f"{output}/{file_name('merged')}",
             private_key=private_key,
             provenance=provenance(),
-            data_folder=self.folder,
-            output_folder=self.folder,
+            folder=self.folder,
         )
 
     def unlocked(self, output: str = "output") -> Path:

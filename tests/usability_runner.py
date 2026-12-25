@@ -30,7 +30,6 @@ from tests.helpers import (
     SYNTH_ID,
     SYNTH_SECRET,
     as_records,
-    call_kwargs,
     cli_in,
     hash_records,
     hash_rows,
@@ -268,7 +267,7 @@ def build_inputs(folder: Path) -> None:
             hashing=HASHING,
             provenance=provenance(site),
             inputs=[prepared[site]],
-            **call_kwargs(folder),
+            folder=folder,
         )
         assert rc == 0, f"Could not hash {output}"
     # Hashes of another length, which pprl itself no longer writes.
@@ -295,7 +294,7 @@ def build_inputs(folder: Path) -> None:
         outputs=linkage_names(),
         sites=["site_a", "site_b"],
         provenance=provenance(),
-        **call_kwargs(folder),
+        folder=folder,
         summary=False,
         delete_hashes=False,
         delete_key=False,
@@ -336,7 +335,7 @@ def build_inputs(folder: Path) -> None:
         output=file_name("merged"),
         private_key=merge_private,
         provenance=provenance(),
-        **call_kwargs(folder),
+        folder=folder,
     )
     (folder / merge_private).unlink()
     (folder / merge_bundle).unlink()

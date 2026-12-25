@@ -97,8 +97,7 @@ def merge(
     private_key: str | None = None,
     link_files: Sequence[str] = (),
     provenance: dict,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> int:
     """Merge linked records from multiple sites into one dataset.
 
@@ -110,7 +109,7 @@ def merge(
     ----------
     sites : list of str
         The sites, in tie-breaking order. Each site's tables are in the pprl
-        file site_X.tables.pprl (in data_folder).
+        file site_X.tables.pprl.
     id_column : str
         The project's `patient_id`. The merged tables use this name for each
         person's new id, which replaces the person key from the sites'
@@ -118,21 +117,23 @@ def merge(
     tables : dict
         Per-table merge configuration (primary keys and column rules).
     bundle : str
-        Filename of the merge agent's bundle (in data_folder), which holds
+        Filename of the merge agent's bundle, which holds
         the recipient's public key.
     output : str
-        Filename of the recipient's merged dataset file (in output_folder),
+        Filename of the recipient's merged dataset file,
         locked to the recipient's public key.
     private_key : str
-        Filename of the merge agent's private key file (in data_folder). It
+        Filename of the merge agent's private key file. It
         unlocks every site's tables file, which pprl pack locks to the merge
         agent's public key.
     link_files : list of str, optional
         For a merge agent who is also the link agent: the filenames of
-        every site's hash file and of the link agent's private key (in
-        data_folder). merge stops if any of them is there.
+        every site's hash file and of the link agent's private key. merge
+        stops if any of them is there.
     provenance : dict
         The ``project`` and ``bundle_set`` that every file must belong to.
+    folder : Path or str
+        The workspace, which holds every file named here.
 
     Returns
     -------
@@ -143,15 +144,15 @@ def merge(
     check_sites(ctx, sites, msg.MERGE_SITES_NOT_LIST)
     id_ok = check_id_column(ctx, id_column)
     check_tables(ctx, tables, id_column if id_ok else None)
-    out_path = check_output(ctx, Label.OUTPUT, "output", output, output_folder)
-    _check_link_files_gone(ctx, link_files, data_folder)
-    site_files = _site_files(ctx, sites, data_folder, provenance)
+    out_path = check_output(ctx, Label.OUTPUT, "output", output, folder)
+    _check_link_files_gone(ctx, link_files, folder)
+    site_files = _site_files(ctx, sites, folder, provenance)
     _check_same_linkage(ctx, site_files)
     private_file = checked_key_file(
         ctx,
         Label.PRIVATE_KEY,
         private_key,
-        data_folder,
+        folder,
         "private_key",
         check=_locking.check_signer,
         provenance=provenance,
@@ -160,13 +161,13 @@ def merge(
         ctx,
         bundle,
         private_file,
-        data_folder,
+        folder,
         provenance,
         role=Role.MERGE,
         check=_locking.check_public_key,
     )
 
-    with working_files(output_folder) as working:
+    with working_files(folder) as working:
         unlocked = _unlocked_sites(ctx, site_files, private_file)
         if ctx.conclude():
             return 1
@@ -216,11 +217,10 @@ def merge(
 
 
 def _check_link_files_gone(
-    ctx: ValidationContext, link_files: Sequence[str], data_folder: Path | str
+    ctx: ValidationContext, link_files: Sequence[str], folder: Path | str
 ) -> None:
-    """Check that none of ``link_files`` is in ``data_folder`` (see ``merge``)."""
-    folder = Path(data_folder)
-    if left := [name for name in link_files if (folder / name).exists()]:
+    """Check that none of ``link_files`` is in ``folder`` (see ``merge``)."""
+    if left := [name for name in link_files if (Path(folder) / name).exists()]:
         ctx.fail(
             Label.HASH_FILES, msg.MERGE_LINK_FILES_LEFT(names=_wording.listed(left))
         )
@@ -229,7 +229,7 @@ def _check_link_files_gone(
 def _site_files(
     ctx: ValidationContext,
     sites: object,
-    data_folder: Path | str,
+    folder: Path | str,
     provenance: dict,
 ) -> dict[str, PprlFile | None]:
     """Read and check each site's packed tables, keyed by site.
@@ -238,9 +238,7 @@ def _site_files(
     """
     if not isinstance(sites, list):
         return {}
-    return {
-        site: _check_site_file(ctx, site, data_folder, provenance) for site in sites
-    }
+    return {site: _check_site_file(ctx, site, folder, provenance) for site in sites}
 
 
 def _check_same_linkage(
@@ -729,7 +727,7 @@ def _log_report(table_name: str, report: dict[str | None, PartCounts]) -> None:
 def _check_site_file(
     ctx: ValidationContext,
     site: str,
-    data_folder: Path | str,
+    folder: Path | str,
     provenance: dict,
 ) -> PprlFile | None:
     """Check a site's packed tables. Return the PprlFile, or None.
@@ -741,7 +739,7 @@ def _check_site_file(
         ctx,
         Label.SITE_FILE(site=site),
         file_name("tables", site),
-        data_folder,
+        folder,
         "tables",
         provenance=provenance,
         site=site,

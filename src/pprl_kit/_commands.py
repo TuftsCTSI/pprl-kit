@@ -629,7 +629,7 @@ def run(command: str, marker: Marker, bundle: dict | None, folder: Path) -> int:
     """Run a role's command in the workspace ``folder`` and return the exit code.
 
     The command gets the bundle's settings and provenance, and the workspace
-    as both its data and output folder. It stops, naming the setting, if the
+    as its folder. It stops, naming the setting, if the
     workspace has no bundle (the coordinator's) or if the bundle lacks a
     setting the command needs. A command with ``checks``, in a workspace
     whose bundle has not arrived, checks its inputs with the invitation's
@@ -672,7 +672,6 @@ def run(command: str, marker: Marker, bundle: dict | None, folder: Path) -> int:
             {
                 **settings,
                 "provenance": provenance(bundle),
-                "data_folder": folder,
-                "output_folder": folder,
+                "folder": folder,
             },
         )

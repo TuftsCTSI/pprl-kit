@@ -27,7 +27,6 @@ from tests.helpers import (
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
-    call_kwargs,
     folded_hashing,
     hash_both_sites,
     hash_records,
@@ -318,7 +317,7 @@ def _linked(
         summary=summary,
         provenance=provenance(),
         delete_hashes=delete_hashes,
-        **call_kwargs(tmp_path),
+        folder=tmp_path,
         delete_key=False,
         linkage_files=True,
     )
@@ -612,7 +611,7 @@ class TestSameSecret:
                 output=file_name("hashes", site),
                 hashing=folded_hashing(xor_folds),
                 provenance=provenance(site),
-                **call_kwargs(folder),
+                folder=folder,
             )
             assert rc == 0
         clks = [
@@ -720,7 +719,7 @@ class TestSameSecret:
                         output=file_name("hashes", site),
                         hashing=HASHING | {"record_salt": record_salt},
                         provenance=provenance(site),
-                        **call_kwargs(cleaned),
+                        folder=cleaned,
                     )
                     == 0
                 )
@@ -733,7 +732,7 @@ class TestSameSecret:
                     sites=list(SITES),
                     summary=True,
                     provenance=provenance(),
-                    **call_kwargs(cleaned),
+                    folder=cleaned,
                     delete_hashes=False,
                     delete_key=False,
                     linkage_files=True,

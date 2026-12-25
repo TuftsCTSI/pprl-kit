@@ -108,12 +108,12 @@ def check(
     types: dict | None,
     *,
     study: set[str] | None,
-    data_folder: Path | str,
+    folder: Path | str,
     whole_file: bool = False,
 ) -> Patients | None:
     """Check the patient file, and prepare the study's patients for hashing.
 
-    ``patients`` is the file's name in ``data_folder``. ``id_column`` is the
+    ``patients`` is the file's name in ``folder``. ``id_column`` is the
     site's id column, and ``types`` the type of each of the ``fields``, each
     None if it is not usable. ``study`` holds the site ids of the study's
     patients, or is None if the tables could not say who they are: then
@@ -131,7 +131,7 @@ def check(
         "patients",
         Kind.PATIENTS,
         patients,
-        folder=data_folder,
+        folder=folder,
         supplied=False,
     )
     columns = [id_column, *types] if id_column and types else None

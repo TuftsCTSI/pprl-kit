@@ -38,12 +38,11 @@ from .yaml_reading import ScenarioError
 def synthesize(
     scenario: str | None = None,
     *,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> int:
     """Generate the synthetic dataset that a scenario describes.
 
-    The dataset is written to ``<output_folder>/<scenario name>/``, or to
+    The dataset is written to ``<folder>/<scenario name>/``, or to
     ``<scenario name>_output/`` for a directory scenario. The folder must not
     exist yet.
 
@@ -51,7 +50,7 @@ def synthesize(
     ----------
     scenario : str
         A scenario YAML file, or a directory of numbered YAML files, in
-        data_folder.
+        ``folder``.
 
     Returns
     -------
@@ -60,7 +59,7 @@ def synthesize(
     """
     ctx = ValidationContext()
 
-    scenario_path = _ctx_scenario_path(ctx, scenario, data_folder)
+    scenario_path = _ctx_scenario_path(ctx, scenario, folder)
     loaded = None
     if scenario_path is not None:
         with ctx.attempt(msg.Label.SCENARIO_CONTENT, ScenarioError):
@@ -73,7 +72,7 @@ def synthesize(
             Label.OUTPUT_FOLDER,
             "output",
             output_folder_name(scenario_path),
-            output_folder,
+            folder,
         )
     if ctx.conclude():
         return 1
@@ -97,14 +96,14 @@ def synthesize(
 
 
 def _ctx_scenario_path(
-    ctx: ValidationContext, scenario: object, data_folder: Path | str
+    ctx: ValidationContext, scenario: object, folder: Path | str
 ) -> Path | None:
-    """Check that the scenario file or directory exists in data_folder."""
+    """Check that the scenario file or directory exists in ``folder``."""
     with ctx.attempt(msg.Label.SCENARIO, (TypeError, ValueError)) as attempt:
         validated_name(scenario, what="The scenario name")
     if attempt.failed:
         return None
-    path = Path(data_folder) / str(scenario)  # A plain name, as checked above
+    path = Path(folder) / str(scenario)  # A plain name, as checked above
     if not (path.is_file() or path.is_dir()):
         ctx.fail(msg.Label.SCENARIO, msg.INPUT_NOT_FOUND(name=scenario))
         return None
