@@ -1,0 +1,109 @@
+# The design decisions that hold across pprl's code. The tests enforce them.
+#
+# Each rule covers all of the code by default, including code written later.
+# To allow something a rule refuses, change this file, and give the reason.
+
+imports:
+  # Each module of pprl is in exactly one layer. A module may import from the
+  # layers above its own, wherever in its code the import is, and even if only
+  # for types. Within a layer:
+  #   above: a module may import the modules listed above it.
+  #   none:  no module may import another.
+  layers:
+    - name: start
+      purpose: Handle Ctrl+C before anything else loads.
+      within: above
+      modules: [_starting, __init__]
+
+    - name: derived
+      purpose: Code copied from other projects.
+      within: none
+      modules:
+        - derived.data61.anonlink.__init__
+        - derived.data61.clkhash.__init__
+
+    - name: foundation
+      purpose: Constants, wording, and facts about the computer and the code.
+      within: above
+      modules:
+        - _dates
+        - _platforms
+        - _shipped
+        - _wording
+        - _shared
+        - _crashes
+        - _workers
+        - _system
+        - _messages
+
+    - name: files and output
+      purpose: Read and write files, and show and log text.
+      within: above
+      modules:
+        - _io
+        - _working
+        - _installation
+        - _builds
+        - _facts
+        - _ui
+        - _names
+        - _config
+
+    - name: settings
+      purpose: Define what a project's settings mean, and check them.
+      within: above
+      modules:
+        - _settings
+        - _schema
+        - _merge_rules
+        - _rules
+        - _process
+        - _people
+        - _diagram
+
+    - name: pprl files
+      purpose: Write, read, lock and unlock pprl files.
+      within: above
+      modules: [_pprl_file, _locking, _bundle]
+
+    - name: hashes
+      purpose: Encode records as hashes, compare them, and measure a linkage.
+      within: above
+      modules: [_encoding, _quality, _histogram]
+
+    - name: data checks
+      purpose: Check and prepare the data that a command reads.
+      within: above
+      modules: [_merge_checks, _inputs, _patients, _select]
+
+    - name: data commands
+      purpose: Do one role's work on data. Each command stands alone.
+      within: none
+      modules: [_hash, _link, _pack, _merge, _unpack]
+
+    - name: workspace
+      purpose: Manage the workspace and the project, and run commands in them.
+      within: above
+      modules: [_workspace, _project, _commands, _runs]
+
+    - name: project commands
+      purpose: Start, document, report on and end a project.
+      within: above
+      modules: [_destroy, _init, _guides, _invite, _report]
+
+    - name: command line
+      purpose: Read the command line, and run what it asks for.
+      within: none
+      modules: [cli]
+
+  # The other imports that are allowed, and only inside a function.
+  exceptions:
+    - module: _starting
+      imports: [_messages, _ui, _wording, cli]
+      reason: It loads the rest of pprl once Ctrl+C is handled.
+
+  # The modules that may import a module by a name worked out as pprl runs,
+  # which the layers can't check.
+  dynamic:
+    - module: _commands
+      reason: It loads only the module of the command that runs.

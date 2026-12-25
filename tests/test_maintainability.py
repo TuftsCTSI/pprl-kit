@@ -19,7 +19,7 @@ from packaging.utils import canonicalize_name
 from pprl_kit._io import for_reading, read_text, write_text
 from pprl_kit._platforms import PLATFORMS
 from pprl_kit._shipped import shipped
-from tests import message_catalog, pins
+from tests import import_layers, message_catalog, pins
 from tests import test_reliability as reliability
 from tests.commands import DESTROY_YES, for_running_release, run_text
 from tests.helpers import (
@@ -667,6 +667,20 @@ class TestMaintainability:
         problems = file_changes_outside_io()
         assert not problems, "Files changed outside the I/O module:\n" + (
             "\n".join(f"  {problem}" for problem in problems)
+        )
+
+    def test_imports_follow_layers(self) -> None:
+        """Every module is in one layer, and imports only what its layer may.
+
+        A new module, or an import that the layers do not allow, fails until
+        the conventions are changed to allow it.
+        """
+        problems = import_layers.problems(
+            import_layers.conventions(), import_layers.sources()
+        )
+        assert not problems, (
+            "Imports that break the layers in tests/conventions.yml:\n"
+            + "\n".join(f"  {problem}" for problem in problems)
         )
 
     def test_zips_through_paired(self) -> None:
