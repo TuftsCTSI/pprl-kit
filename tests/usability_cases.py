@@ -67,7 +67,6 @@ from tests.usability_runner import (
     CONFIG_NAMES,
     DEFAULT_CONFIGS,
     DROP,
-    LOCKED,
     Case,
     edited,
     repacked,
@@ -2315,7 +2314,7 @@ LINK = [
         "link",
         "linked a site's hashes made with another secret (nothing links)",
         LINKED,
-        **site_b_hashes(copied(f"{LOCKED}other_secret.hashes.pprl")),
+        **site_b_hashes(copied("other_secret.hashes.pprl")),
         accepted=True,
     ),
     Case(
@@ -2349,7 +2348,7 @@ LINK = [
             msg.HASH_LENGTH_MISMATCH,
             "site_a.hashes.pprl has 1024 bits, site_b.hashes.pprl has 512 bits",
         ),
-        **site_b_hashes(copied(f"{LOCKED}512.hashes.pprl")),
+        **site_b_hashes(copied("512.hashes.pprl")),
     ),
     Case(
         "link",
@@ -2683,10 +2682,6 @@ MERGE = [
 # inspect
 # ---------------------------------------------------------------------------
 
-# Lines that inspect shows. A pprl file's labels line up after "Bundle set:",
-# and a CSV file's line up after "Columns:".
-DESCRIBED = "Bits:        1024"
-
 
 def described(label: str, value: object) -> str:
     """Write a line that inspect shows for a pprl file."""
@@ -2771,9 +2766,9 @@ INSPECT = [
         "inspect",
         "described a hash file",
         (
-            DESCRIBED,
             described("Type:", "hash file"),
             described("Site:", "site_a"),
+            msg.INSPECT_LOCKED(name="hashes"),
             described("Made from:", "prepared file (site_a)"),
         ),
         argv=("inspect", "site_a.hashes.pprl"),

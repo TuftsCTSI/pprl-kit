@@ -517,9 +517,7 @@ COMMANDS = {
                 FILES["linkage"].written(site, held) for site in bundle["sites"]
             ],
             "linkage_files": bundle["project"]["output"] == MERGED_DATASET,
-            "summary": True,
             "sites": bundle["sites"],
-            "delete_hashes": True,
             "delete_key": Role.MERGE in held,
         },
         # Reading gets a small fixed share. The other steps get their shares

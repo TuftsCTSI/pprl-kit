@@ -20,7 +20,6 @@ import shutil
 import signal
 import sys
 import tempfile
-import uuid
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Never
@@ -85,6 +84,7 @@ from tests.helpers import (
     SYNTH_FIELDS,
     SYNTH_ID,
     SYNTH_SECRET,
+    agent_private_key,
     assert_folder_matches,
     assert_output_matches,
     assert_text_matches,
@@ -95,8 +95,9 @@ from tests.helpers import (
     hash_records,
     hash_rows,
     hashed_field,
-    linkage_names,
-    linked_records,
+    link_sites,
+    linkage_rows,
+    linked_groups,
     log_facts,
     log_of,
     make_workspace,
@@ -104,6 +105,7 @@ from tests.helpers import (
     packed_tables,
     person_keyed,
     provenance,
+    read_hashes,
     run_in,
     run_scenario,
     said,
@@ -118,7 +120,9 @@ from tests.helpers import (
     two_site_scenario,
     write_again,
     write_bundle,
+    write_link_keys,
     write_linkage,
+    write_locked_hashes,
     write_records,
     write_yaml,
     written,
@@ -221,21 +225,9 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
         assert rc == 0, f"{case}: hash {site} returned {rc}"
         hashes.append(output)
 
-    outputs = [f"{case}_{site}.linkage.pprl" for site in SITES]
-    rc = _link.link(
-        hashes=hashes,
-        threshold=CASES[case],
-        outputs=outputs,
-        sites=list(SITES),
-        provenance=provenance(),
-        folder=folder,
-        summary=False,
-        delete_hashes=False,
-        delete_key=False,
-        linkage_files=True,
-    )
+    rc = link_sites(folder, CASES[case], hashes=hashes, copied_to=f"{case}_linked")
     assert rc == 0, f"{case}: link returned {rc}"
-    linked = linked_records([_pprl_file.read(folder / o) for o in outputs])
+    linked = linked_groups(folder / f"{case}_linked")
     return folder / f"synth_{case}", hashes, linked
 
 
@@ -412,7 +404,7 @@ class TestReliability:
             folder=tmp_path,
         )
         assert rc == 0
-        hashes = members(tmp_path / "site_a.hashes.pprl", "hashes")
+        hashes = read_hashes(tmp_path / "site_a.hashes.pprl")
         write_text(
             tmp_path / "hashes.csv", hashes.to_csv(index=False, lineterminator="\n")
         )
@@ -428,7 +420,7 @@ class TestReliability:
         dataset, hashes, _ = pipeline(case)
         for site, name in zip(SITES, hashes, strict=True):
             hash_file = _pprl_file.read(name, "hashes", site=site)
-            df = hash_file.members["hashes"]
+            df = hash_rows(hash_file)
             assert list(df.columns) == ["study_id", "hash"], (
                 f"{case}: unexpected hash columns {list(df.columns)}"
             )
@@ -445,7 +437,7 @@ class TestReliability:
     ) -> None:
         """Linkage finds the true pairs, judged by the scenario's ground truth."""
         _, hashes, linkages = pipeline(case)
-        n_true = count_true_pairs([members(h, "hashes") for h in hashes])
+        n_true = count_true_pairs([read_hashes(h) for h in hashes])
         if case == "disjoint":
             assert n_true == 0, "disjoint: sites should share no individual"
             assert len(linkages) == 0, "disjoint: nothing should link"
@@ -494,28 +486,22 @@ class TestReliability:
         for path in hashes:
             shutil.copy(path, tmp_path)
 
-        def link(output: str) -> str:
-            rc = _link.link(
+        def link(copied_to: str) -> str:
+            rc = link_sites(
+                tmp_path,
+                CASES["exact"],
                 hashes=[h.name for h in hashes],
-                threshold=CASES["exact"],
-                outputs=[f"{site}.{output}" for site in SITES],
-                sites=list(SITES),
-                provenance=provenance(),
-                folder=tmp_path,
-                summary=False,
-                delete_hashes=False,
-                delete_key=False,
-                linkage_files=True,
+                copied_to=copied_to,
             )
             assert rc == 0
             return strip_ansi(capsys.readouterr().out)
 
         capsys.readouterr()
-        short = link("short.pprl")
+        short = link("short")
         assert not shows(msg.STOPPABLE, short)
         assert "pairs of records" not in short
         monkeypatch.setitem(_ui.STOPPABLE_FROM, "link", 1)
-        long = link("long.pprl")
+        long = link("long")
         assert shows(msg.STOPPABLE, long), long
 
     @_with_pipeline("typo_heavy")
@@ -528,9 +514,7 @@ class TestReliability:
         counts each comparison once, whatever the chunks.
         """
         _, hashes, _ = pipeline("typo_heavy")
-        clks = [
-            [hash_from_text(c) for c in members(h, "hashes")["hash"]] for h in hashes
-        ]
+        clks = [[hash_from_text(c) for c in read_hashes(h)["hash"]] for h in hashes]
         sizes = [len(c) for c in clks]
         with _comparing(clks, 1) as compare:
             expected = _candidate_pairs(compare, sizes, 0.7, chunk_comparisons=10**9)
@@ -646,7 +630,7 @@ class TestReliability:
         for workers in (1, 2):
             actual = hash_all(rows, secret, settled, workers=workers, chunk_rows=7)
             assert actual == expected, f"{workers} worker(s)"
-        stored = members(tmp_path / "site_a.hashes.pprl", "hashes")["hash"]
+        stored = read_hashes(tmp_path / "site_a.hashes.pprl")["hash"]
         assert [hash_from_text(c) for c in stored] == expected
 
     def test_workers_leave_ctrl_c(self) -> None:
@@ -710,7 +694,7 @@ class TestReliability:
             folder=tmp_path,
         )
         assert rc == 0
-        hashes = members(tmp_path / "site_a.hashes.pprl", "hashes")
+        hashes = read_hashes(tmp_path / "site_a.hashes.pprl")
         assert list(hashes.columns) == ["study_id", "hash"]
 
         raw = read_csv_frame(tmp_path / "patients.csv")
@@ -725,7 +709,7 @@ class TestReliability:
             folder=tmp_path,
         )
         assert rc == 0
-        hashes = members(tmp_path / "new.hashes.pprl", "hashes")
+        hashes = read_hashes(tmp_path / "new.hashes.pprl")
         assert list(hashes.columns) == ["study_id", "hash"]
 
     def test_hashes_of_uneven_length(
@@ -743,25 +727,13 @@ class TestReliability:
                     "hash": [hash_text(bitarray("1" * n)) for n in bits],
                 }
             )
-            _pprl_file.write(
-                tmp_path / f"{site}.hashes.pprl",
-                "hashes",
-                {"hashes": rows},
-                provenance=provenance(site),
+            write_locked_hashes(
+                tmp_path / f"{site}.hashes.pprl", rows, provenance=provenance(site)
             )
+        write_link_keys(tmp_path)
         before = files_in(tmp_path)
         capsys.readouterr()
-        rc = _link.link(
-            hashes=[f"{site}.hashes.pprl" for site in SITES],
-            threshold=0.9,
-            outputs=linkage_names(),
-            folder=tmp_path,
-            provenance=provenance(),
-            summary=False,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, 0.9)
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
@@ -799,19 +771,10 @@ class TestReliability:
         pprl link always gives one, inside the workspace. Link stops with a
         message, and writes nothing.
         """
+        write_link_keys(tmp_path)
         before = files_in(tmp_path)
         capsys.readouterr()
-        rc = _link.link(
-            hashes=[f"{site}.hashes.pprl" for site in SITES],
-            threshold=0.9,
-            outputs=outputs,  # ty: ignore[invalid-argument-type]
-            folder=tmp_path,
-            provenance=provenance(),
-            summary=False,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, 0.9, outputs=outputs)  # ty: ignore[invalid-argument-type]
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
@@ -831,19 +794,7 @@ class TestReliability:
         other = "11111111-1111-4111-8111-111111111111"
         write_again(key, found.members, found.header | {"project": other})
         capsys.readouterr()
-        rc = _link.link(
-            hashes=[f"{site}.hashes.pprl" for site in SITES],
-            threshold=0.9,
-            outputs=linkage_names(),
-            private_key=key.name,
-            bundle="link.bundle.pprl",
-            folder=tmp_path,
-            provenance=provenance(),
-            summary=False,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, 0.9)
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
@@ -857,19 +808,10 @@ class TestReliability:
 
         It names the setting, stops with a message, and writes nothing.
         """
+        write_link_keys(tmp_path)
         before = files_in(tmp_path)
         capsys.readouterr()
-        rc = _link.link(
-            hashes=[f"{site}.hashes.pprl" for site in SITES],
-            threshold=threshold,  # ty: ignore[invalid-argument-type]
-            outputs=[f"{site}.linkage.pprl" for site in SITES],
-            folder=tmp_path,
-            provenance=provenance(),
-            summary=False,
-            delete_hashes=False,
-            delete_key=False,
-            linkage_files=True,
-        )
+        rc = link_sites(tmp_path, threshold)  # ty: ignore[invalid-argument-type]
         assert rc == 1
         shown = capsys.readouterr()
         output = shown.out + shown.err
@@ -899,19 +841,9 @@ class TestReliability:
             return written(*args, **kwargs)
 
         def link() -> int:
-            return _link.link(
-                hashes=[f"{site}.hashes.pprl" for site in SITES],
-                threshold=0.9,
-                outputs=linkage_names(),
-                workers=1,
-                folder=tmp_path,
-                provenance=provenance(),
-                summary=False,
-                delete_hashes=False,
-                delete_key=False,
-                linkage_files=True,
-            )
+            return link_sites(tmp_path, 0.9, workers=1)
 
+        write_link_keys(tmp_path)
         before = files_in(tmp_path)
         with monkeypatch.context() as patched:
             patched.setattr(_pprl_file, "write", broken)
@@ -1159,30 +1091,27 @@ class TestReliability:
         assert hash_both_sites(tmp_path) == [0, 0]
         names = [f"{site}.hashes.pprl" for site in SITES]
         ctx = _ui.ValidationContext()
-        hash_files = checked_hash_files(check_hash_files(ctx, names, tmp_path))
+        hash_files = checked_hash_files(
+            check_hash_files(
+                ctx,
+                names,
+                tmp_path,
+                list(SITES),
+                provenance(),
+                private_key=agent_private_key("link"),
+            )
+        )
         thresholds = [0.95, 0.5, 0.8, 1.0]
         swept = _link.linked_at(hash_files, thresholds, workers=1)
         found = []
         for threshold, linked in zip(thresholds, swept, strict=True):
-            folder = tmp_path / f"at_{threshold}"
-            rc = _link.link(
-                hashes=names,
-                threshold=threshold,
-                outputs=[f"{folder.name}/{name}" for name in linkage_names()],
-                workers=1,
-                folder=tmp_path,
-                provenance=provenance(),
-                summary=False,
-                delete_hashes=False,
-                delete_key=False,
-                linkage_files=True,
-            )
+            rc = link_sites(tmp_path, threshold, copied_to=f"at_{threshold}", workers=1)
             assert rc == 0
             groups = sorted(
                 sorted(zip(group["site"], group[STUDY_ID], strict=True))
                 for _, group in linked.groupby("group_id")
             )
-            assert groups == groups_of(folder), threshold
+            assert groups == groups_of(tmp_path / f"at_{threshold}"), threshold
             found.append(len(groups))
         assert len(set(found)) > 1, "The thresholds link different records"
 
@@ -1733,7 +1662,7 @@ class TestSelection:
             folder=tmp_path,
         )
         assert rc == 0
-        expected = members(tmp_path / "exported.hashes.pprl", "hashes")
+        expected = read_hashes(tmp_path / "exported.hashes.pprl")
         found = hash_rows(sent_hashes(tmp_path))
         assert sorted(found.to_numpy().tolist()) == sorted(expected.to_numpy().tolist())
 
@@ -1977,41 +1906,20 @@ def _hash_file(
         {"study_id": [str(i) for i in range(1, len(clks) + 1)], "hash": clks}
     )
     name = f"{site}.hashes.pprl"
-    _pprl_file.write(
-        folder / name,
-        "hashes",
-        {"hashes": hashes},
-        provenance=provenance(site),
-    )
+    write_locked_hashes(folder / name, hashes, provenance=provenance(site))
     return name
 
 
 def _groups(
-    folder: Path, hashes: list[str], threshold: float, *, keep: bool = False
+    folder: Path, hashes: list[str], threshold: float, copied_to: str = "linked"
 ) -> list:
     """List the groups pprl link finds, as sets of (site, study_id).
 
-    Unless ``keep``, the linkage files are deleted once read, so that link
-    can run again.
+    Link runs on copies of the hash files, in the new folder ``copied_to``.
     """
     sites = [_pprl_file.read_header(folder / h)["site"] for h in hashes]
-    rc = _link.link(
-        hashes=hashes,
-        threshold=threshold,
-        outputs=linkage_names(sites),
-        provenance=provenance(),
-        folder=folder,
-        summary=False,
-        delete_hashes=False,
-        delete_key=False,
-        linkage_files=True,
-    )
-    assert rc == 0
-    found = groups_of(folder, sites)
-    if not keep:
-        for name in linkage_names(sites):
-            (folder / name).unlink()
-    return found
+    assert link_sites(folder, threshold, sites=sites, copied_to=copied_to) == 0
+    return groups_of(folder / copied_to, sites)
 
 
 class TestPackDeletes:
@@ -2243,25 +2151,6 @@ class TestHashTells:
         assert not (tmp_path / "site_a.prepared.pprl").exists()
         assert not (tmp_path / "outbox" / "link").exists(), "No folder is left"
 
-    def test_unlocked_inputs(self, tmp_path: Path) -> None:
-        """A hash file that is not locked names the files it was made from too."""
-        hashes = pd.DataFrame({STUDY_ID: ["1"], "hash": ["qv8="]})
-        made_from = {
-            "kind": "prepared",
-            "id": str(uuid.uuid4()),
-            "site": "site_a",
-            "inputs": [],
-        }
-        path = tmp_path / "site_a.hashes.pprl"
-        _hash.write_hashes(
-            path,
-            hashes,
-            provenance=provenance("site_a"),
-            link_key=None,
-            inputs=[made_from],
-        )
-        assert _pprl_file.read(path).header["inputs"] == [made_from]
-
 
 class TestCsvChecked:
     """What the checks of a CSV file give the command that reads it."""
@@ -2440,6 +2329,16 @@ class TestHashFileChecks:
         "uneven": ["qv8=", "qg=="],
     }
 
+    def _problems(self, folder: Path, names: list[str]) -> list[tuple[str, str]]:
+        """Check the hash files ``names`` as link does, and return the problems."""
+        ctx = _ui.ValidationContext()
+        sites = [name.removesuffix(".hashes.pprl") for name in names]
+        private_key = agent_private_key("link")
+        check_hash_files(
+            ctx, names, folder, sites, provenance(), private_key=private_key
+        )
+        return ctx.rows
+
     def _checked(
         self, folder: Path, names: list[str], **held: str
     ) -> list[tuple[str, str]]:
@@ -2454,15 +2353,10 @@ class TestHashFileChecks:
                 | {"hash": self.HASHES[hashes]},
                 dtype=str,
             )
-            _pprl_file.write(
-                folder / f"{site}.hashes.pprl",
-                "hashes",
-                {"hashes": rows},
-                provenance=provenance(site),
+            write_locked_hashes(
+                folder / f"{site}.hashes.pprl", rows, provenance=provenance(site)
             )
-        ctx = _ui.ValidationContext()
-        check_hash_files(ctx, names, folder, provenance=provenance())
-        return ctx.rows
+        return self._problems(folder, names)
 
     def test_too_few(self, tmp_path: Path) -> None:
         """One hash file is too few to link."""
@@ -2475,23 +2369,19 @@ class TestHashFileChecks:
         """Link reads only locked hash files, and reports each one that is not."""
         sites = ("site_a", "site_b", "site_c")
         for site in sites:
-            self._checked(tmp_path, [], **{site: "usable"})
-        ctx = _ui.ValidationContext()
+            _pprl_file.write(
+                tmp_path / f"{site}.hashes.pprl",
+                "hashes",
+                {Member.HASHES: pd.DataFrame({STUDY_ID: ["1"], "hash": ["qv8="]})},
+                provenance=provenance(site),
+            )
         names = [f"{site}.hashes.pprl" for site in sites]
-        check_hash_files(ctx, names, tmp_path, provenance=provenance(), locked=True)
-        assert ctx.rows == [
+        assert self._problems(tmp_path, names) == [
             (
                 msg.Label.HASH_FILE(n=n),
                 msg.HASHES_NOT_LOCKED(name=name, site=site),
             )
             for n, (name, site) in enumerate(zip(names, sites, strict=True), start=1)
-        ]
-
-    def test_one_site_twice(self, tmp_path: Path) -> None:
-        """A site's hash file given twice is reported once, by the site's name."""
-        names = ["site_a.hashes.pprl"] * 2
-        assert self._checked(tmp_path, names, site_a="usable") == [
-            (msg.Label.SITE_PAIRING, msg.DUPLICATE_SITES(sites="site_a"))
         ]
 
     @pytest.mark.parametrize(
@@ -2555,9 +2445,11 @@ class TestLinkageRules:
             _hash_file(tmp_path, "site_a", [(0, 99), (0, 99)]),
             _hash_file(tmp_path, "site_b", [(0, 99)]),
         ]
-        [group] = _groups(tmp_path, hashes, 0.85, keep=True)
+        [group] = _groups(tmp_path, hashes, 0.85)
         assert [site for site, _ in group] == ["site_a", "site_b"], group
-        rows = _pprl_file.read(tmp_path / "site_a.linkage.pprl").members["linkage"]
+        rows = linkage_rows(
+            _pprl_file.read(tmp_path / "linked" / "site_a.linkage.pprl")
+        )
         assert list(rows["study_id"]) == ["1", "2"]
         assert rows["group_id"].is_unique
 
@@ -2575,7 +2467,8 @@ class TestLinkageRules:
         assert _groups(tmp_path, hashes, 0.7) == [chain]
 
         hashes.append(_hash_file(tmp_path, "site_d", [(60, 159)]))
-        assert _groups(tmp_path, hashes, 0.7) == [chain], "site_d stays apart"
+        found = _groups(tmp_path, hashes, 0.7, copied_to="with_site_d")
+        assert found == [chain], "site_d stays apart"
 
     def test_site_order_breaks_ties(self, tmp_path: Path) -> None:
         """Of two pairs with the same score, the one between earlier sites joins first.
@@ -2594,7 +2487,9 @@ class TestLinkageRules:
         a, b, c, d = (("site_" + s, "1") for s in "abcd")
         in_order = _groups(tmp_path, list(hashes.values()), 0.75)
         assert sorted(in_order) == sorted([[a, b], [c, d]])
-        reversed_order = _groups(tmp_path, list(hashes.values())[::-1], 0.75)
+        reversed_order = _groups(
+            tmp_path, list(hashes.values())[::-1], 0.75, copied_to="reversed"
+        )
         assert sorted(reversed_order) == [sorted([b, c, d])]
 
     def test_chain_rule_set(

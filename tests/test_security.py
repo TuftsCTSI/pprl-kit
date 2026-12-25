@@ -54,12 +54,13 @@ from tests.helpers import (
     SYNTH_SECRET,
     files_in,
     hash_records,
-    linked_records,
+    link_sites,
+    linked_groups,
     log_of,
     make_workspace,
-    members,
     open_to_others,
     provenance,
+    read_hashes,
     run_in,
     save_public_keys,
     shows,
@@ -152,7 +153,7 @@ class TestSecurity:
         )
 
         patients_df = read_csv_frame(patients_file)
-        hashes_df = members(hashes_file, "hashes")
+        hashes_df = read_hashes(hashes_file)
 
         identifier_cols = [c for c in patients_df.columns if c != "study_id"]
         all_identifiers = set()
@@ -243,8 +244,8 @@ class TestSecurity:
             tmp_path, patients_file, secret_b, "sens_hashes_b.hashes.pprl"
         )
 
-        df_a = members(hashes_a, "hashes")
-        df_b = members(hashes_b, "hashes")
+        df_a = read_hashes(hashes_a)
+        df_b = read_hashes(hashes_b)
 
         densities_a = []
         densities_b = []
@@ -307,7 +308,7 @@ class TestSecurity:
         )
 
         x, y = (
-            [hash_from_text(c) for c in members(h, "hashes")["hash"]]
+            [hash_from_text(c) for c in read_hashes(h)["hash"]]
             for h in (hashes_x, hashes_y)
         )
         with _link._comparing([x, y], 1) as compare:
@@ -319,21 +320,9 @@ class TestSecurity:
 
         # --- Link links nothing, and its summary says so for that pair of sites ---
         with held() as lines:
-            rc = _link.link(
-                hashes=[hashes_x.name, hashes_y.name],
-                threshold=0.95,
-                outputs=["x.linkage.pprl", "y.linkage.pprl"],
-                provenance=provenance(),
-                summary=True,
-                folder=tmp_path,
-                delete_hashes=False,
-                delete_key=False,
-                linkage_files=True,
-            )
+            rc = link_sites(tmp_path, 0.95, hashes=[hashes_x.name, hashes_y.name])
         assert rc == 0
-        linked = linked_records(
-            [_pprl_file.read(tmp_path / f"{s}.linkage.pprl") for s in ("x", "y")]
-        )
+        linked = linked_groups(tmp_path)
         assert len(linked) == 0
         assert shows(msg.NOTHING_LINKED_PAIR, "\n".join(lines)), (
             "The summary finds that site_a and site_b linked no records"
@@ -745,8 +734,8 @@ class TestSecurity:
 
     def _compute_phi_coefficient(self, hashes_a: Path, hashes_b: Path) -> float:
         """Compute the phi coefficient between two hash files."""
-        df_a = members(hashes_a, "hashes")
-        df_b = members(hashes_b, "hashes")
+        df_a = read_hashes(hashes_a)
+        df_b = read_hashes(hashes_b)
 
         all_a = bitarray()
         all_b = bitarray()

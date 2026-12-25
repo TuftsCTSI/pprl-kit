@@ -50,7 +50,7 @@ from ._inputs import (
 )
 from ._io import display_name, for_writing_together
 from ._messages import Label
-from ._shared import GROUP_ID, STUDY_ID, Member, Role, paired, present
+from ._shared import GROUP_ID, STUDY_ID, Role, paired, present
 from ._ui import (
     ValidationContext,
     advance,
@@ -192,21 +192,22 @@ def _sampled_pairs(sizes: list[int]) -> int:
     return sum(min(a, _quality.SAMPLE) * b for a, b in permutations(sizes, 2))
 
 
-def work(sizes: list[int], *, summary: bool, writing: bool) -> list:
+def work(sizes: list[int], *, writing: bool) -> list:
     """List the steps link takes after reading files of ``sizes``.
 
     Each step is (words, pairs compared or the equivalent in time). Only a
-    link with a summary finds the sample's best scores, and only one that
-    is ``writing`` writes linkage files.
+    link that is ``writing`` writes linkage files.
     """
     records = sum(sizes)
     # pragma: no mutate start, these shares of the time only move the progress bar
     grouping = GROUPING_PAIRS_PER_RECORD * records
     writing_linkage = WRITING_PAIRS_PER_RECORD * records
     # pragma: no mutate end
-    steps = [(msg.STEP_COMPARING, comparisons(sizes)), (msg.STEP_GROUPING, grouping)]
-    if summary:  # pragma: no mutate, a step planned but not taken is only shown
-        steps.append((msg.STEP_BEST_SCORES, _sampled_pairs(sizes)))
+    steps = [
+        (msg.STEP_COMPARING, comparisons(sizes)),
+        (msg.STEP_GROUPING, grouping),
+        (msg.STEP_BEST_SCORES, _sampled_pairs(sizes)),
+    ]
     if writing:
         steps.append((msg.STEP_WRITING_LINKAGE, writing_linkage))
     return steps
@@ -307,78 +308,66 @@ CHAIN_AGREEMENT = 0.5
 
 
 def link(
-    hashes: list[str] | None = None,
-    threshold: float | None = None,
-    outputs: list[str] | None = None,
-    workers: int | None = None,
-    sites: list[str] | None = None,
+    hashes: list[str],
+    threshold: float,
+    outputs: list[str],
     *,
-    summary: bool,
+    sites: list[str],
+    private_key: str,
+    bundle: str,
     provenance: dict,
-    delete_hashes: bool,
-    delete_key: bool,
     linkage_files: bool,
-    private_key: str | None = None,
-    bundle: str | None = None,
+    delete_key: bool,
     folder: Path | str,
+    workers: int | None = None,
 ) -> int:
     """Link hashes across multiple sites by how similar they are.
 
     Read two or more hash files and compute the similarities between records
     at different sites. Resolve groups with probabilistic greedy solving.
     Write a linkage file for each site, which names every hash file as an
-    input. With ``summary``, also write the linkage summary to the log, for
-    the coordinator.
+    input. Write the linkage summary to the link agent's log: what link
+    found around the threshold, its findings, and a histogram of best scores
+    (see ``_log_quality``). It is logged only, and the receipt carries it to
+    the coordinator. It holds only counts, never a record.
+
+    Once every output is written, every hash file is deleted. A link that
+    stops deletes nothing.
 
     Parameters
     ----------
     hashes : list of str
-        List of 2 or more hash file names.
+        List of 2 or more hash file names. Each must be locked to the link
+        agent's public key.
     threshold : float
         Minimum similarity for a match (0.0 to 1.0).
     outputs : list of str
         The filename of each site's linkage file, one for each hash file, in
         the same order. Not used without ``linkage_files``.
-    workers : int, optional
-        The number of processes to compare records in. Defaults to all CPU
-        cores. Large linkages are split across them, with the same result.
-    sites : list of str, optional
+    sites : list of str
         The site each hash file must be, in order.
-    summary : bool
-        Whether to write the linkage summary to the link agent's log:
-        what link found around the threshold, its findings, and a histogram
-        of best scores (see ``_log_quality``). It is logged only, and the
-        receipt carries it to the coordinator. It holds only counts, never a
-        record.
+    private_key : str
+        Filename of the link agent's private key file, which unlocks the
+        bundle and every hash file.
+    bundle : str
+        Filename of the link agent's bundle. It holds each site's public
+        key, and each site's linkage file is locked to it.
     provenance : dict
         The ``project`` and ``bundle_set`` that every hash file must belong
         to, and that the linkage files are written for.
-    delete_hashes : bool
-        Whether to delete every hash file once every output is written, as
-        pprl link does in the link agent's workspace. A link that stops
-        deletes nothing.
-    delete_key : bool
-        Whether to delete the link agent's private key with the hash files,
-        as pprl link does for a link agent who is also the merge agent, and
-        record its fingerprint. It needs ``delete_hashes`` and
-        ``private_key``.
     linkage_files : bool
         Whether to write each site's linkage file, as pprl link does in a
         merged dataset project. Without them, as in a linkage report
         project, link writes no file, and its bundle holds no site's key.
-    private_key : str, optional
-        Filename of the link agent's private key file. With
-        it, as in pprl link, every hash file must be locked to the link
-        agent's public key, and is unlocked with it. Without it, the
-        hash files are taken to be unlocked.
-    bundle : str, optional
-        Filename of the link agent's bundle, which is opened
-        with the private key. It holds each site's public key, and each
-        site's linkage file is locked to it. It is read only with
-        ``private_key``, which needs it. Without them, the linkage files are
-        not locked.
+    delete_key : bool
+        Whether to delete the link agent's private key with the hash files,
+        as pprl link does for a link agent who is also the merge agent, and
+        record its fingerprint.
     folder : Path or str
         The workspace, which holds every file named here.
+    workers : int, optional
+        The number of processes to compare records in. Defaults to all CPU
+        cores. Large linkages are split across them, with the same result.
 
     Returns
     -------
@@ -388,12 +377,11 @@ def link(
     Output schema
     -------------
     Each site's linkage file is for that site, and its ``linkage`` member,
-    locked to the site's public key if there is a bundle, has the columns
-    study_id and group_id. It has one row for each of the
-    site's hashes, in study_id order. A group id is 128 random bits, drawn
-    anew for each group of linked records and for each record that links to
-    no other, so linked records at different sites share a group id and no
-    other records do.
+    locked to the site's public key, has the columns study_id and group_id.
+    It has one row for each of the site's hashes, in study_id order. A group
+    id is 128 random bits, drawn anew for each group of linked records and
+    for each record that links to no other, so linked records at different
+    sites share a group id and no other records do.
 
     A group holds at most one record from each site, because each row of a
     site's file is a different patient. When two records from one site both
@@ -406,68 +394,53 @@ def link(
     linkage_paths = (
         _linkage_outputs(ctx, outputs, hashes, folder) if linkage_files else []
     )
-    private_file = None
-    if private_key is not None:
-        private_file = check_pprl_input(
-            ctx,
-            Label.PRIVATE_KEY,
-            private_key,
-            folder,
-            "private_key",
-            provenance=provenance,
-        )
-    link_bundle = None
-    if private_key is not None:
-        link_bundle = opened_bundle(
-            ctx,
-            bundle,
-            private_file,
-            folder,
-            provenance,
-            role=Role.LINK,
-            check=lambda opened: _check_site_keys(
-                opened, sites if linkage_files else []
-            ),
-        )
-    hash_files = check_hash_files(
+    private_file = check_pprl_input(
         ctx,
-        hashes,
+        Label.PRIVATE_KEY,
+        private_key,
         folder,
-        sites,
+        "private_key",
+        provenance=provenance,
+    )
+    link_bundle = opened_bundle(
+        ctx,
+        bundle,
+        private_file,
+        folder,
         provenance,
-        private_key=private_file,
-        locked=private_key is not None,
+        role=Role.LINK,
+        check=lambda opened: _check_site_keys(opened, sites if linkage_files else []),
+    )
+    hash_files = check_hash_files(
+        ctx, hashes, folder, sites, provenance, private_key=private_file
     )
     if ctx.conclude():
         return 1
     # These are None only after a failure, which conclude has reported.
-    threshold, linkage_paths = present(threshold), present(linkage_paths)
+    linkage_paths = present(linkage_paths)
+    private_file, link_bundle = present(private_file), present(link_bundle)
     hash_files = checked_hash_files(hash_files)
     files = [present(hash_file.file) for hash_file in hash_files]
     site_values = [hash_file.site for hash_file in hash_files]
     valid_hashes = [hash_file.hashes for hash_file in hash_files]
     sizes = [len(h) for h in valid_hashes]
-    # pragma: no mutate start, only the summary reads them, so this saves time only
-    correlations = _encoding.bit_correlations(valid_hashes) if summary else {}
-    # pragma: no mutate end
-    plan_steps(work(sizes, summary=summary, writing=linkage_files))
+    correlations = _encoding.bit_correlations(valid_hashes)
+    plan_steps(work(sizes, writing=linkage_files))
     stoppable("link", comparisons(sizes))
     [(candidate_pairs, groups, best)] = _grouped(
-        hash_files, [threshold], workers, sample=summary
+        hash_files, [threshold], workers, sample=True
     )
     linked = [_quality.datasets_in(group) for group in groups]
-    quality = None
-    if summary:
-        quality = _quality.summary(
-            site_values,
-            sizes,
-            threshold,
-            candidate_pairs,
-            groups,
-            linked=linked,
-            best=best,
-            correlations=correlations,
-        )
+    quality = _quality.summary(
+        site_values,
+        sizes,
+        threshold,
+        candidate_pairs,
+        groups,
+        linked=linked,
+        best=best,
+        correlations=correlations,
+    )
     if linkage_files:
         step(msg.STEP_WRITING_LINKAGE)
         with for_writing_together(*linkage_paths):
@@ -481,16 +454,12 @@ def link(
         )
     else:
         ok_user(msg.LINKED())
-    if quality is not None:
-        _log_quality(quality)
-    if delete_hashes:
-        spent = [file.path for file in files]
-        if delete_key and private_file is not None:
-            fact(
-                "key_fingerprints", {str(Role.LINK): _locking.fingerprint(private_file)}
-            )
-            spent.append(private_file.path)
-        delete_spent(spent)
+    _log_quality(quality)
+    spent = [file.path for file in files]
+    if delete_key:
+        fact("key_fingerprints", {str(Role.LINK): _locking.fingerprint(private_file)})
+        spent.append(private_file.path)
+    delete_spent(spent)
     return 0
 
 
@@ -647,35 +616,24 @@ def _write_linkages(
     hash_files: list[HashFile],
     groups: list,
     provenance: dict,
-    link_bundle: _pprl_file.PprlFile | None,
+    link_bundle: _pprl_file.PprlFile,
 ) -> None:
     """Write each site's linkage file, at its place in ``paths``.
 
     Each file is for its hash file's site. Its ``linkage`` member gives each
     of the site's study_ids its group id (see _group_ids), in study_id
-    order. With ``link_bundle``, the opened link agent's bundle, it is locked
-    to the site's public key in the bundle. Every file names every hash file
-    as an input.
+    order. It is locked to the site's public key in ``link_bundle``, the
+    opened link agent's bundle. Every file names every hash file as an input.
     """
     files = [present(hash_file.file) for hash_file in hash_files]
     for path, hash_file, rows in paired(
         paths, hash_files, _linkage_rows(hash_files, groups)
     ):
-        of_site = {**provenance, "site": hash_file.site}
-        if link_bundle is None:
-            _pprl_file.write(
-                path,
-                "linkage",
-                {Member.LINKAGE: rows},
-                provenance=of_site,
-                inputs=files,
-            )
-            continue
         _locking.write_linkage(
             path,
             _locking.compress_frame(rows),
             link_bundle,
-            provenance=of_site,
+            provenance={**provenance, "site": hash_file.site},
             inputs=files,
         )
 

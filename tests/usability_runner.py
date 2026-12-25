@@ -15,11 +15,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, overload
 from unittest import mock
 
-from pprl_kit import _bundle, _link, _merge, _pprl_file
+from pprl_kit import _bundle, _merge, _pprl_file
 from pprl_kit._encoding import hash_from_text, hash_text
 from pprl_kit._io import read_csv_frame, write_csv_frame, write_text
 from pprl_kit._pprl_file import file_name
-from pprl_kit._shared import Member
 from pprl_kit._workspace import read as read_workspace
 from pprl_kit.cli import main
 from tests.helpers import (
@@ -33,13 +32,14 @@ from tests.helpers import (
     cli_in,
     hash_records,
     hash_rows,
+    link_sites,
     linkage_names,
     linkage_rows,
-    locked_copy,
     make_workspace,
     merge_key,
     packed_tables,
     provenance,
+    read_hashes,
     recipient_key_pair,
     records_name,
     reheader,
@@ -88,9 +88,6 @@ BUNDLED = ("hash", "pack", "unpack", "link", "merge", "inspect")
 # inputs (see build_inputs). The recipient's workspace has a key pair of its
 # own, which this replaces for unpack.
 RECIPIENT_KEY = "recipient_key.pprl"
-# What the name of each hash file in the inputs starts with once it is locked
-# to the link agent's public key, as pprl hash locks it (see build_inputs).
-LOCKED = "locked_"
 
 # The role whose workspace each pprl command runs in. Also the inputs it reads
 # there, by their fixed names, copied from the inputs (see build_inputs), and
@@ -109,11 +106,6 @@ FIXED_INPUTS = {
     "pack": {"outbox/link/site_a.hashes.pprl": file_name("hashes", "site_a")},
     # The private key that the merged dataset file is locked to.
     "unpack": {file_name("private_key", "recipient"): RECIPIENT_KEY},
-    # The hash files as pprl hash writes them, locked to the link agent.
-    "link": {
-        file_name("hashes", site): f"{LOCKED}{file_name('hashes', site)}"
-        for site in ("site_a", "site_b")
-    },
 }
 LEFT_OUT: dict[str, tuple[str, ...]] = {}
 
@@ -225,8 +217,6 @@ def build_inputs(folder: Path) -> None:
                                     file
     512.hashes.pprl                 site_b's hashes with 512 bits, not 1024
     other_secret.hashes.pprl        site_b's hashes, made with another secret
-    locked_site_a.hashes.pprl, ...  each hash file above, locked to the link
-                                    agent's public key, as pprl hash locks it
     site_a.linkage.pprl, site_b...  each site's linkage file, the two sites
                                     linked
     site_a.tables.pprl, site_b...   each site's table as pack writes it,
@@ -271,47 +261,19 @@ def build_inputs(folder: Path) -> None:
         )
         assert rc == 0, f"Could not hash {output}"
     # Hashes of another length, which pprl itself no longer writes.
-    hashes = _pprl_file.read(folder / file_name("hashes", "site_b")).members["hashes"]
-    _pprl_file.write(
+    hashes = read_hashes(folder / file_name("hashes", "site_b"))
+    write_locked_hashes(
         folder / "512.hashes.pprl",
-        "hashes",
-        {
-            "hashes": hashes.assign(
-                hash=[hash_text(hash_from_text(clk)[:512]) for clk in hashes["hash"]]
-            )
-        },
+        hashes.assign(
+            hash=[hash_text(hash_from_text(clk)[:512]) for clk in hashes["hash"]]
+        ),
         provenance=provenance("site_b"),
     )
-    for name in (
-        *(file_name("hashes", site) for site in ("site_a", "site_b")),
-        "512.hashes.pprl",
-        "other_secret.hashes.pprl",
-    ):
-        locked_copy(folder / name, folder / f"{LOCKED}{name}")
-    rc = _link.link(
-        hashes=[file_name("hashes", site) for site in ("site_a", "site_b")],
-        threshold=0.95,
-        outputs=linkage_names(),
-        sites=["site_a", "site_b"],
-        provenance=provenance(),
-        folder=folder,
-        summary=False,
-        delete_hashes=False,
-        delete_key=False,
-        linkage_files=True,
-    )
+    rc = link_sites(folder, 0.95, copied_to="linked")
     assert rc == 0, "Could not link the inputs"
-    for site in ("site_a", "site_b"):
-        # Each site's linkage file is locked to its site, as pprl link locks it.
-        path = folder / file_name("linkage", site)
-        plain = _pprl_file.read(path)
-        path.unlink()
-        write_locked_linkage(
-            path,
-            plain.members[Member.LINKAGE],
-            provenance=provenance(site),
-            inputs=plain.header["inputs"],
-        )
+    for name in linkage_names():
+        (folder / "linked" / name).rename(folder / name)
+    shutil.rmtree(folder / "linked")
     for site, rows in scored.items():
         write_packed(
             folder / file_name("tables", site),
