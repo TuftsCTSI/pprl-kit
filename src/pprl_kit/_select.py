@@ -115,7 +115,7 @@ def select(
     tables: dict | None,
     id_column: str | None,
     exports: str,
-    data_folder: Path | str,
+    folder: Path | str,
     *,
     working: WorkingFiles,
 ) -> Selection | None:
@@ -124,7 +124,7 @@ def select(
     ``tables`` gives each table's columns, primary key and rules, from the
     bundle. ``id_column`` is the site's id column, or None if it is not
     usable. ``exports`` is the folder of the tables, each <table>.csv, in
-    ``data_folder``. The rows are held in buckets in ``working``.
+    ``folder``. The rows are held in buckets in ``working``.
 
     Record every problem in ``ctx``. Return the Selection, or None if the
     settings can't be used, and so nothing could be read.
@@ -133,9 +133,9 @@ def select(
         return None
     # check_site_tables has found these usable.
     tables = present(tables)
-    size = sum(_export_sizes(tables, exports, data_folder))
+    size = sum(_export_sizes(tables, exports, folder))
     add_work(size)
-    count = _bucket_count(tables, exports, data_folder)
+    count = _bucket_count(tables, exports, folder)
     exported = {}
     for name, settings in tables.items():
         table = _read_table(
@@ -143,7 +143,7 @@ def select(
             name,
             settings,
             exports,
-            data_folder,
+            folder,
             id_column=id_column,
             count=count,
             working=working,
@@ -158,11 +158,11 @@ def select(
     return Selection(exported, cohort, complete=selected == set(tables))
 
 
-def export_size(tables: dict | None, exports: str, data_folder: Path | str) -> int:
+def export_size(tables: dict | None, exports: str, folder: Path | str) -> int:
     """Return the size in bytes of the site's table exports that exist."""
     if not isinstance(tables, dict):
         return 0
-    return sum(_export_sizes(tables, exports, data_folder))
+    return sum(_export_sizes(tables, exports, folder))
 
 
 def _selected(
@@ -265,22 +265,22 @@ class _Table:
     whole: bool = True
 
 
-def _export_sizes(tables: dict, exports: str, data_folder: Path | str) -> list:
+def _export_sizes(tables: dict, exports: str, folder: Path | str) -> list:
     """Return the size in bytes of each table export that exists."""
     return [
         path.stat().st_size
         for name in tables
-        if (path := Path(data_folder) / exports / f"{name}.csv").is_file()
+        if (path := Path(folder) / exports / f"{name}.csv").is_file()
     ]
 
 
-def _bucket_count(tables: dict, exports: str, data_folder: Path | str) -> int:
+def _bucket_count(tables: dict, exports: str, folder: Path | str) -> int:
     """Count the buckets that every table's rows go into.
 
     There are enough buckets for the largest export to fit in BUCKET_BYTES
     per bucket.
     """
-    sizes = _export_sizes(tables, exports, data_folder)
+    sizes = _export_sizes(tables, exports, folder)
     return max(1, math.ceil(max(sizes, default=0) / BUCKET_BYTES))
 
 
@@ -300,7 +300,7 @@ def _read_table(
     name: str,
     settings: dict,
     exports: str,
-    data_folder: Path | str,
+    folder: Path | str,
     *,
     id_column: str,
     count: int,
@@ -316,7 +316,7 @@ def _read_table(
     checked further: if the table can't be read, or lacks a column.
     """
     label = Label.TABLE(table=name)
-    path = Path(data_folder) / exports / f"{name}.csv"
+    path = Path(folder) / exports / f"{name}.csv"
     if not path.is_file():
         ctx.fail(
             label,

@@ -1013,11 +1013,6 @@ CONFIG_UNKNOWN_KEYS = Message(
     "Remove them, or correct their spelling. The settings it reads are: {allowed}.",
     kind=SETTINGS,
 )
-CONFIG_RESERVED_KEYS = Message(
-    "The config file {name} sets {keys}, which only pprl itself may set.",
-    "Remove those lines from {name}.",
-    kind=SETTINGS,
-)
 # The blocks of settings, at the start of SETTINGS_MISSING and the others below.
 PLACE_PROJECT = Message("The config file {name}")
 PLACE_FIELD = Message("The field {field} in `fields`")

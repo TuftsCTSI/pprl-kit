@@ -161,11 +161,6 @@ def outbox(role: str, name: str = "") -> str:
 # The project's settings, which the coordinator writes in its workspace.
 PROJECT_FILE = "project.yml"
 
-
-# Config keys that only pprl itself may set. A config's keys are passed to a
-# command function as arguments, so a user must not be able to set these.
-RESERVED_KEYS = frozenset({"data_folder", "output_folder"})
-
 # The name pprl is published under, on PyPI and in its wheels. The command,
 # the Python package and pprl's own files are all called pprl, but an
 # unrelated project holds that name on PyPI. A release is always named with

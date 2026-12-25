@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, NoReturn
 
 from pprl_kit import _wording
 from pprl_kit._names import SITE, problems
-from pprl_kit._shared import RESERVED_KEYS
 from tools import messages as msg
 
 from .clinical_modules import MODULE_CONCEPT_ANCESTORS, MODULE_CONCEPTS, MODULES
@@ -374,9 +373,6 @@ def load_scenario(path: Path) -> Scenario:
 
 def check_top_level_keys(scenario_yaml: ScenarioYaml) -> None:
     """Check that each top-level key is a scenario key or a shared table's name."""
-    reserved = sorted(RESERVED_KEYS & scenario_yaml.values.keys())
-    if reserved:
-        raise ScenarioError(", ".join(reserved), msg.SCENARIO_RESERVED_KEYS())
     for key in scenario_yaml.values:
         with within(key):
             if key in SCENARIO_KEYS:

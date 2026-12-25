@@ -126,7 +126,6 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
         "outside": {"says": (msg.NAME_OUTSIDE, "The config file name")},
         "absolute": {"says": (msg.NAME_OUTSIDE, "The config file name")},
         "unknown-key": {"says": (msg.CONFIG_UNKNOWN_KEYS, "colour")},
-        "reserved-key": {"says": (msg.CONFIG_RESERVED_KEYS, "data_folder")},
     }
     inputs: dict[str, tuple[str, dict[str, Any]]] = {
         "missing": (
@@ -160,10 +159,6 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
         "unknown-key": (
             "added a key the command does not know (colour)",
             {"config": {"colour": "teal"}},
-        ),
-        "reserved-key": (
-            "set an internal key (data_folder)",
-            {"config": {"data_folder": "elsewhere"}},
         ),
     }
     return [

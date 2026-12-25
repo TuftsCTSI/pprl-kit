@@ -16,8 +16,7 @@ the sites' tables arrive. It records the key's fingerprint in the run's
 data line, so that the receipt still names the workspace's key.
 
 The command checks all of its inputs before it writes any output. It reads
-input files from ``data_folder`` and writes output to ``output_folder``.
-The CLI passes the workspace for both.
+and writes every file in one ``folder``, the workspace.
 """
 
 import contextlib
@@ -321,8 +320,7 @@ def link(
     linkage_files: bool,
     private_key: str | None = None,
     bundle: str | None = None,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> int:
     """Link hashes across multiple sites by how similar they are.
 
@@ -335,7 +333,7 @@ def link(
     Parameters
     ----------
     hashes : list of str
-        List of 2 or more hash file names (in data_folder).
+        List of 2 or more hash file names.
     threshold : float
         Minimum similarity for a match (0.0 to 1.0).
     outputs : list of str
@@ -369,16 +367,18 @@ def link(
         merged dataset project. Without them, as in a linkage report
         project, link writes no file, and its bundle holds no site's key.
     private_key : str, optional
-        Filename of the link agent's private key file (in data_folder). With
+        Filename of the link agent's private key file. With
         it, as in pprl link, every hash file must be locked to the link
         agent's public key, and is unlocked with it. Without it, the
         hash files are taken to be unlocked.
     bundle : str, optional
-        Filename of the link agent's bundle (in data_folder), which is opened
+        Filename of the link agent's bundle, which is opened
         with the private key. It holds each site's public key, and each
         site's linkage file is locked to it. It is read only with
         ``private_key``, which needs it. Without them, the linkage files are
         not locked.
+    folder : Path or str
+        The workspace, which holds every file named here.
 
     Returns
     -------
@@ -404,7 +404,7 @@ def link(
     check_number_in_range(ctx, Label.THRESHOLD, msg.THRESHOLD_INVALID, threshold)
     workers = workers or _system.cpus()  # pragma: no mutate, only the speed
     linkage_paths = (
-        _linkage_outputs(ctx, outputs, hashes, output_folder) if linkage_files else []
+        _linkage_outputs(ctx, outputs, hashes, folder) if linkage_files else []
     )
     private_file = None
     if private_key is not None:
@@ -412,7 +412,7 @@ def link(
             ctx,
             Label.PRIVATE_KEY,
             private_key,
-            data_folder,
+            folder,
             "private_key",
             provenance=provenance,
         )
@@ -422,7 +422,7 @@ def link(
             ctx,
             bundle,
             private_file,
-            data_folder,
+            folder,
             provenance,
             role=Role.LINK,
             check=lambda opened: _check_site_keys(
@@ -432,7 +432,7 @@ def link(
     hash_files = check_hash_files(
         ctx,
         hashes,
-        data_folder,
+        folder,
         sites,
         provenance,
         private_key=private_file,
@@ -498,7 +498,7 @@ def _linkage_outputs(
     ctx: ValidationContext,
     outputs: object,
     hashes: object,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> list[Path] | None:
     """Check where each site's linkage file goes: one for each of ``hashes``.
 
@@ -512,7 +512,7 @@ def _linkage_outputs(
         )
         return None
     paths = [
-        check_output(ctx, Label.OUTPUT_FILE, "outputs", name, output_folder)
+        check_output(ctx, Label.OUTPUT_FILE, "outputs", name, folder)
         for name in outputs
     ]
     # A path that is None has failed in ``ctx``, so the paths are not used.

@@ -690,7 +690,7 @@ class HashFile:
 def check_hash_files(
     ctx: ValidationContext,
     hashes: object,
-    data_folder: Path | str,
+    folder: Path | str,
     sites: list[str] | None = None,
     provenance: dict | None = None,
     *,
@@ -726,7 +726,7 @@ def check_hash_files(
             ctx,
             Label.HASH_FILE(n=n),
             names[i],
-            data_folder,
+            folder,
             "hashes",
             provenance=provenance,
             site=sites[i] if sites else None,

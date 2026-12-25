@@ -88,7 +88,6 @@ from tests.helpers import (
     assert_folder_matches,
     assert_output_matches,
     assert_text_matches,
-    call_kwargs,
     files_in,
     folded_hashing,
     groups_of,
@@ -202,7 +201,7 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
     (see linked_records).
     """
     shutil.copy(CONFIG_DIR / f"synth_{case}.yml", folder)
-    rc = synthesize(f"synth_{case}.yml", **call_kwargs(folder))
+    rc = synthesize(f"synth_{case}.yml", folder=folder)
     assert rc == 0, f"{case}: synth returned {rc}"
 
     hash_config = yaml.safe_load(read_text(CONFIG_DIR / "hash.yml"))
@@ -217,7 +216,7 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
             output=output,
             provenance=provenance(site),
             **hash_config,
-            **call_kwargs(folder),
+            folder=folder,
         )
         assert rc == 0, f"{case}: hash {site} returned {rc}"
         hashes.append(output)
@@ -229,7 +228,7 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
         outputs=outputs,
         sites=list(SITES),
         provenance=provenance(),
-        **call_kwargs(folder),
+        folder=folder,
         summary=False,
         delete_hashes=False,
         delete_key=False,
@@ -410,7 +409,7 @@ class TestReliability:
             output="site_a.hashes.pprl",
             hashing=HASHING,
             provenance=provenance("site_a"),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0
         hashes = members(tmp_path / "site_a.hashes.pprl", "hashes")
@@ -492,6 +491,8 @@ class TestReliability:
         neither.
         """
         _, hashes, _ = pipeline("exact")
+        for path in hashes:
+            shutil.copy(path, tmp_path)
 
         def link(output: str) -> str:
             rc = _link.link(
@@ -500,7 +501,7 @@ class TestReliability:
                 outputs=[f"{site}.{output}" for site in SITES],
                 sites=list(SITES),
                 provenance=provenance(),
-                **call_kwargs(hashes[0].parent, output_folder=tmp_path),
+                folder=tmp_path,
                 summary=False,
                 delete_hashes=False,
                 delete_key=False,
@@ -636,7 +637,7 @@ class TestReliability:
             output="site_a.hashes.pprl",
             hashing=HASHING,
             provenance=provenance("site_a"),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0
         rows, secret, settled = hashed["rows"], hashed["secret"], hashed["settled"]
@@ -706,7 +707,7 @@ class TestReliability:
             output="site_a.hashes.pprl",
             hashing=HASHING,
             provenance=provenance("site_a"),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0
         hashes = members(tmp_path / "site_a.hashes.pprl", "hashes")
@@ -721,7 +722,7 @@ class TestReliability:
             output="new.hashes.pprl",
             hashing=HASHING,
             provenance=provenance("site_a"),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0
         hashes = members(tmp_path / "new.hashes.pprl", "hashes")
@@ -754,7 +755,7 @@ class TestReliability:
             hashes=[f"{site}.hashes.pprl" for site in SITES],
             threshold=0.9,
             outputs=linkage_names(),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
             provenance=provenance(),
             summary=False,
             delete_hashes=False,
@@ -804,7 +805,7 @@ class TestReliability:
             hashes=[f"{site}.hashes.pprl" for site in SITES],
             threshold=0.9,
             outputs=outputs,  # ty: ignore[invalid-argument-type]
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
             provenance=provenance(),
             summary=False,
             delete_hashes=False,
@@ -836,7 +837,7 @@ class TestReliability:
             outputs=linkage_names(),
             private_key=key.name,
             bundle="link.bundle.pprl",
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
             provenance=provenance(),
             summary=False,
             delete_hashes=False,
@@ -862,7 +863,7 @@ class TestReliability:
             hashes=[f"{site}.hashes.pprl" for site in SITES],
             threshold=threshold,  # ty: ignore[invalid-argument-type]
             outputs=[f"{site}.linkage.pprl" for site in SITES],
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
             provenance=provenance(),
             summary=False,
             delete_hashes=False,
@@ -903,7 +904,7 @@ class TestReliability:
                 threshold=0.9,
                 outputs=linkage_names(),
                 workers=1,
-                **call_kwargs(tmp_path),
+                folder=tmp_path,
                 provenance=provenance(),
                 summary=False,
                 delete_hashes=False,
@@ -1167,10 +1168,9 @@ class TestReliability:
             rc = _link.link(
                 hashes=names,
                 threshold=threshold,
-                outputs=linkage_names(),
+                outputs=[f"{folder.name}/{name}" for name in linkage_names()],
                 workers=1,
-                data_folder=tmp_path,
-                output_folder=folder,
+                folder=tmp_path,
                 provenance=provenance(),
                 summary=False,
                 delete_hashes=False,
@@ -1252,7 +1252,7 @@ class TestReliability:
                 shutil.copytree(source, tmp_path / example)
             else:
                 shutil.copy(source, tmp_path / example)
-            rc = synthesize(example, **call_kwargs(tmp_path))
+            rc = synthesize(example, folder=tmp_path)
             assert rc == 0, f"{example}: synth returned {rc}"
             assert_folder_matches(
                 tmp_path / output_name, EXPECTED_DIR / "examples" / output_name
@@ -1730,7 +1730,7 @@ class TestSelection:
             output="exported.hashes.pprl",
             hashing=HASHING,
             provenance=provenance("site_a"),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0
         expected = members(tmp_path / "exported.hashes.pprl", "hashes")
@@ -2000,7 +2000,7 @@ def _groups(
         threshold=threshold,
         outputs=linkage_names(sites),
         provenance=provenance(),
-        **call_kwargs(folder),
+        folder=folder,
         summary=False,
         delete_hashes=False,
         delete_key=False,

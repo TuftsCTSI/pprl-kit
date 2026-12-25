@@ -159,8 +159,7 @@ def pack(
     private_key: str | None = None,
     output: str | None = None,
     provenance: dict,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> int:
     """Write each of a site's kept tables with person keys in place of its ids.
 
@@ -196,10 +195,12 @@ def pack(
     private_key : str
         Filename of the site's private key file. It unlocks the secret.
     output : str
-        Filename of the pprl file to write the tables to (in output_folder),
-        locked to the merge agent's public key.
+        Filename of the pprl file to write the tables to, locked to the merge
+        agent's public key.
     provenance : dict
         The ``project``, ``bundle_set`` and ``site`` the files are for.
+    folder : Path or str
+        The workspace, which holds every file named here.
 
     Returns
     -------
@@ -211,28 +212,28 @@ def pack(
     id_ok = check_id_column(ctx, id_column)
     tables_ok = check_site_tables(ctx, tables, id_column if id_ok else None)
     # pragma: no mutate start, the setting is named only for a name pprl never gives
-    out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, output_folder)
+    out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, folder)
     # pragma: no mutate end
     prepared_file = check_pprl_input(
         ctx,
         Label.PREPARED_FILE,
         prepared,
-        data_folder,
+        folder,
         "prepared",
         provenance=provenance,
         site=site,
         lazy=True,  # pragma: no mutate, only the memory it takes
     )
     linkage_file = _linkage(
-        ctx, (linkage, hashes, prepared), prepared_file, data_folder, provenance
+        ctx, (linkage, hashes, prepared), prepared_file, folder, provenance
     )
     secret, locked, private = unlocked_secret(
-        ctx, bundle, private_key, data_folder, provenance, agent=Role.MERGE
+        ctx, bundle, private_key, folder, provenance, agent=Role.MERGE
     )
     linkage_rows = _unlocked_linkage(ctx, linkage_file, private)
     mapping, not_hashed = _patients(ctx, prepared_file, id_column if id_ok else None)
     group_of = _group_ids(ctx, linkage_rows, mapping, (linkage, prepared))
-    with working_files(output_folder) as working:
+    with working_files(folder) as working:
         packed = {}
         if tables_ok and prepared_file and not ctx.has_failures:
             # These are None only after a failure.
@@ -291,12 +292,12 @@ def pack(
     finish_progress()
     ok_user(msg.WROTE_TABLES(output=display_name(out_path), id=id_column))
     _delete_spent(
-        Path(data_folder),
+        Path(folder),
         present(tables),
         exports=exports,
         patients=patients,
         made=[prepared_file.path, linkage_file.path],
-        sent=Path(data_folder) / present(hashes),
+        sent=Path(folder) / present(hashes),
     )
     return 0
 
@@ -332,7 +333,7 @@ def _linkage(
     ctx: ValidationContext,
     names: tuple[str | None, str | None, str | None],
     prepared_file: PprlFile | None,
-    data_folder: Path | str,
+    folder: Path | str,
     provenance: dict,
 ) -> PprlFile | None:
     """Return the site's linkage file, once it is checked against its other files.
@@ -348,7 +349,7 @@ def _linkage(
         ctx,
         Label.LINKAGE_FILE,
         linkage,
-        data_folder,
+        folder,
         "linkage",
         provenance=provenance,
         site=site,
@@ -357,7 +358,7 @@ def _linkage(
         ctx,
         Label.SENT_HASHES,
         hashes,
-        data_folder,
+        folder,
         "hashes",
         provenance=provenance,
         site=site,

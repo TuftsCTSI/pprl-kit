@@ -52,7 +52,6 @@ from tests.helpers import (
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
-    call_kwargs,
     files_in,
     hash_records,
     linked_records,
@@ -326,7 +325,7 @@ class TestSecurity:
                 outputs=["x.linkage.pprl", "y.linkage.pprl"],
                 provenance=provenance(),
                 summary=True,
-                **call_kwargs(tmp_path),
+                folder=tmp_path,
                 delete_hashes=False,
                 delete_key=False,
                 linkage_files=True,
@@ -373,7 +372,7 @@ class TestSecurity:
                 hashing=HASHING,
                 provenance=provenance("site_a"),
                 **config,
-                **call_kwargs(tmp_path),
+                folder=tmp_path,
             )
 
         write_text(
@@ -383,9 +382,9 @@ class TestSecurity:
             assert hash_with(patients=path) == 1, f"hash: patients {path}"
             assert hash_with(output=path) == 1, f"hash: output {path}"
         assert not (tmp_path.parent / "b.csv").exists(), "Nothing written outside"
-        assert (
-            synthesize(str(tmp_path / "scenario.yml"), **call_kwargs(tmp_path)) == 1
-        ), "synth: absolute scenario path"
+        assert synthesize(str(tmp_path / "scenario.yml"), folder=tmp_path) == 1, (
+            "synth: absolute scenario path"
+        )
 
     @pytest.mark.parametrize(
         ("role", "command", "link", "message"),
@@ -739,7 +738,7 @@ class TestSecurity:
             output=output_name,
             hashing=HASHING,
             provenance=provenance(site),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
         )
         assert rc == 0, f"hash failed with exit code {rc}"
         return tmp_path / output_name

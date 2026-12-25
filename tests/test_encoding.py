@@ -19,7 +19,6 @@ from tests.helpers import (
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
-    call_kwargs,
     hash_records,
     linkage_names,
     linked_groups,
@@ -95,7 +94,7 @@ def _hash_site(folder: Path, site: str, hashing: dict) -> int:
         output=file_name("hashes", site),
         hashing=hashing,
         provenance=provenance(site),
-        **call_kwargs(folder),
+        folder=folder,
     )
 
 
@@ -121,7 +120,7 @@ def test_another_scheme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
             sites=list(SITES),
             summary=True,
             provenance=provenance(),
-            **call_kwargs(tmp_path),
+            folder=tmp_path,
             delete_hashes=False,
             delete_key=False,
             linkage_files=True,

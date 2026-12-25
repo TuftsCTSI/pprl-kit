@@ -42,8 +42,7 @@ def unpack(
     *,
     role: object = None,
     provenance: dict,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
 ) -> int:
     """Unlock the recipient's merged dataset file into a folder of CSV files.
 
@@ -58,8 +57,7 @@ def unpack(
     private_key : str
         Filename of the recipient's private key file, which unlocks it.
     output : str
-        Name of the new folder to write each table to, as <table>.csv (in
-        output_folder).
+        Name of the new folder to write each table to, as <table>.csv.
     tables : callable, optional
         For a recipient who merged the sites' tables, the name of a site's
         tables file, given the site. unpack deletes each one that the merged
@@ -68,6 +66,8 @@ def unpack(
         The role of the workspace's bundle, which must be the recipient.
     provenance : dict
         The ``project`` and ``bundle_set`` that every file must belong to.
+    folder : Path or str
+        The workspace, which holds every file named here.
 
     Returns
     -------
@@ -77,12 +77,12 @@ def unpack(
     ctx = ValidationContext()
     if role != Role.RECIPIENT:
         return ctx.fail_once(Label.RECIPIENT, msg.UNPACK_NOT_RECIPIENT())
-    out_path = check_output(ctx, Label.OUTPUT_FOLDER, "output", output, output_folder)
+    out_path = check_output(ctx, Label.OUTPUT_FOLDER, "output", output, folder)
     merged_file = check_pprl_input(
         ctx,
         Label.MERGED_FILE,
         merged,
-        data_folder,
+        folder,
         "merged",
         provenance=provenance,
         lazy=True,
@@ -91,7 +91,7 @@ def unpack(
         ctx,
         Label.PRIVATE_KEY,
         private_key,
-        data_folder,
+        folder,
         "private_key",
         provenance=provenance,
     )
@@ -99,7 +99,7 @@ def unpack(
         ctx,
         bundle,
         private_file,
-        data_folder,
+        folder,
         provenance,
         role=Role.RECIPIENT,
         check=_locking.check_verifier,

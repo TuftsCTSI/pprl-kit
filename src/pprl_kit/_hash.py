@@ -136,8 +136,7 @@ def hash_site(
     output: str,
     packed: str,
     provenance: dict,
-    data_folder: Path | str,
-    output_folder: Path | str,
+    folder: Path | str,
     check_only: bool = False,
 ) -> int:
     """Prepare a site's exports and hash its patients (see the module docstring).
@@ -159,23 +158,25 @@ def hash_site(
         The project's hashing settings, such as the hashes' length. None
         when ``check_only``.
     exports : str
-        The folder of the site's tables, each <table>.csv (in data_folder).
+        The folder of the site's tables, each <table>.csv.
     patients : str
-        Filename of the site's patient file (in data_folder).
+        Filename of the site's patient file.
     bundle, private_key : str
-        Filenames of the site's bundle and private key file (in
-        data_folder). The key unlocks the secret, and the bundle holds the
-        link agent's public key beside it.
+        Filenames of the site's bundle and private key file. The key unlocks
+        the secret, and the bundle holds the link agent's public key beside
+        it.
     prepared : str
-        Filename of the prepared file, which pprl pack reads (in
-        output_folder). It is replaced if it exists.
+        Filename of the prepared file, which pprl pack reads. It is
+        replaced if it exists.
     output : str
-        Filename of the hash file (in output_folder).
+        Filename of the hash file.
     packed : str
-        Filename of the site's tables file, as pprl pack writes it (in
-        output_folder). While it exists, nothing is hashed.
+        Filename of the site's tables file, as pprl pack writes it. While it
+        exists, nothing is hashed.
     provenance : dict
         The ``project``, ``bundle_set`` and ``site`` the files are for.
+    folder : Path or str
+        The workspace, which holds every file named here.
     check_only : bool, optional
         Whether to check the exports alone, before the bundle arrives, with
         the settings of the site's invitation. Its fields have no shares,
@@ -187,32 +188,28 @@ def hash_site(
         0 on success (even if some patients can't be hashed), 1 on failure.
     """
     site = provenance["site"]
-    if refused := _refusal(output_folder, output, packed):
+    if refused := _refusal(folder, output, packed):
         return fail(refused)
     ctx = ValidationContext()
     secret = link_key = None
     if not check_only:
         secret, link_key, _private = unlocked_secret(
-            ctx, bundle, private_key, data_folder, provenance, agent=Role.LINK
+            ctx, bundle, private_key, folder, provenance, agent=Role.LINK
         )
     id_ok = check_id_column(ctx, id_column, fields)
     types = check_fields(ctx, fields, shares=not check_only)
     hashes_path = (
-        None
-        if check_only
-        else _hashing_checked(ctx, hashing, fields, (output, output_folder))
+        None if check_only else _hashing_checked(ctx, hashing, fields, (output, folder))
     )
-    prepared_path = Path(output_folder) / prepared
+    prepared_path = Path(folder) / prepared
     id_column = id_column if id_ok and isinstance(id_column, str) else None
-    told = merging and stoppable(
-        "tables", _select.export_size(tables, exports, data_folder)
-    )
-    with working_files(output_folder) as working:
+    told = merging and stoppable("tables", _select.export_size(tables, exports, folder))
+    with working_files(folder) as working:
         before = len(ctx.rows)
         selection = None
         if merging:
             selection = _select.select(
-                ctx, tables, id_column, exports, data_folder, working=working
+                ctx, tables, id_column, exports, folder, working=working
             )
         tables_ok = selection is not None and len(ctx.rows) == before
         study = selection.cohort if selection and selection.cohort else None
@@ -223,7 +220,7 @@ def hash_site(
             fields,
             types,
             study=study,
-            data_folder=data_folder,
+            folder=folder,
             whole_file=not merging,
         )
         nothing_kept = selection and selection.complete and not selection.cohort
