@@ -30,11 +30,8 @@ Questions and problems always go to the coordinator.
 
 import re
 import string
-from pathlib import Path
 from string import Template
 from typing import TYPE_CHECKING
-
-import typst
 
 from . import _messages as msg
 from . import _wording
@@ -58,6 +55,7 @@ from ._shared import (
     owner_name,
     paired,
 )
+from ._typst import TEMPLATES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -67,7 +65,6 @@ if TYPE_CHECKING:
 # project's protocol.
 FIRST_STEPS = ("install_uv", "install")
 LAST_STEPS = ("uninstall", "remove_uv")
-TEMPLATES = Path(__file__).parent / "templates"
 # The text that a guide or its steps place within their own, as the value
 # part_<name>. Each is shown in a guide whose reader holds the first role
 # given, if any, unless they hold the second. The text on whom to ask is not
@@ -99,8 +96,6 @@ UV_COMMANDS = (UV_VERSION, UV_UPDATE_SHELL, UNINSTALL_PPRL)
 INSTALL = "uv tool install --compile-bytecode {requirement}"
 # How a guide shows when it was generated: local time, then its offset from UTC.
 GENERATED_FORMAT = "%Y-%m-%d %H:%M:%S"
-# The PDF standard the guides meet: PDF/A-3b, for archiving.
-PDF_STANDARD = "a-3b"
 # The characters that have a meaning in Typst's markup. Text from elsewhere
 # has each escaped with a backslash.
 _MARKUP = re.compile(r"""([\\#$*_`<>@\[\]~=+/"'-])""")
@@ -540,22 +535,6 @@ def render(project: dict, release: str, person: Person, *, generated: datetime) 
     ]
     page = Template(read_text(TEMPLATES / "base.typ"))
     return page.substitute(values | {"body": "\n\n".join(filter(None, body)) + "\n"})
-
-
-def pdf(source: str, generated: datetime) -> bytes:
-    """Compile a guide's Typst document to PDF/A.
-
-    Only the fonts built into Typst are used, and the PDF is dated
-    ``generated``, to the second, so the same document always gives the
-    same bytes.
-    """
-    return typst.compile(
-        source.encode(),
-        ignore_system_fonts=True,
-        format="pdf",
-        pdf_standards=PDF_STANDARD,
-        timestamp=generated.replace(microsecond=0),
-    )
 
 
 def guides(project: dict, release: str, generated: datetime) -> dict:

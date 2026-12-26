@@ -41,6 +41,7 @@ imports:
       within: above
       modules:
         - _io
+        - _typst
         - _working
         - _installation
         - _builds

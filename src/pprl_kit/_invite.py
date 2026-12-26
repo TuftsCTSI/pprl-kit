@@ -43,7 +43,7 @@ from . import _messages as msg
 from ._bundle import invitation_name
 from ._checks import ValidationContext
 from ._commands import FILES
-from ._guides import guide_path, guides, pdf
+from ._guides import guide_path, guides
 from ._init import new_folders, remove_folders
 from ._io import (
     OutsideWorkspaceError,
@@ -67,6 +67,7 @@ from ._shared import (
     outbox,
     present,
 )
+from ._typst import pdf
 from ._ui import ask, fail, info_block, note_user, ok_user, warn_user
 
 if TYPE_CHECKING:

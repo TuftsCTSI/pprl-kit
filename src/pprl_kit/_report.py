@@ -49,7 +49,6 @@ from ._checks import ValidationContext
 from ._commands import FILES
 from ._destroy import REPORT
 from ._diagram import lane_label
-from ._guides import TEMPLATES, pdf
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text
 from ._log import logged_runs
@@ -70,6 +69,7 @@ from ._shared import (
     paired,
     running_build,
 )
+from ._typst import TEMPLATES, pdf
 from ._ui import ok_user
 from ._wording import listed, listed_and, utc_offset
 
