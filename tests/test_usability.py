@@ -21,6 +21,8 @@ import pytest
 
 from pprl_kit import _checks, _histogram, _log, _ui, _wording, cli
 from pprl_kit import _messages as msg
+from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
+from pprl_kit._files import FILES
 from pprl_kit._io import read_csv_frame, read_text, write_csv_frame, write_text
 from pprl_kit._log import ANSI
 from pprl_kit._workspace import MARKER_NAME
@@ -402,6 +404,30 @@ class TestLayout:
         rows = [line for line in shown.splitlines() if line.strip()]
         assert len(rows) == len(msg.HELP_GROUPS) + 2, shown
         assert not re.search(r"\.(pprl|csv|yml)\b", shown), shown
+
+    @pytest.mark.parametrize("command", list(cli._COMMANDS))
+    def test_command_help(
+        self,
+        command: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Every command's help says how it is written, and names its files.
+
+        The files are those that the command reads and writes.
+        """
+        monkeypatch.chdir(tmp_path)
+        with pytest.raises(SystemExit) as e:
+            cli.main([command, "--help"])
+        assert e.value.code == 0
+        shown = capsys.readouterr().out
+        assert msg.HELP_DESCRIPTIONS[command] in shown, shown
+        assert all(label in shown for label in msg.HELP_LABELS.values()), shown
+        role_command = ROLE_COMMANDS.get(command)
+        keys = (*role_command.reads, *role_command.writes) if role_command else ()
+        for key in keys:
+            assert FILES[key].named(msg.HELP_SOME_SITE).split(".", 1)[-1] in shown, key
 
     @pytest.mark.parametrize("argv", [["--help"], ["hash", "--help"]])
     def test_help_without_color(

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pprl_kit import _messages as pprl_msg
+from pprl_kit._io import write_text
 from tests.benchmarks import report
 from tests.helpers.data import run_scenario, two_site_scenario
 from tests.helpers.output import shows
@@ -98,6 +99,112 @@ SCENARIO_MISTAKES: list[tuple[dict, str, Message]] = [
         "care_site[1].sites",
         msg.SCENARIO_UNKNOWN_SITE,
     ),
+    ({"sites": []}, "sites:", msg.SCENARIO_NO_SITES),
+    ({"outputs": []}, "outputs:", msg.SCENARIO_NO_OUTPUTS),
+    ({"measurement": []}, "measurement:", msg.SCENARIO_PERSON_ROWS_AT_TOP),
+    (
+        {"concept": [{"name": "flu", "id": i} for i in (1, 2)]},
+        "concept[2]",
+        msg.SCENARIO_NAME_TAKEN,
+    ),
+    ({"individuals": "a"}, "individuals:", msg.SCENARIO_NOT_LIST),
+    ({"individuals": ["a"]}, "individuals[1]", msg.SCENARIO_NOT_MAPPING_VALUE),
+    (
+        {"individuals": [{"source_value": name, "id": 7} for name in ("a", "b")]},
+        "individuals[2].id",
+        msg.SCENARIO_ID_TAKEN,
+    ),
+    (
+        {"individuals": [{"source_value": "a"}, {"source_value": "a"}]},
+        "individuals:",
+        msg.SCENARIO_SOURCE_VALUE_TAKEN,
+    ),
+    (_individual(zip=2118), "individuals[1].zip", msg.SCENARIO_ZIP_UNQUOTED),
+    (
+        _individual(birth_datetime="1990-01-01"),
+        "[1].birth_datetime",
+        msg.SCENARIO_BIRTH_DATETIME,
+    ),
+    (
+        _individual(sites=["site_a"], at_sites={"site_b": {"city": "Boston"}}),
+        "at_sites.site_b",
+        msg.SCENARIO_NOT_AT_SITE,
+    ),
+    (_individual(visit=[]), "[1].visit", msg.SCENARIO_VISIT_TABLE),
+    (
+        _individual(care_site=[]),
+        "[1].care_site",
+        msg.SCENARIO_SHARED_TABLE_ON_INDIVIDUAL,
+    ),
+    (
+        _individual(condition=[{"concept_id": 1}]),
+        "condition[1]",
+        msg.SCENARIO_NO_START_DATE,
+    ),
+    (
+        _individual(condition=[{"concept_id": "flu", "start_date": "2023-01-05"}]),
+        "condition[1].concept_id",
+        msg.SCENARIO_UNKNOWN_NAME,
+    ),
+    (
+        _individual(condition=[{"concept_id": 1, "start_date": "5 January"}]),
+        "condition[1].start_date",
+        msg.SCENARIO_WRONG_TYPE,
+    ),
+    (
+        _individual(
+            condition=[
+                {
+                    "concept_id": 1,
+                    "start_date": "2023-01-05",
+                    "visit": {"concept_id": i},
+                }
+                for i in (9201, 9202)
+            ]
+        ),
+        "2023-01-05",
+        msg.SCENARIO_VISIT_CONFLICT,
+    ),
+    (
+        {"person_attributes": {"race_concept_id": {"pool": []}}},
+        "race_concept_id.pool",
+        msg.SCENARIO_EMPTY_POOL,
+    ),
+    (
+        {
+            "person_attributes": {
+                "race_concept_id": {"pool": [{"value": 1, "weight": 0}]}
+            }
+        },
+        "pool[1].weight",
+        msg.SCENARIO_BAD_WEIGHT,
+    ),
+    (
+        {
+            "person_attributes": {
+                "race_concept_id": {
+                    "change_rate": 1,
+                    "pool": [{"value": 1, "weight": 1}],
+                }
+            }
+        },
+        "race_concept_id",
+        msg.SCENARIO_POOL_TOO_SMALL,
+    ),
+    (
+        {"pii": {"name": {"typos": {"rate": 0.5, "max_edits": 0}}}},
+        "typos.max_edits",
+        msg.SCENARIO_BAD_MAX_EDITS,
+    ),
+]
+# Each mistake in a scenario's files: the text of each file by name, where the
+# mistake is found, and the message.
+SCENARIO_FILE_MISTAKES: list[tuple[dict[str, str], str, Message]] = [
+    ({"1.yml": "seed: [1\n"}, "1.yml", msg.SCENARIO_NOT_YAML),
+    ({"1.yml": "seed: 1\nseed: 2\n"}, "1.yml", msg.SCENARIO_LINE_REPEATED),
+    ({"1.yml": "- seed\n"}, "1.yml", msg.SCENARIO_NOT_MAPPING),
+    ({"1.yml": "seed: 1\n", "2.yml": "seed: 2\n"}, "2.yml", msg.SCENARIO_KEY_REPEATED),
+    ({"first.yml": "seed: 1\n"}, "first.yml", msg.SCENARIO_FILE_UNNUMBERED),
 ]
 # Each mistake in a sweep's settings, in the same way.
 SWEEP_MISTAKES: list[tuple[dict, str, Message]] = [
@@ -117,6 +224,23 @@ SWEEP_MISTAKES: list[tuple[dict, str, Message]] = [
         pprl_msg.FILL_INVALID,
     ),
     ({"output": "../sweep.csv"}, "output", pprl_msg.NAME_OUTSIDE),
+    ({"workers": 0}, "is 0", msg.WORKERS_INVALID),
+]
+# Each mistake in the rows of a patient file that a sweep reads, in the same
+# way. Each row is an id, a name and a city.
+PATIENT_MISTAKES: list[tuple[list[tuple[str, str, str]], str, Message]] = [
+    ([], "patients.csv", pprl_msg.FILE_NO_ROWS),
+    (
+        [("1", "Ana Example", "Boston"), ("", "Bo Example", "Salem")],
+        "row 3",
+        msg.IDS_INVALID,
+    ),
+    (
+        [("1", "Ana Example", "Boston"), ("1", "Bo Example", "Salem")],
+        "rows 2, 3",
+        msg.DUPLICATE_IDS,
+    ),
+    ([("1", "", ""), ("2", "", "")], "rows 2, 3", msg.NO_IDENTIFIERS),
 ]
 
 
@@ -140,6 +264,46 @@ class TestTools:
         """Synth refuses a scenario with a mistake, and says where it is."""
         write_yaml(tmp_path / "synth.yml", SCENARIO | changes)
         _refused(tmp_path, "synth", where, message)
+
+    @pytest.mark.parametrize(("files", "where", "message"), SCENARIO_FILE_MISTAKES)
+    def test_scenario_file_mistakes(
+        self, tmp_path: Path, files: dict[str, str], where: str, message: Message
+    ) -> None:
+        """Synth refuses a folder with a mistake in a file, and names the file."""
+        (tmp_path / "synth.yml").mkdir()
+        for name, text in files.items():
+            write_text(tmp_path / "synth.yml" / name, text)
+        _refused(tmp_path, "synth", where, message)
+
+    @pytest.mark.parametrize(("rows", "where", "message"), PATIENT_MISTAKES)
+    def test_patient_mistakes(
+        self,
+        tmp_path: Path,
+        rows: list[tuple[str, str, str]],
+        where: str,
+        message: Message,
+    ) -> None:
+        """Sweep refuses a patient file with rows it cannot use, and names the rows."""
+        for site in SITES:
+            lines = [(SYNTH_ID, "name", "city"), *rows]
+            text = "".join(f"{','.join(line)}\n" for line in lines)
+            (tmp_path / site).mkdir()
+            write_text(tmp_path / site / "patients.csv", text)
+        fields = {name: SYNTH_FIELDS[name] for name in ("name", "city")}
+        write_yaml(
+            tmp_path / "sweep.yml",
+            {
+                "patients": [f"{site}/patients.csv" for site in SITES],
+                "patient_id": SYNTH_ID,
+                "fields": {
+                    name: field | {"share": 0.5} for name, field in fields.items()
+                },
+                "hashing": HASHING,
+                "thresholds": [0.9],
+                "assessment": False,
+            },
+        )
+        _refused(tmp_path, "sweep", where, message)
 
     def test_sweep_mistakes(self, tmp_path: Path) -> None:
         """Sweep refuses settings with a mistake, and says what it is."""
