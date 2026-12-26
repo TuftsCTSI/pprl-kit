@@ -321,17 +321,17 @@ def for_writing_together(*files: Path | str) -> Generator[None]:
     if outer is not None:
         for path in paths:
             outer.setdefault(path, None)
-        _new_folders.get().update(_missing_folders(paths))
+        _new_folders.get().update(missing_folders(paths))
         yield
         return
     staged = dict.fromkeys(paths)
-    folders = _missing_folders(paths)
+    folders = missing_folders(paths)
     tokens = _together.set(staged), _new_folders.set(folders)
     try:
         yield
     except BaseException:
         _discard(staged.values())
-        _remove_empty(folders)
+        remove_folders(folders)
         raise
     finally:
         _together.reset(tokens[0])
@@ -344,11 +344,11 @@ def for_writing_together(*files: Path | str) -> Generator[None]:
                 placed.append(file)
     except BaseException:
         _discard([*placed, *staged.values()])
-        _remove_empty(folders)
+        remove_folders(folders)
         raise
 
 
-def _missing_folders(files: Iterable[Path]) -> set[Path]:
+def missing_folders(files: Iterable[Path]) -> set[Path]:
     """Find the folders above ``files`` that do not exist yet."""
     missing = set()
     for file in files:
@@ -359,14 +359,14 @@ def _missing_folders(files: Iterable[Path]) -> set[Path]:
     return missing
 
 
-def _remove_empty(folders: set[Path]) -> None:
-    """Remove each of ``folders`` that is empty, the deepest first.
+def remove_folders(folders: Iterable[Path]) -> None:
+    """Delete each of ``folders`` that is empty, the deepest first.
 
     A folder that holds anything, or is already gone, is left as it is.
     """
     for folder in sorted(folders, key=lambda folder: len(folder.parts), reverse=True):
         with contextlib.suppress(OSError):
-            folder.rmdir()
+            remove_folder(folder)
 
 
 def _discard(paths: Iterable[Path | None]) -> None:

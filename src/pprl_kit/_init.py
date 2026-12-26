@@ -50,8 +50,9 @@ from ._commands import FILES
 from ._io import (
     OutsideWorkspaceError,
     display_name,
+    missing_folders,
     remove,
-    remove_folder,
+    remove_folders,
     rename_new,
     workspace,
 )
@@ -174,7 +175,7 @@ def _write_keys(
     bundle set. Add to ``undo`` the removal of the keys and of each folder
     made for them.
     """
-    undo.callback(remove_folders, new_folders([public]))
+    undo.callback(remove_folders, missing_folders([public]))
     _locking.write_key_pairs(
         private,
         public,
@@ -193,19 +194,6 @@ def _remove_files(paths: Iterable[Path]) -> None:
     for path in paths:
         with contextlib.suppress(OSError):
             remove(path)
-
-
-def new_folders(paths: Iterable[Path]) -> list[Path]:
-    """List the folders that writing ``paths`` would make, deepest first."""
-    made = {p: None for path in paths for p in path.parents if not p.exists()}
-    return sorted(made, key=lambda folder: len(folder.parts), reverse=True)
-
-
-def remove_folders(folders: Iterable[Path]) -> None:
-    """Delete each of ``folders`` that is empty, in order."""
-    for folder in folders:
-        with contextlib.suppress(OSError):
-            remove_folder(folder)
 
 
 def _rename_back(path: Path, renamed: Path) -> None:
