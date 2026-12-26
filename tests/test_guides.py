@@ -25,7 +25,6 @@ from pprl_kit._guides import (
     FIRST_STEPS,
     LAST_STEPS,
     PARTS,
-    TEMPLATES,
     UNINSTALL_PPRL,
     UV_COMMANDS,
     UV_INSTALL_URL,
@@ -33,7 +32,6 @@ from pprl_kit._guides import (
     guide_path,
     guide_steps,
     guides,
-    pdf,
     render,
 )
 from pprl_kit._io import read_text
@@ -62,6 +60,7 @@ from pprl_kit._shared import (
     guide_name,
     outbox,
 )
+from pprl_kit._typst import TEMPLATES, pdf
 from pprl_kit.cli import PROJECT_COMMANDS
 from tests.helpers.paths import EXAMPLES, SOURCE_ROOT
 from tests.helpers.project import as_linkage_report
