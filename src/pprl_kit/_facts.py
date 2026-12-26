@@ -10,7 +10,8 @@ change.
 
     [INFO] facts: {"participant": "site_a", "command": "hash", "release": ...}
 
-Every key the line can hold is defined once, in ``DEFINED``. The counts that
+Every key the line can hold is defined once, in ``DEFINED``, and what it holds
+of a linkage in ``Linkage``. The counts that
 two participants both log are paired once, in ``equal_counts``, for the report
 to use one when the other was not received. The line holds no identifier, no
 hash, and no text the user supplied. Names in it come from pprl or the bundle:
@@ -24,7 +25,7 @@ build as one it cannot read, as every command does with a file.
 import json
 import math
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from . import _messages as msg
 
@@ -87,11 +88,7 @@ DEFINED = {
         "and hashed nothing"
     ),
     # pprl link
-    "linkage": (
-        "the linkage summary's figures, without its wording, and the "
-        "patients at each number of sites (groups_by_sites: each group, and "
-        "each record in no group, is one patient)"
-    ),
+    "linkage": "the linkage summary's figures, without its wording (see Linkage)",
     # pprl pack
     "packed": (
         "for each table, the site's patients with rows (with_rows) and with "
@@ -134,6 +131,71 @@ DEFINED = {
         "empty for a workspace with no key, or null if its roles are unknown"
     ),
 }
+
+
+class NearMisses(TypedDict):
+    """The near misses among one site's records, at the other site of a pair.
+
+    They are records not linked to the other site, whose best score there is
+    in the part of the review band below the threshold.
+    """
+
+    sample: int  # the site's records sampled
+    in_sample: int  # the near misses among them
+    estimate: int  # the near misses among all of the site's records
+
+
+class FalsePairs(TypedDict):
+    """A rough estimate of a pair of sites' false pairs, with its 95% range.
+
+    A value is None if no number of false pairs can explain the records with
+    several candidates.
+    """
+
+    estimate: int | None
+    low: int | None
+    high: int | None
+
+
+class SitePair(TypedDict):
+    """What link found between two sites. Each dict is keyed by site."""
+
+    sites: list[str]  # the two sites, in the project's order
+    linked: int  # groups with records at both sites
+    linked_pairs: int  # candidate pairs whose records are in one group
+    weak: int  # linked pairs that score in the band, above the threshold
+    bit_correlation: float | None  # the same-secret check, or None if not checked
+    records: dict[str, int]  # every record hashed
+    candidates: dict[str, int]  # records with a candidate at the other site
+    ambiguous: dict[str, int]  # records with two or more
+    near: dict[str, NearMisses]
+    false: FalsePairs
+
+
+class RareCombinations(TypedDict):
+    """The combinations of sites that few linked groups have records at."""
+
+    combinations: int
+    groups: int  # the groups at them, together
+
+
+class Linkage(TypedDict):
+    """The linkage summary's figures: all that the data line holds of a linkage.
+
+    They are counts, estimates and scores, never a record.
+    """
+
+    threshold: float
+    review_band: list[float]  # the band's lowest and highest score
+    pairs: list[SitePair]
+    rare_combinations: RareCombinations
+    # The patients at each number of sites, from 1 to every site, keyed by
+    # that number as text. Each group is one patient, and so is each record in
+    # no group.
+    groups_by_sites: dict[str, int]
+    # How many sampled records' best scores fall in each bin, from 0 to 1, for
+    # all sites together
+    best: list[int]
 
 
 class FactsError(KeyError):
@@ -253,7 +315,8 @@ def equal_counts(facts: Mapping[str, Mapping]) -> list[tuple[tuple, tuple]]:
     """
     found = []
     for participant, known in facts.items():
-        for n, pair in enumerate(known.get("linkage", {}).get("pairs", ())):
+        linkage: Linkage | None = known.get("linkage")
+        for n, pair in enumerate(linkage["pairs"] if linkage else ()):
             found += [
                 (
                     (site, "records"),

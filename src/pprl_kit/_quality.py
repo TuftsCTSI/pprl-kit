@@ -49,11 +49,14 @@ import numpy as np
 
 from . import _encoding
 from . import _messages as msg
+from ._facts import Linkage
 from ._shared import paired
 from ._ui import info_block, note_user, ok_user, warn_user
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from ._facts import FalsePairs, NearMisses, RareCombinations, SitePair
 
 
 BIN = 0.01  # The width of each bin in a histogram of scores
@@ -69,7 +72,13 @@ SMALL = 10
 _FALSE_STEPS = 4_000
 
 
-def band(threshold: float) -> tuple:
+class Quality(Linkage):
+    """What the linkage summary shows: its figures, and the findings' wording."""
+
+    findings: list[str]
+
+
+def band(threshold: float) -> tuple[float, float]:
     """Return the range of scores around ``threshold`` that link reports on.
 
     The range extends REVIEW_BAND on either side, limited to 0 to 1.
@@ -143,7 +152,7 @@ def linked_between(groups: list, count: int) -> np.ndarray:
     return at.T @ at
 
 
-def rare_combinations(linked: list[set[int]]) -> dict:
+def rare_combinations(linked: list[set[int]]) -> RareCombinations:
     """Count the rare combinations of sites, and the groups at them.
 
     ``linked`` gives each group's datasets (see ``datasets_in``). Each group
@@ -161,7 +170,7 @@ def rare_combinations(linked: list[set[int]]) -> dict:
     return {"combinations": len(rare), "groups": sum(rare)}
 
 
-def groups_by_sites(linked: list[set[int]], sizes: list[int]) -> dict:
+def groups_by_sites(linked: list[set[int]], sizes: list[int]) -> dict[str, int]:
     """Count the patients that link found at each number of sites.
 
     ``linked`` gives each group's datasets (see ``datasets_in``), and
@@ -254,7 +263,7 @@ def _count_interval(count: float, z: float = 1.96) -> tuple:
 
 def false_estimate(
     candidates: Sequence[float], without: Sequence[float], several: float
-) -> dict:
+) -> FalsePairs:
     """Return ``false_pairs`` with an interval based on the count ``several``.
 
     A value that cannot be found is None. The interval reflects only the
@@ -278,7 +287,7 @@ def summary(
     linked: list[set[int]],
     best: dict,
     correlations: dict,
-) -> dict:
+) -> Quality:
     """Summarize what link found, as the ``quality`` that the linkage summary shows.
 
     - ``linked``: for each group, the datasets it has records from (see
@@ -295,46 +304,39 @@ def summary(
     _, (d0, d1), (r0, r1) = pairs
     d0, d1, r0, r1 = (np.asarray(a, dtype=np.int64) for a in (d0, d1, r0, r1))
     together = linked_between(groups, len(sites))
-    found = []
+    found: list[SitePair] = []
     for i, j in itertools.combinations(range(len(sites)), 2):
         between = ((w0 == i) & (w1 == j)) | ((w0 == j) & (w1 == i))
         scores = within[between]
-        pair = {
+        candidates: dict[str, int] = {}
+        ambiguous: dict[str, int] = {}
+        near: dict[str, NearMisses] = {}
+        for a, b in ((i, j), (j, i)):
+            at = ((d0 == a) & (d1 == b), r0), ((d0 == b) & (d1 == a), r1)
+            records = np.concatenate([index[mask] for mask, index in at])
+            counts = np.bincount(records, minlength=sizes[a]) if len(records) else []
+            candidates[sites[a]] = int((np.asarray(counts) >= 1).sum())
+            ambiguous[sites[a]] = int((np.asarray(counts) > 1).sum())
+            near[sites[a]] = _near_misses(best[(a, b)], (low, threshold), sizes[a])
+        with_one = [candidates[sites[i]], candidates[sites[j]]]
+        pair: SitePair = {
             "sites": [sites[i], sites[j]],
             "linked": int(together[i, j]),
             "linked_pairs": int(between.sum()),
             "weak": int((scores < high).sum()),
             "bit_correlation": correlations[i, j],
             "records": {sites[i]: sizes[i], sites[j]: sizes[j]},
-            "candidates": {},
-            "ambiguous": {},
-            "near": {},
+            "candidates": candidates,
+            "ambiguous": ambiguous,
+            "near": near,
+            "false": false_estimate(
+                with_one,
+                [sizes[i] - with_one[0], sizes[j] - with_one[1]],
+                sum(ambiguous.values()),
+            ),
         }
-        for a, b in ((i, j), (j, i)):
-            at = ((d0 == a) & (d1 == b), r0), ((d0 == b) & (d1 == a), r1)
-            records = np.concatenate([index[mask] for mask, index in at])
-            counts = np.bincount(records, minlength=sizes[a]) if len(records) else []
-            pair["candidates"][sites[a]] = int((np.asarray(counts) >= 1).sum())
-            pair["ambiguous"][sites[a]] = int((np.asarray(counts) > 1).sum())
-            sampled, scores_at, is_linked = best[(a, b)]
-            near = (~is_linked) & (scores_at >= low) & (scores_at < threshold)
-            share = sizes[a] / len(sampled) if len(sampled) else 0
-            pair["near"][sites[a]] = {
-                "sample": len(sampled),
-                "in_sample": int(near.sum()),
-                "estimate": round(int(near.sum()) * share),
-            }
-        with_one = [pair["candidates"][site] for site in pair["sites"]]
-        pair["false"] = false_estimate(
-            with_one,
-            [
-                pair["records"][site] - found_at
-                for site, found_at in paired(pair["sites"], with_one)
-            ],
-            sum(pair["ambiguous"].values()),
-        )
         found.append(pair)
-    quality = {
+    linkage: Linkage = {
         "threshold": threshold,
         "review_band": [low, high],
         "pairs": found,
@@ -344,11 +346,28 @@ def summary(
             [histogram(scores_at) for _, scores_at, _ in best.values()], axis=0
         ).tolist(),
     }
-    quality["findings"] = findings(quality)
-    return quality
+    return {**linkage, "findings": findings(linkage)}
 
 
-def findings(quality: dict) -> list:
+def _near_misses(best: tuple, scores: tuple[float, float], size: int) -> NearMisses:
+    """Count one site's near misses at another, and estimate them for all its records.
+
+    ``best`` is the site's sample, as ``summary`` takes it. A near miss
+    scores from the first of ``scores`` up to the second. The site has
+    ``size`` records.
+    """
+    sampled, scores_at, is_linked = best
+    low, threshold = scores
+    near = (~is_linked) & (scores_at >= low) & (scores_at < threshold)
+    share = size / len(sampled) if len(sampled) else 0
+    return {
+        "sample": len(sampled),
+        "in_sample": int(near.sum()),
+        "estimate": round(int(near.sum()) * share),
+    }
+
+
+def findings(quality: Linkage) -> list[str]:
     """List the findings that a linkage's ``quality`` calls for, as messages."""
     shown = []
     for pair in quality["pairs"]:
@@ -389,7 +408,7 @@ def findings(quality: dict) -> list:
     return shown
 
 
-def show_checklist(quality: dict) -> None:
+def show_checklist(quality: Quality) -> None:
     """Show the linkage summary's checklist, in the coordinator's guide's order.
 
     Link shows it inside ``logged_only``, so that it is written to the log
@@ -430,7 +449,7 @@ def show_checklist(quality: dict) -> None:
     )
 
 
-def _show_secret(pair: dict) -> None:
+def _show_secret(pair: SitePair) -> None:
     """Show what the same-secret check found for a pair of sites."""
     first, second = pair["sites"]
     correlation = pair["bit_correlation"]
@@ -450,7 +469,7 @@ def _show_secret(pair: dict) -> None:
         )
 
 
-def _show_false(pair: dict) -> None:
+def _show_false(pair: SitePair) -> None:
     """Show the estimate of false pairs for a pair of sites, with its 95% range."""
     first, second = pair["sites"]
     false = pair["false"]
@@ -469,7 +488,7 @@ def _show_false(pair: dict) -> None:
     )
 
 
-def _best_scores(quality: dict) -> tuple[str, list[tuple[str, str]]]:
+def _best_scores(quality: Linkage) -> tuple[str, list[tuple[str, str]]]:
     """Return the heading and rows of a table of best scores around the review band.
 
     Each row gives a range of scores, its count and its share. The "and up"
