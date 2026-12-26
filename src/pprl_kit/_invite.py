@@ -33,7 +33,6 @@ always the current one. ``pprl invite`` does the following:
    combination whose risk was accepted.
 """
 
-import contextlib
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -44,7 +43,6 @@ from ._bundle import invitation_name
 from ._checks import ValidationContext
 from ._commands import FILES
 from ._guides import guide_path, guides
-from ._init import new_folders, remove_folders
 from ._io import (
     OutsideWorkspaceError,
     display_name,
@@ -234,55 +232,52 @@ def _write(project: dict, settings: str, people: list[Person], folder: Path) -> 
         folder / _workspace.MARKER_NAME,
     ]
     add_work(len(made))
-    with contextlib.ExitStack() as undo:
-        undo.callback(remove_folders, new_folders(made))
-        with for_writing_together(*made):
-            signing = _locking.write_signing_key(
-                folder / _KEY,
-                {"project": project_id, "bundle_set": None, "site": None},
+    with for_writing_together(*made):
+        signing = _locking.write_signing_key(
+            folder / _KEY,
+            {"project": project_id, "bundle_set": None, "site": None},
+        )
+        advance()
+        if keys:
+            _locking.write_key_pairs(
+                {Role.SITE: keys[Role.SITE]},
+                keys[Role.COORDINATOR],
+                {
+                    "project": project_id,
+                    "bundle_set": None,
+                    "site": coordinator.site,
+                },
+                coordinator=signing,
+            )
+            advance(len(keys))
+        for path, person in invitations.items():
+            _bundle.write_invitation(
+                path,
+                {
+                    "project": {
+                        "id": project_id,
+                        "name": project["name"],
+                        "output": project["output"],
+                    },
+                    "roles": person.held,
+                    "site": person.site,
+                    "signing": signing,
+                    **(checks if person.site else {}),
+                },
             )
             advance()
-            if keys:
-                _locking.write_key_pairs(
-                    {Role.SITE: keys[Role.SITE]},
-                    keys[Role.COORDINATOR],
-                    {
-                        "project": project_id,
-                        "bundle_set": None,
-                        "site": coordinator.site,
-                    },
-                    coordinator=signing,
-                )
-                advance(len(keys))
-            for path, person in invitations.items():
-                _bundle.write_invitation(
-                    path,
-                    {
-                        "project": {
-                            "id": project_id,
-                            "name": project["name"],
-                            "output": project["output"],
-                        },
-                        "roles": person.held,
-                        "site": person.site,
-                        "signing": signing,
-                        **(checks if person.site else {}),
-                    },
-                )
-                advance()
-            for path, source in pages.items():
-                with for_writing(path, binary=True) as handle:
-                    handle.write(pdf(source, generated))
-                advance()
-            _workspace.create(
-                folder,
-                project=project_id,
-                roles=coordinator.held,
-                site=coordinator.site,
-                settings=settings,
-            )
+        for path, source in pages.items():
+            with for_writing(path, binary=True) as handle:
+                handle.write(pdf(source, generated))
             advance()
-        undo.pop_all()
+        _workspace.create(
+            folder,
+            project=project_id,
+            roles=coordinator.held,
+            site=coordinator.site,
+            settings=settings,
+        )
+        advance()
 
 
 def _made(people: list[Person]) -> list[tuple[str, str]]:
