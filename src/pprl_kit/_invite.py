@@ -41,7 +41,7 @@ from . import _bundle, _encoding, _locking, _wording, _workspace
 from . import _messages as msg
 from ._bundle import invitation_name
 from ._checks import ValidationContext
-from ._commands import FILES
+from ._files import FILES
 from ._guides import guide_path, guides
 from ._io import (
     OutsideWorkspaceError,

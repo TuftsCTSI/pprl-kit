@@ -17,7 +17,9 @@ import typst
 
 from pprl_kit import _commands
 from pprl_kit._bundle import bundle_name, invitation_name
-from pprl_kit._commands import (
+from pprl_kit._config import read_config
+from pprl_kit._diagram import lane_label
+from pprl_kit._files import (
     FILES,
     PATIENTS,
     RECEIPTS,
@@ -25,8 +27,6 @@ from pprl_kit._commands import (
     TABLES,
     receipt_name,
 )
-from pprl_kit._config import read_config
-from pprl_kit._diagram import lane_label
 from pprl_kit._guides import (
     FIRST_STEPS,
     LAST_STEPS,

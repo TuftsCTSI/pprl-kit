@@ -41,17 +41,9 @@ from typing import TYPE_CHECKING
 from . import _messages as msg
 from . import _pprl_file, _wording, _workspace
 from ._bundle import bundle_name, invitation_name
-from ._commands import (
-    FILES,
-    RECEIPTS,
-    REPORT,
-    ROLE_FILES,
-    SITE,
-    receipt_name,
-    receipt_owner,
-    workspace_bundle,
-)
+from ._commands import ROLE_FILES, workspace_bundle
 from ._config import ConfigError, read_config
+from ._files import FILES, RECEIPTS, REPORT, SITE, receipt_name, receipt_owner
 from ._io import (
     OutsideWorkspaceError,
     files_below,
@@ -85,7 +77,7 @@ from ._workspace import WorkspaceError
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from ._commands import File
+    from ._files import File
     from ._workspace import Marker
 
 

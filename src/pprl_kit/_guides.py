@@ -36,8 +36,9 @@ from typing import TYPE_CHECKING
 from . import _messages as msg
 from . import _wording
 from ._bundle import bundle_name, invitation_name
-from ._commands import FILES, RECEIPTS, REPORT, ROLE_FILES, SITE, receipt_name
+from ._commands import ROLE_FILES
 from ._diagram import draw, lane_label
+from ._files import FILES, RECEIPTS, REPORT, SITE, receipt_name
 from ._io import read_text
 from ._people import HELD_ROLES, Person, invited, project_roles, read_people, sites_of
 from ._process import LINKAGE_REPORT, MERGED_DATASET, Protocol, output_roles, protocol

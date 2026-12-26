@@ -5,8 +5,8 @@ import re
 import pytest
 
 from pprl_kit import _commands
-from pprl_kit._commands import FILES
 from pprl_kit._diagram import CARD_PADDING, bold_width, draw, lane_label
+from pprl_kit._files import FILES
 from pprl_kit._process import (
     KINDS,
     LINKAGE_REPORT,
