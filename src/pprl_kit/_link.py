@@ -42,7 +42,6 @@ from . import _messages as msg
 from ._checks import ValidationContext
 from ._inputs import (
     check_hash_files,
-    check_number_in_range,
     check_output,
     check_pprl_input,
     checked_hash_files,
@@ -53,6 +52,7 @@ from ._io import display_name, for_writing_together
 from ._log import fact
 from ._messages import Label
 from ._progress import advance, finish_progress, plan_steps, step, stoppable
+from ._settings import check_number_in_range
 from ._shared import GROUP_ID, STUDY_ID, Role, paired, present
 from ._ui import logged_only, note_user, ok_user, show
 from ._workers import worker_pool

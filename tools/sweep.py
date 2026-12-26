@@ -22,9 +22,7 @@ from pprl_kit._inputs import (
     HashFile,
     badly_written,
     check_columns,
-    check_fields,
     check_formats,
-    check_id_column,
     check_input_csv,
     check_output,
     find_unhashed,
@@ -40,7 +38,7 @@ from pprl_kit._io import (
 from pprl_kit._log import silenced
 from pprl_kit._messages import Kind, Label
 from pprl_kit._progress import finish_progress, plan_steps, progress, step, stoppable
-from pprl_kit._schema import field_shares, field_types
+from pprl_kit._schema import check_fields, check_id_column, field_shares, field_types
 from pprl_kit._shared import STUDY_ID, is_number, is_whole_number, paired
 from pprl_kit._ui import note_user, ok_user, show
 
