@@ -1,4 +1,4 @@
-"""Compile the PDF files that pprl writes, from Typst documents.
+"""Write text for Typst documents, and compile them to PDF files.
 
 A document is put together from the templates in TEMPLATES, in Typst's markup.
 """
@@ -14,6 +14,15 @@ if TYPE_CHECKING:
 TEMPLATES = Path(__file__).parent / "templates"
 # The PDF standard that every PDF file meets: PDF/A-3b, for archiving.
 PDF_STANDARD = "a-3b"
+
+
+def literal(value: object) -> str:
+    r"""Write a value as a Typst string, such as a command for a template to show.
+
+    >>> print(literal('rm -r "$(uv tool dir)"'))
+    "rm -r \"$(uv tool dir)\""
+    """
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def pdf(source: str, generated: datetime) -> bytes:
