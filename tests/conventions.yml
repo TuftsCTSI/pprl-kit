@@ -66,9 +66,9 @@ imports:
         - _diagram
 
     - name: pprl files
-      purpose: Write, read, lock and unlock pprl files.
+      purpose: Write, read, lock and unlock pprl files, and name every file.
       within: above
-      modules: [_pprl_file, _locking, _bundle]
+      modules: [_pprl_file, _locking, _bundle, _files]
 
     - name: hashes
       purpose: Encode records as hashes, compare them, and measure a linkage.

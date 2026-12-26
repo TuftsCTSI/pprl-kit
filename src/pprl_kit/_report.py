@@ -45,8 +45,8 @@ from typing import TYPE_CHECKING
 from . import _builds, _encoding, _facts, _quality
 from . import _messages as msg
 from ._checks import ValidationContext
-from ._commands import FILES, REPORT, receipt_owner
 from ._diagram import lane_label
+from ._files import FILES, REPORT, receipt_owner
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text
 from ._log import logged_runs
@@ -231,7 +231,7 @@ def _other_keys(runs: _Runs, saved: dict[str, str | None]) -> bool:
     """Tell whether a receipt's keys are not those saved for its participant.
 
     ``saved`` gives the fingerprint of each of the participant's roles' keys,
-    by runs, or None for one that could not be read. A key of a runs that
+    by role, or None for one that could not be read. A key of a role that
     the participant doesn't hold is never theirs.
     """
     return any(

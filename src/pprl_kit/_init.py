@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 from . import _bundle, _locking, _pprl_file, _wording, _workspace
 from . import _messages as msg
 from ._checks import ValidationContext
-from ._commands import FILES
+from ._files import FILES
 from ._io import (
     OutsideWorkspaceError,
     display_name,

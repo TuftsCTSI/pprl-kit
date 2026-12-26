@@ -28,9 +28,9 @@ from . import _bundle, _installation, _pprl_file, _wording
 from . import _messages as msg
 from ._checks import ValidationContext
 from ._commands import COMMANDS as ROLE_COMMANDS
-from ._commands import FILES, SITE
 from ._commands import run as run_role_command
 from ._config import run_command
+from ._files import FILES, SITE
 from ._io import confined, display_name, validated_file_path, workspace
 from ._messages import Kind, Label
 from ._progress import finish_progress, progress
@@ -52,7 +52,8 @@ from ._workspace import read as read_workspace
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from ._commands import Command, File
+    from ._commands import Command
+    from ._files import File
     from ._pprl_file import PprlFile
     from ._workspace import Marker
 

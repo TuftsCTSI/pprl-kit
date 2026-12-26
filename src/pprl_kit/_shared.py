@@ -4,7 +4,6 @@ This module holds:
 
 - the roles
 - the members and columns of each kind of file
-- the config keys that only pprl may set
 - the build that is running and the current time
 - what counts as a number, as text or as a column's name in a config
 - the base class for errors whose text is a message for the user

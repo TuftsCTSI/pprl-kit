@@ -1,6 +1,6 @@
 """Check the merge rules in project.yml, and check them against the sites' data.
 
-pprl bundles checks the rules alone, and pprl merge checks them again
+pprl invite checks the rules alone, and pprl merge checks them again
 against every site's rows (see ``TableFacts``) before it merges anything.
 """
 

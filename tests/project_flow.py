@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING
 
-from pprl_kit._commands import FILES, SITE
+from pprl_kit._files import FILES, SITE
 from pprl_kit._io import read_csv_frame, write_csv_frame
 from pprl_kit._people import project_roles, read_people, risks
 from pprl_kit._pprl_file import file_name
