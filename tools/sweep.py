@@ -235,23 +235,6 @@ def _format_best_result(best: dict) -> str:
     return _wording.supplied(f"threshold={best['threshold']}, {shares}")
 
 
-def _show_sweep_table(results: list[dict], *, assessment: bool) -> None:
-    """Show a formatted table of sweep results."""
-    threshold, matches, precision, recall = msg.SWEEP_TABLE_HEADINGS
-    header = f"{threshold:<12} {matches:<10}"
-    rule = f"{'-' * 12} {'-' * 10}"
-    if assessment:
-        header += f" {precision:<11} {recall:<10}"
-        rule += f" {'-' * 11} {'-' * 10}"
-    show(header.rstrip())
-    show(rule)
-    for row in results:
-        line = f"{row['threshold']:<12.3f} {row['matches']:<10}"
-        if assessment and "precision" in row:
-            line += f" {row['precision']:<11.2%} {row['recall']:<10.2%}"
-        show(line.rstrip())
-
-
 def _finish_sweep(count: int, out_path: Path | None) -> None:
     """Show the closing line of a sweep."""
     if out_path is None:
