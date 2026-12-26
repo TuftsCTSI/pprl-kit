@@ -37,9 +37,9 @@ versions of its ``packages``. ``install``
 was, and is null if it could not be found. It never holds a path, since the
 file is sent to others.
 
-A merged dataset file, a tables file, and a hash file that ``pprl hash``
-writes, also have members of the type ``locked``: bytes that pprl encrypted
-(see _locking), described by their name only. The header gives no rows or
+A hash file, a linkage file, a tables file and a merged dataset file also
+have members of the type ``locked``: bytes that pprl encrypted (see
+_locking), described by their name only. The header gives no rows or
 columns for them, and reading a file never loads them.
 
 ``read`` checks everything the header allows it to check, and raises
@@ -77,7 +77,7 @@ from ._shared import (
 from ._ui import add_work, advance
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator
+    from collections.abc import Generator, Iterable, Iterator, Mapping
     from typing import BinaryIO, TypeIs
 
     import pandas as pd
@@ -90,52 +90,85 @@ FIRST_LINE = (
     "PPRL/1 {kind} file, written by pprl-kit {release}. Do not open or edit it: "
     "run pprl inspect on it to see what it holds.\n"
 )
-# What each kind of file is called, in file names and in messages.
-KINDS = (
-    "invitation",
-    "bundle",
-    "private_key",
-    "public_key",
-    "prepared",
-    "hashes",
-    "tables",
-    "linkage",
-    "merged",
-)
 _LENGTH = struct.Struct(">Q")
-_REQUIRED_MEMBERS = {
-    "invitation": {Member.SETTINGS: ()},
-    "bundle": {Member.KEY: ()},
-    "private_key": {Member.KEY: ()},
-    "public_key": {Member.KEY: ()},
-    "prepared": {Member.STUDY_IDS: (), Member.NOT_HASHED: ()},
-    "hashes": {Member.HASHES: HASH_COLUMNS},
-    "tables": {Member.SEAL: ()},
-    "linkage": {Member.LINKAGE: LINKAGE_COLUMNS},
-    "merged": {Member.SEAL: ()},
-}
-# The members written as JSON.
-_JSON_MEMBERS = {
-    "invitation": {Member.SETTINGS},
-    "bundle": {Member.KEY},
-    "private_key": {Member.KEY},
-    "public_key": {Member.KEY},
-    "tables": {Member.SEAL},
-    "merged": {Member.SEAL},
-}
-# The kinds that belong to no bundle set: their header's bundle_set is null.
-UNSET_KINDS = frozenset({"invitation", "private_key", "public_key"})
-# The kinds that always belong to one site: their header names it.
-_SITE_KINDS = frozenset({"prepared", "hashes", "tables", "linkage"})
-# The kinds whose members other than the JSON ones are locked. All other
-# kinds' members are CSV.
-_LOCKED_KINDS = {"tables", "merged"}
-# The kinds whose files may be locked or not, each with the members a locked
-# file of the kind needs. A locked file's members are its seal, as JSON, and
-# its locked members.
-_LOCKABLE_KINDS = {
-    "hashes": {Member.SEAL: (), Member.HASHES: ()},
-    "linkage": {Member.SEAL: (), Member.LINKAGE: ()},
+# The types of member whose description holds only their name and type.
+_JSON = "json"
+_LOCKED = "locked"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Kind:
+    """What pprl requires of every file of one kind.
+
+    Each of ``layouts`` is a set of members that a file of the kind may have. A
+    layout maps the name of each member the file can't be used without to its
+    type: _JSON, _LOCKED, or the columns that a CSV member needs. Any other
+    member is locked if the layout has a seal, and CSV if not.
+    """
+
+    layouts: tuple[Mapping[str, str | tuple[str, ...]], ...]
+    # Whether a file belongs to a bundle set. If not, its bundle_set is null.
+    in_bundle_set: bool
+    # Whether every file belongs to one site. If not, its site may be null.
+    of_one_site: bool
+
+
+# Every kind of file, by its name in file names and headers. Messages call it by
+# its words in FILE_KINDS.
+KINDS = {
+    "invitation": Kind(
+        layouts=({Member.SETTINGS: _JSON},),
+        in_bundle_set=False,
+        of_one_site=False,
+    ),
+    "bundle": Kind(
+        layouts=({Member.KEY: _JSON},),
+        in_bundle_set=True,
+        of_one_site=False,
+    ),
+    "private_key": Kind(
+        layouts=({Member.KEY: _JSON},),
+        in_bundle_set=False,
+        of_one_site=False,
+    ),
+    "public_key": Kind(
+        layouts=({Member.KEY: _JSON},),
+        in_bundle_set=False,
+        of_one_site=False,
+    ),
+    "prepared": Kind(
+        layouts=({Member.STUDY_IDS: (), Member.NOT_HASHED: ()},),
+        in_bundle_set=True,
+        of_one_site=True,
+    ),
+    # pprl always locks a hash file and a linkage file. An unlocked one can be
+    # read, so that a command can say that it is not locked.
+    "hashes": Kind(
+        layouts=(
+            {Member.SEAL: _JSON, Member.HASHES: _LOCKED},
+            {Member.HASHES: HASH_COLUMNS},
+        ),
+        in_bundle_set=True,
+        of_one_site=True,
+    ),
+    "linkage": Kind(
+        layouts=(
+            {Member.SEAL: _JSON, Member.LINKAGE: _LOCKED},
+            {Member.LINKAGE: LINKAGE_COLUMNS},
+        ),
+        in_bundle_set=True,
+        of_one_site=True,
+    ),
+    "tables": Kind(
+        layouts=({Member.SEAL: _JSON},),
+        in_bundle_set=True,
+        of_one_site=True,
+    ),
+    "merged": Kind(
+        layouts=({Member.SEAL: _JSON},),
+        in_bundle_set=True,
+        of_one_site=False,
+    ),
 }
 # How many rows of a DataFrame member are written as CSV at a time.
 RENDER_ROWS = 50_000
@@ -537,8 +570,8 @@ def read(
     member's rows and columns as the header says. Check that this build of
     pprl wrote it, unless ``check_build`` is false. For each of ``kind``,
     ``project``, ``bundle_set`` (the bundle set) and ``site`` that is given,
-    check that the file matches it. A file of a kind in UNSET_KINDS belongs
-    to no bundle set, so ``bundle_set`` is not checked for it.
+    check that the file matches it. ``bundle_set`` is not checked for a kind of
+    file that belongs to no bundle set.
 
     ``lazy`` reads only the JSON members, for a file too large to hold in
     memory. It still checks that the file is complete. Each CSV member's
@@ -567,7 +600,7 @@ def read(
         raise PprlFileError(msg.FILE_OTHER_PROJECT(name=name))
     if (
         bundle_set is not None
-        and header["kind"] not in UNSET_KINDS
+        and KINDS[header["kind"]].in_bundle_set
         and header["bundle_set"] != bundle_set
     ):
         raise PprlFileError(msg.FILE_OTHER_SET(name=name))
@@ -735,7 +768,7 @@ def _well_formed(header: dict) -> bool:
     return (
         isinstance(header, dict)
         and set(header) == _HEADER_KEYS
-        and header["kind"] in KINDS
+        and _is_kind(header["kind"])
         and all(_is_id(header[key]) for key in ("id", "project"))
         and _is_set(header["kind"], header["bundle_set"])
         and _is_site(header["kind"], header["site"])
@@ -768,25 +801,34 @@ def _is_id(value: object) -> bool:
         return False
 
 
+def _is_kind(value: object) -> bool:
+    """Tell whether a value names a kind of file.
+
+    >>> _is_kind("hashes"), _is_kind("other"), _is_kind([])
+    (True, False, False)
+    """
+    return isinstance(value, str) and value in KINDS
+
+
 def _is_set(kind: str, value: object) -> bool:
     """Tell whether ``value`` is valid as the bundle set of a file of ``kind``.
 
-    It is null for a kind in UNSET_KINDS, and an id for every other kind.
+    It is an id for a kind that belongs to a bundle set, and null for any other.
     """
-    return value is None if kind in UNSET_KINDS else _is_id(value)
+    return _is_id(value) if KINDS[kind].in_bundle_set else value is None
 
 
 def _is_site(kind: str, value: object) -> bool:
     """Tell whether ``value`` is valid as the site of a file of ``kind``.
 
-    It is a site's name. A file of a kind not in _SITE_KINDS may belong to
-    no single site instead, and then it is None.
+    It is a site's name. A file of a kind that is not always of one site may
+    belong to no single site instead, and then it is None.
 
     >>> _is_site("hashes", "site_a"), _is_site("hashes", None), _is_site("merged", None)
     (True, False, True)
     """
     if value is None:
-        return kind not in _SITE_KINDS
+        return not KINDS[kind].of_one_site
     return is_name(value, SITE)
 
 
@@ -852,27 +894,33 @@ def _is_member(member: object) -> bool:
 
 
 def _has_its_members(kind: str, members: list[dict]) -> bool:
-    """Tell whether ``members`` have the types that a file of ``kind`` needs.
+    """Tell whether ``members`` fit one of the layouts of a file of ``kind``.
 
-    Each member must be well formed, and the file must have the members and
-    columns it can't be used without. Only a kind in _LOCKED_KINDS or
-    _LOCKABLE_KINDS has locked members, and then every member that isn't
-    JSON is locked.
+    Each member must be well formed.
     """
-    described = {member["name"]: member for member in members}
-    as_json = _JSON_MEMBERS.get(kind, ())
-    required = _REQUIRED_MEMBERS[kind]
-    locked = kind in _LOCKED_KINDS
-    if kind in _LOCKABLE_KINDS and any(m["type"] == "locked" for m in members):
-        as_json, required, locked = {Member.SEAL}, _LOCKABLE_KINDS[kind], True
-    other = "locked" if locked else "csv"
-    return all(
-        member["type"] == ("json" if member["name"] in as_json else other)
-        for member in members
-    ) and all(
-        name in described and set(columns) <= set(described[name].get("columns", ()))
-        for name, columns in required.items()
+    return any(_fits(layout, members) for layout in KINDS[kind].layouts)
+
+
+def _fits(layout: Mapping[str, str | tuple[str, ...]], members: list[dict]) -> bool:
+    """Tell whether ``members`` fit ``layout`` (see Kind).
+
+    >>> seal = {"name": "sealed key", "type": "json"}
+    >>> _fits({"sealed key": "json"}, [seal, {"name": "visits", "type": "locked"}])
+    True
+    >>> _fits({"sealed key": "json", "hashes": "locked"}, [seal])
+    False
+    """
+    other = _LOCKED if Member.SEAL in layout else ()
+    return layout.keys() <= {member["name"] for member in members} and all(
+        _is_of_type(member, layout.get(member["name"], other)) for member in members
     )
+
+
+def _is_of_type(member: dict, needed: str | tuple[str, ...]) -> bool:
+    """Tell whether ``member`` is of the type ``needed``, or a CSV with its columns."""
+    if isinstance(needed, str):
+        return member["type"] == needed
+    return member["type"] == "csv" and set(needed) <= set(member["columns"])
 
 
 def _is_lineage(inputs: object, depth: int = 1) -> bool:
@@ -892,7 +940,7 @@ def _is_input(entry: object, depth: int) -> bool:
     return (
         isinstance(entry, dict)
         and set(entry) == {"kind", "id", "site", "inputs"}
-        and entry["kind"] in KINDS
+        and _is_kind(entry["kind"])
         and _is_id(entry["id"])
         and _is_site(entry["kind"], entry["site"])
         and _is_lineage(entry["inputs"], depth + 1)

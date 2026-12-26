@@ -33,7 +33,6 @@ from pprl_kit._pprl_file import (
     TooLongError,
 )
 from pprl_kit._shared import (
-    LINKAGE_COLUMNS,
     RELEASE,
     Build,
     Member,
@@ -691,25 +690,32 @@ class TestJsonMemberSize:
 
 
 CSV_OTHER = {"name": "other", "type": "csv", "rows": 0, "columns": ["a"]}
-JSON_OTHER = {"name": "other", "type": "json"}
-# Kinds of file that need a particular member to be usable, and its type.
-NEEDED = {
-    "bundle": (Member.KEY, "json"),
-    "private_key": (Member.KEY, "json"),
-    "public_key": (Member.KEY, "json"),
-    "invitation": (Member.SETTINGS, "json"),
-    "prepared": (Member.STUDY_IDS, "csv"),
-    "hashes": (Member.HASHES, "csv"),
-    "linkage": (Member.LINKAGE, "csv"),
-    "tables": (Member.SEAL, "json"),
-    "merged": (Member.SEAL, "json"),
-}
+# Every layout of every kind of file, and every member that each one needs.
+LAYOUTS = [
+    pytest.param(kind, layout, id=f"{kind}-{n}")
+    for kind, described in KINDS.items()
+    for n, layout in enumerate(described.layouts)
+]
+NEEDED = [
+    pytest.param(kind, layout, name, id=f"{kind}-{n}-{name}")
+    for kind, described in KINDS.items()
+    for n, layout in enumerate(described.layouts)
+    for name in layout
+]
+TYPES = ("json", "locked", "csv")
 SEAL = {"name": Member.SEAL, "type": "json"}
 LOCKED = {"name": "scores", "type": "locked"}
 
 
 def _csv(name: str, columns: Sequence[str] = ("a",)) -> dict:
     return {"name": name, "type": "csv", "rows": 0, "columns": list(columns)}
+
+
+def _member(name: str, needed: str | Sequence[str]) -> dict:
+    """Describe a member of the type ``needed``, or a CSV member with its columns."""
+    if isinstance(needed, str) and needed != "csv":
+        return {"name": name, "type": needed}
+    return _csv(name) if isinstance(needed, str) else _csv(name, needed or ("a",))
 
 
 class TestMembersOfEachKind:
@@ -722,21 +728,13 @@ class TestMembersOfEachKind:
         """
         header, _parts = _valid(folder)
         header |= {"kind": kind, "members": members}
-        parts = [b"a\n" if m["type"] == "csv" else b"{}" for m in members]
+        if not KINDS[kind].in_bundle_set:
+            header["bundle_set"] = None
+        parts = [
+            ",".join(m["columns"]).encode() + b"\n" if m["type"] == "csv" else b"{}"
+            for m in members
+        ]
         return _framed(folder / "file.pprl", header, parts)
-
-    def test_locked_only_where_allowed(self, tmp_path: Path) -> None:
-        """A locked member in a kind of file that is never locked counts as damaged.
-
-        Only merged dataset files, tables files and hash files may be locked.
-        """
-        members = [_csv(Member.LINKAGE, LINKAGE_COLUMNS), LOCKED]
-        _assert_damaged(self._written(tmp_path, "linkage", members))
-
-    @pytest.mark.parametrize("kind", ["tables", "merged"])
-    def test_tables_are_locked(self, tmp_path: Path, kind: str) -> None:
-        """Every table of a tables file or a merged dataset file is a locked member."""
-        _assert_damaged(self._written(tmp_path, kind, [SEAL, _csv("scores")]))
 
     def test_locked_described_by_name(self, tmp_path: Path) -> None:
         """A locked member's description gives no rows or columns."""
@@ -754,22 +752,34 @@ class TestMembersOfEachKind:
         assert list(pprl_file.members) == [Member.SEAL]
         assert list(pprl_file.blocks(LOCKED["name"], 1)) == [b"{", b"}"]
 
-    @pytest.mark.parametrize("kind", NEEDED)
-    def test_without_its_member(self, tmp_path: Path, kind: str) -> None:
-        """A file missing the member its kind needs counts as damaged."""
-        _assert_damaged(self._written(tmp_path, kind, [CSV_OTHER]))
+    @pytest.mark.parametrize(("kind", "layout"), LAYOUTS)
+    def test_other_members(self, tmp_path: Path, kind: str, layout: dict) -> None:
+        """A file may have other members, all of one type.
 
-    @pytest.mark.parametrize("kind", NEEDED)
-    def test_member_of_the_wrong_type(self, tmp_path: Path, kind: str) -> None:
-        """Each required member must have the type pprl writes it as."""
-        name, kept = NEEDED[kind]
-        member = {"name": name, "type": "json"} if kept == "csv" else _csv(name)
-        _assert_damaged(self._written(tmp_path, kind, [member]))
+        They are locked in a file with a seal, and CSV in any other.
+        """
+        needed = [_member(name, kept) for name, kept in layout.items()]
+        _assert_reads(self._written(tmp_path, kind, needed))
+        allowed = "locked" if Member.SEAL in layout else "csv"
+        for kept in TYPES:
+            path = self._written(tmp_path, kind, [*needed, _member("other", kept)])
+            (_assert_reads if kept == allowed else _assert_damaged)(path)
 
-    def test_tables_are_csv(self, tmp_path: Path) -> None:
-        """Every table of a prepared file is a CSV member."""
-        members = [_csv(Member.STUDY_IDS), _csv(Member.NOT_HASHED), JSON_OTHER]
-        _assert_damaged(self._written(tmp_path, "prepared", members))
+    @pytest.mark.parametrize(("kind", "layout", "name"), NEEDED)
+    def test_needed_member(
+        self, tmp_path: Path, kind: str, layout: dict, name: str
+    ) -> None:
+        """A file counts as damaged if a member it needs is missing or of another type.
+
+        A file with no members at all also counts as damaged.
+        """
+        others = [_member(n, kept) for n, kept in layout.items() if n != name]
+        _assert_damaged(self._written(tmp_path, kind, others))
+        kept = layout[name] if isinstance(layout[name], str) else "csv"
+        for other in TYPES:
+            if other != kept:
+                members = [*others, _member(name, other)]
+                _assert_damaged(self._written(tmp_path, kind, members))
 
     @pytest.mark.parametrize(
         ("kind", "name", "columns"),
@@ -957,7 +967,7 @@ class TestRoundTrip:
             assert first == FIRST_LINE.format(
                 kind=header["kind"], release=header["release"]
             )
-        assert kinds == set(KINDS)
+        assert kinds == set(KINDS) == set(msg.FILE_KINDS)
 
     def test_lineage_within_the_limit(self, written: list[Path]) -> None:
         """The longest real chain of files is 5 long, ending in a merged dataset file.
