@@ -36,8 +36,8 @@ from ._wording import ESCALATES, SETTINGS, Message, begin_section, listed, liste
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-# Whose workspace it is, for each role except a site.
-_OWNERS = {
+# How a sentence names each role except a site, which it names by the site.
+ROLE_NAMES = {
     "coordinator": "the coordinator",
     "link": "the link agent",
     "merge": "the merge agent",
@@ -55,7 +55,7 @@ def owner(role: str, site: str | None = None) -> str:
     """
     if role == "site":
         return f"the {site} participant" if site else "a site participant"
-    return _OWNERS[role]
+    return ROLE_NAMES[role]
 
 
 def holder(roles: Iterable[str], site: str | None = None) -> str:
@@ -408,13 +408,6 @@ DESTROY_NOTE_MARKER = (
 DESTROY_UNKNOWN_OWNER = "an unknown role"
 DESTROY_NOTE_RELEASE = Message(_OTHER_RELEASE)
 DESTROY_NOTE_SAME_RELEASE = Message(_SAME_RELEASE)
-# Who receives what each role sends.
-SENT_TO = {
-    "link": "the link agent",
-    "merge": "the merge agent",
-    "recipient": "the recipient",
-    "coordinator": "the coordinator",
-}
 DESTROY_PROMPT = 'To delete these files, type "yes": '
 DESTROY_YES = "yes"
 DESTROYED = Message("Deleted the workspace's files.")

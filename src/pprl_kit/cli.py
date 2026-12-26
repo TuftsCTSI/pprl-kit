@@ -327,7 +327,7 @@ def _files_help(command: Command, site: str) -> tuple[str, str]:
         if file.sent_to == SITE:
             name = file.written(msg.HELP_SOME_SITE)
             return msg.HELP_WRITES["each site"](names=name)
-        role = msg.SENT_TO[file.sent_to or ""]
+        role = msg.ROLE_NAMES[file.sent_to or ""]
         return msg.HELP_WRITES["sent"](names=name, role=role)
 
     written = [FILES[key] for key in command.writes]

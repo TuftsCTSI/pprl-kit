@@ -51,6 +51,7 @@ from functools import cached_property
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
+from . import _messages as msg
 from ._shared import Role, ordered_roles, paired
 
 if TYPE_CHECKING:
@@ -92,13 +93,7 @@ def lane_label(roles: Iterable[str], site: str | None = None) -> str:
     return " / ".join(shortened)
 
 
-ROLE_WORDS = {
-    "coordinator": "the coordinator",
-    "site": "each site participant",
-    "link": "the link agent",
-    "merge": "the merge agent",
-    "recipient": "the recipient",
-}
+ROLE_WORDS = msg.ROLE_NAMES | {"site": "each site participant"}
 METHOD_WORDS = {
     "email": "by encrypted email",
     "channel": "through the pair's secure channel",
