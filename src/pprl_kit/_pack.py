@@ -147,17 +147,17 @@ def _patients(
 
 
 def pack(
-    tables: dict | None = None,
-    id_column: str | None = None,
-    prepared: str | None = None,
+    tables: dict,
+    id_column: str,
+    prepared: str,
     *,
-    exports: str | None = None,
-    patients: str | None = None,
-    linkage: str | None = None,
-    hashes: str | None = None,
-    bundle: str | None = None,
-    private_key: str | None = None,
-    output: str | None = None,
+    exports: str,
+    patients: str,
+    linkage: str,
+    hashes: str,
+    bundle: str,
+    private_key: str,
+    output: str,
     provenance: dict,
     folder: Path | str,
 ) -> int:
@@ -174,12 +174,12 @@ def pack(
         kept from each table. Its study ids member gives the study_id for
         each site id that was hashed, and its not hashed member the group id
         of every other.
-    exports : str, optional
+    exports : str
         Name of the folder that holds the site's exported tables, one CSV
         file per table, which pprl hash read. Once the tables file is
         written, pack deletes the project's tables from it, and the folder
         too if nothing else is left in it.
-    patients : str, optional
+    patients : str
         Filename of the site's patient file, which pprl hash read. Once the
         tables file is written, pack deletes it.
     linkage : str
@@ -207,10 +207,80 @@ def pack(
     int
         0 on success, 1 on validation failure.
     """
+    inputs = _checked_inputs(
+        tables,
+        id_column,
+        prepared,
+        linkage=linkage,
+        hashes=hashes,
+        bundle=bundle,
+        private_key=private_key,
+        output=output,
+        provenance=provenance,
+        folder=folder,
+    )
+    if inputs is None:
+        return 1
+    with working_files(folder) as working:
+        packed = _checked_tables(inputs, working)
+        if packed is None:
+            return 1
+        _write_tables(inputs, packed, working)
+    finish_progress()
+    ok_user(msg.WROTE_TABLES(output=display_name(inputs.out_path), id=id_column))
+    _delete_spent(
+        Path(folder),
+        tables,
+        exports=exports,
+        patients=patients,
+        made=[inputs.prepared_file.path, inputs.linkage_file.path],
+        sent=Path(folder) / hashes,
+    )
+    return 0
+
+
+@dataclass(frozen=True)
+class _Inputs:
+    """What pack works from, once every input has passed its checks.
+
+    ``group_of`` gives each of the site's ids its group id, whether or not
+    the patient was hashed. The bundle is the site's, opened. The tables
+    file goes to ``out_path``. The rows of the tables themselves are not
+    checked yet (see _checked_tables). The other values are as pack takes
+    them.
+    """
+
+    tables: dict
+    id_column: str
+    prepared_file: PprlFile
+    linkage_file: PprlFile
+    group_of: pd.Series
+    site_bundle: PprlFile
+    out_path: Path
+    provenance: dict
+
+
+def _checked_inputs(
+    tables: dict,
+    id_column: str,
+    prepared: str,
+    *,
+    linkage: str,
+    hashes: str,
+    bundle: str,
+    private_key: str,
+    output: str,
+    provenance: dict,
+    folder: Path | str,
+) -> _Inputs | None:
+    """Check every input of pack but the tables' rows, and return them.
+
+    The arguments are as pack takes them. Return None if any check fails,
+    once every problem has been shown.
+    """
     ctx = ValidationContext()
-    site = provenance["site"]
     id_ok = check_id_column(ctx, id_column)
-    tables_ok = check_site_tables(ctx, tables, id_column if id_ok else None)
+    check_site_tables(ctx, tables, id_column if id_ok else None)
     # pragma: no mutate start, the setting is named only for a name pprl never gives
     out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, folder)
     # pragma: no mutate end
@@ -221,93 +291,101 @@ def pack(
         folder,
         "prepared",
         provenance=provenance,
-        site=site,
+        site=provenance["site"],
         lazy=True,  # pragma: no mutate, only the memory it takes
     )
     linkage_file = _linkage(
         ctx, (linkage, hashes, prepared), prepared_file, folder, provenance
     )
-    secret, locked, private = unlocked_secret(
+    _secret, site_bundle, private = unlocked_secret(
         ctx, bundle, private_key, folder, provenance, agent=Role.MERGE
     )
     linkage_rows = _unlocked_linkage(ctx, linkage_file, private)
     mapping, not_hashed = _patients(ctx, prepared_file, id_column if id_ok else None)
-    group_of = _group_ids(ctx, linkage_rows, mapping, (linkage, prepared))
-    with working_files(folder) as working:
-        packed = {}
-        if tables_ok and prepared_file and not ctx.has_failures:
-            # These are None only after a failure.
-            tables, mapping = present(tables), present(mapping)
-            not_hashed = present(not_hashed)
-            id_column, group_of = present(id_column), present(group_of)
-            secret = present(secret)
-            described = prepared_file.header["members"]
-            size = sum(m["rows"] for m in described if m["name"] in tables)
-            stoppable("pack", size)
-            step(msg.STEP_REPLACING_IDS, size)
-            groups = mapping[STUDY_ID].map(group_of)
-            group_of_id = pd.Series(
-                [*groups, *not_hashed[GROUP_ID]],
-                index=[*mapping[id_column], *not_hashed[id_column]],
-                dtype=object,  # pragma: no mutate, the values are text either way
-            )
-            key_of = _person_keys(group_of_id, secret, provenance)
-            packed = _bucketed(
-                ctx, tables, prepared_file, key_of, id_column, working=working
-            )
-            if unknown := sum(table.unknown for table in packed.values()):
-                ctx.fail(
-                    Label.PREPARED_FILE,
-                    msg.PACK_UNKNOWN_PATIENTS(count=unknown, prepared=prepared),
-                )
-            step(msg.STEP_CHECKING_TABLES, sum(len(t.buckets) for t in packed.values()))
-            with_rows = _check_rules(ctx, packed, prepared_file, id_column)
-            fact(
-                "packed",
-                {
-                    name: {"with_rows": found, "without_rows": len(key_of) - found}
-                    for name, found in with_rows.items()
-                },
-            )
-        if ctx.conclude():
-            return 1
-        # These are None only after a failure, which conclude has reported.
-        id_column, out_path = present(id_column), present(out_path)
-        linkage_file, locked = present(linkage_file), present(locked)
-        prepared_file = present(prepared_file)
-
-        step(msg.STEP_SORTING, sum(t.buckets.rows for t in packed.values()))
-        compressed = {}
-        for name, table in packed.items():
-            compressed[name] = _sorted(table, working.new(), id_column)
-        step(msg.STEP_WRITING_PACKED)
-        _locking.write_for_agent(
-            out_path,
-            "tables",
-            compressed,
-            locked,
-            provenance=provenance,
-            inputs=[linkage_file],
-        )
-    finish_progress()
-    ok_user(msg.WROTE_TABLES(output=display_name(out_path), id=id_column))
-    _delete_spent(
-        Path(folder),
-        present(tables),
-        exports=exports,
-        patients=patients,
-        made=[prepared_file.path, linkage_file.path],
-        sent=Path(folder) / present(hashes),
+    group_of_study_id = _group_ids(ctx, linkage_rows, mapping, (linkage, prepared))
+    if ctx.conclude():
+        return None
+    # Any of these is None only after a failure, which conclude has reported.
+    mapping, not_hashed = present(mapping), present(not_hashed)
+    groups = mapping[STUDY_ID].map(present(group_of_study_id))
+    return _Inputs(
+        tables=tables,
+        id_column=id_column,
+        prepared_file=present(prepared_file),
+        linkage_file=present(linkage_file),
+        group_of=pd.Series(
+            [*groups, *not_hashed[GROUP_ID]],
+            index=[*mapping[id_column], *not_hashed[id_column]],
+            dtype=object,  # pragma: no mutate, the values are text either way
+        ),
+        site_bundle=present(site_bundle),
+        out_path=present(out_path),
+        provenance=provenance,
     )
-    return 0
+
+
+def _checked_tables(inputs: _Inputs, working: WorkingFiles) -> dict[str, _Table] | None:
+    """Give every row its person key, in ``working``, and check every row.
+
+    Return the _Tables by name. Return None if any check fails, once every
+    problem has been shown.
+    """
+    ctx = ValidationContext()
+    described = inputs.prepared_file.header["members"]
+    size = sum(m["rows"] for m in described if m["name"] in inputs.tables)
+    stoppable("pack", size)
+    step(msg.STEP_REPLACING_IDS, size)
+    secret = _locking.secret_of(inputs.site_bundle)
+    key_of = _person_keys(inputs.group_of, secret, inputs.provenance)
+    packed = _bucketed(ctx, inputs, key_of, working=working)
+    if unknown := sum(table.unknown for table in packed.values()):
+        prepared = display_name(inputs.prepared_file.path)
+        ctx.fail(
+            Label.PREPARED_FILE,
+            msg.PACK_UNKNOWN_PATIENTS(count=unknown, prepared=prepared),
+        )
+    step(msg.STEP_CHECKING_TABLES, sum(len(t.buckets) for t in packed.values()))
+    with_rows = _check_rules(ctx, packed, inputs.prepared_file, inputs.id_column)
+    fact(
+        "packed",
+        {
+            name: {"with_rows": found, "without_rows": len(key_of) - found}
+            for name, found in with_rows.items()
+        },
+    )
+    return None if ctx.conclude() else packed
+
+
+def _write_tables(
+    inputs: _Inputs, packed: dict[str, _Table], working: WorkingFiles
+) -> None:
+    """Sort every ``packed`` table in ``working``, and write the tables file.
+
+    It is locked to the merge agent's public key, which the site's bundle
+    holds, and names the linkage file as its input.
+    """
+    step(msg.STEP_SORTING, sum(table.buckets.rows for table in packed.values()))
+    compressed = {
+        name: _sorted(table, working.new(), inputs.id_column)
+        for name, table in packed.items()
+    }
+    step(msg.STEP_WRITING_PACKED)
+    _locking.write_for_agent(
+        inputs.out_path,
+        "tables",
+        compressed,
+        inputs.site_bundle,
+        provenance=inputs.provenance,
+        inputs=[inputs.linkage_file],
+    )
 
 
 def _delete_spent(
     folder: Path,
     tables: dict,
     *,
-    exports: str | None,
-    patients: str | None,
+    exports: str,
+    patients: str,
     made: list[Path],
     sent: Path,
 ) -> None:
@@ -320,18 +398,15 @@ def _delete_spent(
     The exports folder, and the hash file's outbox folder, are deleted too
     if they are left empty.
     """
-    exported = [folder / patients] if patients else []
-    folders = []
-    if exports:
-        exported += [folder / exports / f"{name}.csv" for name in tables]
-        folders.append(folder / exports)
-    folders.append(sent.parent)
-    delete_spent([*exported, *made, sent], folders)
+    exported = [folder / exports / f"{name}.csv" for name in tables]
+    delete_spent(
+        [folder / patients, *exported, *made, sent], [folder / exports, sent.parent]
+    )
 
 
 def _linkage(
     ctx: ValidationContext,
-    names: tuple[str | None, str | None, str | None],
+    names: tuple[str, str, str],
     prepared_file: PprlFile | None,
     folder: Path | str,
     provenance: dict,
@@ -413,7 +488,7 @@ def _group_ids(
     ctx: ValidationContext,
     rows: pd.DataFrame | None,
     mapping: pd.DataFrame | None,
-    names: tuple[str | None, str | None],
+    names: tuple[str, str],
 ) -> pd.Series | None:
     """Return each study_id's group id, from the rows of the site's linkage file.
 
@@ -468,10 +543,8 @@ class _Table:
 
 def _bucketed(
     ctx: ValidationContext,
-    tables: dict,
-    prepared_file: PprlFile,
+    inputs: _Inputs,
     key_of: pd.Series,
-    id_column: str,
     *,
     working: WorkingFiles,
 ) -> dict[str, _Table]:
@@ -480,10 +553,12 @@ def _bucketed(
     Read one chunk at a time, and count the rows whose id has no person key
     in ``key_of``, which pack refuses. The others go into buckets by person
     key range, using the same ranges for every table. Return the _Tables by
-    name. If the file does not hold the tables in ``tables`` the way pprl
+    name. If the file does not hold the project's tables the way pprl
     hash writes them, or cannot be read, record the failure in ``ctx`` and return
     an empty dict.
     """
+    tables, id_column = inputs.tables, inputs.id_column
+    prepared_file = inputs.prepared_file
     found = {name: prepared_file.member(name) for name in tables}
     described = {name: member for name, member in found.items() if member is not None}
     if len(described) != len(found) or any(
