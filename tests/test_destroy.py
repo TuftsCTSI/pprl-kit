@@ -17,7 +17,7 @@ from typing import Never
 import pytest
 import yaml
 
-from pprl_kit import _destroy, _facts, _locking, _pprl_file, _ui, _wording
+from pprl_kit import _commands, _destroy, _facts, _locking, _pprl_file, _ui, _wording
 from pprl_kit import _messages as msg
 from pprl_kit._installation import CODE
 from pprl_kit._io import read_text, write_text
@@ -92,14 +92,14 @@ class TestFinalReport:
     def test_kept_for_coordinator_only(self, tmp_path: Path, role: str) -> None:
         """The coordinator's report is kept. A site's file is listed and deleted."""
         study = _study(tmp_path, role)
-        write_text(study / _destroy.REPORT, "a report\n")
+        write_text(study / _commands.REPORT, "a report\n")
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 0, output
         kept = role == "coordinator"
-        assert (study / _destroy.REPORT).exists() == kept
+        assert (study / _commands.REPORT).exists() == kept
         assert shows(msg.DESTROY_KEPT_REPORT, output) == kept, output
         listing = output.partition(msg.DESTROY_PROMPT)[0]
-        assert (_destroy.REPORT in listing) != kept, output
+        assert (_commands.REPORT in listing) != kept, output
 
 
 class TestRefusing:
