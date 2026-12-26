@@ -23,6 +23,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Never, override
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -30,6 +31,7 @@ from pprl_kit import (
     _checks,
     _crashes,
     _encoding,
+    _facts,
     _hash,
     _link,
     _log,
@@ -913,6 +915,41 @@ class TestReadLogged:
             if line.startswith("read ") and ".pprl: " in line
         ]
         assert sorted(read) == sorted(expected)
+
+
+class TestDataLine:
+    """The line of data that ends each run's record."""
+
+    def test_round_trip(self) -> None:
+        """What a command records is read back as plain values.
+
+        A numpy number becomes a plain one, and a number that JSON cannot
+        hold becomes null.
+        """
+        facts = {
+            "command": "link",
+            "records": np.int64(4),
+            "seconds": float("nan"),
+            "steps": {"Linking": float("inf"), "Prénoms": 0.5},
+        }
+        line = f"{msg.INFO_TAG} {_facts.line(facts)}"
+        assert len(line.splitlines()) == 1, line
+        assert _facts.read(["other", line]) == {
+            "command": "link",
+            "records": 4,
+            "seconds": None,
+            "steps": {"Linking": None, "Prénoms": 0.5},
+        }
+
+    def test_undefined_key(self) -> None:
+        """A command cannot record a key that has no definition."""
+        with pytest.raises(_facts.FactsError):
+            _facts.line({"colour": "teal"})
+
+    @pytest.mark.parametrize("data", ["{", "[1, 2]", ""], ids=["cut", "list", "none"])
+    def test_damaged(self, data: str) -> None:
+        """A data line that is not a JSON object is read as no data."""
+        assert _facts.read([f"{msg.INFO_TAG} {_facts.LEAD}{data}"]) is None
 
 
 class TestWithheld:

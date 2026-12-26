@@ -1489,6 +1489,23 @@ class TestHash:
         assert not shows(msg.BUNDLE_MISSING, output), output
         assert not (folder / "outbox" / "link").exists()
 
+    def test_check_needs_own_invitation(self, project: Path) -> None:
+        """Another site's invitation, under this site's name, gives no settings.
+
+        Before the bundle arrives, pprl hash then asks for the bundle.
+        """
+        folder = project.parent / "site_a"
+        _ready_to_hash(folder)
+        invitation = folder / "site_a.invitation.pprl"
+        invitation.unlink()
+        shutil.copy(
+            project / "outbox" / "site_b" / "site_b.invitation.pprl", invitation
+        )
+        rc, output = run_in(folder, ["hash"])
+        assert rc == 1, output
+        assert shows(msg.BUNDLE_MISSING, output), output
+        assert not (folder / "outbox" / "link").exists()
+
     def test_invitations_hold_no_hashing_settings(self, project: Path) -> None:
         """A site's invitation holds what checks its exports, and nothing that hashes.
 

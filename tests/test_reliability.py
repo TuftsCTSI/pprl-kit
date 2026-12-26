@@ -865,6 +865,21 @@ class TestReliability:
         write_text(path, "new\n", replace=True)
         assert read_text(path) == "new\n"
 
+    def test_drive_without_hard_links(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """On a drive without hard links, a file is written whole, and none replaced."""
+
+        def refused(*_paths: object) -> Never:
+            raise PermissionError(errno.EPERM, "Operation not permitted")
+
+        monkeypatch.setattr("os.link", refused)
+        write_text(tmp_path / "kept.txt", "old\n")
+        with pytest.raises(FileExistsError):
+            write_text(tmp_path / "kept.txt", "new\n")
+        assert read_text(tmp_path / "kept.txt") == "old\n"
+        assert files_in(tmp_path) == ["kept.txt"], "No part of a file is left"
+
     @pytest.mark.parametrize("nested", [False, True])
     def test_new_folders_removed(self, tmp_path: Path, nested: bool) -> None:  # noqa: FBT001
         """Files written together that fail leave no folder that writing them made.

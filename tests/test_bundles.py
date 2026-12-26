@@ -92,6 +92,10 @@ PROJECT = PROJECT_SETTINGS | with_sites(SITES)
 OWN_NAMES = ["__x__", "__", *sorted(OWN_COLUMNS), *sorted(WORKING_COLUMNS)]
 
 
+# A table's settings, which a test changes
+_SCORES = {"primary_key": ["person_id", "day"], "keep": [], "columns": {}}
+
+
 def _block(project: dict, path: tuple) -> dict:
     """Return the block of ``project``'s settings at ``path``."""
     for key in path:
@@ -1263,6 +1267,41 @@ tables:
         assert f"{LONGEST_COLUMN} or fewer characters" in problems, problems
         assert shown in problems, problems
         assert "\x1b" not in problems, "Control characters are escaped"
+
+    @pytest.mark.parametrize(
+        ("changes", "message"),
+        [
+            ({"name": 2026}, msg.PROJECT_NAME_INVALID),
+            ({"tables": ["scores"]}, msg.TABLES_NOT_SETTINGS),
+            (
+                {"tables": {"scores": _SCORES | {"columns": ["score"]}}},
+                msg.COLUMNS_NOT_SETTINGS,
+            ),
+            (
+                {
+                    "tables": {
+                        "scores": {
+                            "primary_key": ["person_id"],
+                            "keep": [],
+                            "partition_by": "kind",
+                            "partitions": {"a": {"columns": {}}},
+                        }
+                    }
+                },
+                msg.PARTITION_BY_NOT_IN_KEY,
+            ),
+        ],
+        ids=["name", "tables", "columns", "partition_by"],
+    )
+    def test_settings_of_another_form(
+        self, tmp_path: Path, changes: dict, message: Message
+    ) -> None:
+        """Pprl invite refuses a setting written in another form, and says which."""
+        rc, output = _invite(tmp_path, PROJECT | changes)
+        assert rc == 1, output
+        assert shows(message, output), output
+        assert not style_problems(output, rejected=True), output
+        assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
     @staticmethod
     def _contact(place: str, text: str) -> dict:
