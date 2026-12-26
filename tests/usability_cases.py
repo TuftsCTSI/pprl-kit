@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 import yaml
 
-from pprl_kit import _bundle, _locking, _pprl_file
+from pprl_kit import _coordinator_files, _locking, _pprl_file
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import RECORD_SALT_LENGTH_MAX
 from pprl_kit._io import read_strings_csv, read_text
@@ -1413,10 +1413,10 @@ def _replaced(path: Path) -> bytes:
     contents = read_test_bundle(path, site)
     contents["bundle_set"] = OTHER_SET
     public = path.parent / "outbox" / "coordinator" / f"{site}.public_key.pprl"
-    _bundle.write(
+    _coordinator_files.write(
         staged,
         [
-            _bundle.Part(
+            _coordinator_files.Part(
                 contents,
                 site_key(),
                 _locking.role_key(_pprl_file.read(public), "site"),
@@ -1433,9 +1433,13 @@ def _forged(path: Path) -> bytes:
     """Rewrite a site's bundle's bytes, as anyone with its public key could."""
     contents = read_test_bundle(path, "site_a")
     staged = path.with_name("forged.tmp")
-    _bundle.write(
+    _coordinator_files.write(
         staged,
-        [_bundle.Part(contents, site_key("0" * 64), owner_key_files("site_a")[1])],
+        [
+            _coordinator_files.Part(
+                contents, site_key("0" * 64), owner_key_files("site_a")[1]
+            )
+        ],
         signing_file=coordinator_key_file(bytes([9]) * 32),
     )
     data = staged.read_bytes()
@@ -1517,7 +1521,11 @@ def _bundle_bytes(folder: Path) -> bytes:
 
     The coordinator's workspace has no bundle, so it uses a site's.
     """
-    bundles = [p for p in Path(folder).glob("*.pprl") if _bundle.is_bundle_name(p.name)]
+    bundles = [
+        p
+        for p in Path(folder).glob("*.pprl")
+        if _coordinator_files.is_bundle_name(p.name)
+    ]
     if bundles:
         return bundles[0].read_bytes()
     staged = Path(folder) / ".staged.pprl"
@@ -1533,10 +1541,10 @@ def _bundle_bytes(folder: Path) -> bytes:
         "sites": list(SITES),
         "tables": MERGE_TABLES,
     }
-    _bundle.write(
+    _coordinator_files.write(
         staged,
         [
-            _bundle.Part(
+            _coordinator_files.Part(
                 merge, {"public": other_public_key()}, owner_key_files("merge")[1]
             )
         ],

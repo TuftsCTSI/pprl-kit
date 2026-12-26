@@ -35,8 +35,8 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _wording
-from ._bundle import bundle_name, invitation_name
 from ._commands import ROLE_FILES
+from ._coordinator_files import bundle_name, invitation_name
 from ._diagram import draw, lane_label
 from ._files import FILES, RECEIPTS, REPORT, SITE, receipt_name
 from ._io import read_text

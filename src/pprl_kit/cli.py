@@ -24,7 +24,7 @@ import argcomplete
 import yaml
 from colorama import Fore, Style
 
-from . import _bundle, _installation, _pprl_file, _wording
+from . import _coordinator_files, _installation, _pprl_file, _wording
 from . import _messages as msg
 from ._checks import ValidationContext
 from ._commands import COMMANDS as ROLE_COMMANDS
@@ -148,7 +148,11 @@ def _show_settings(settings: dict) -> None:
     for key, value in settings.items():
         text = yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
         for line in text.splitlines():
-            show(_wording.supplied(line) if key in _bundle.HASHING_KEYS else line)
+            show(
+                _wording.supplied(line)
+                if key in _coordinator_files.HASHING_KEYS
+                else line
+            )
 
 
 def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
@@ -647,10 +651,10 @@ def _run_project_command(
         raise AssertionError
     if args.command == "bundles":
         with progress("bundles", ((msg.STEP_WRITING_BUNDLES, 1),)):
-            from . import _project  # noqa: PLC0415 (loads pandas)
+            from . import _bundles  # noqa: PLC0415 (loads pandas)
 
             return run_command(
-                _project.write_bundles, {"marker": marker, "folder": folder}
+                _bundles.write_bundles, {"marker": marker, "folder": folder}
             )
     with progress("report", ((msg.STEP_WRITING_REPORT, 1),)):
         from . import _report  # noqa: PLC0415 (loads pandas)

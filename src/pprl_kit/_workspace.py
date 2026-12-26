@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from . import _builds, _bundle, _system
+from . import _builds, _coordinator_files, _system
 from . import _messages as msg
 from ._installation import CODE
 from ._io import YamlParseError, YamlRepeatedKeyError, for_writing, load_yaml
@@ -126,7 +126,7 @@ class Marker:
         """
         if self.roles == (Role.COORDINATOR,):
             return None
-        return _bundle.bundle_name(self.name)
+        return _coordinator_files.bundle_name(self.name)
 
 
 def _problem(roles: object, site: object, settings: object) -> str | None:

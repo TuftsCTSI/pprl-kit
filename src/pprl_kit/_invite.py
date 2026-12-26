@@ -37,10 +37,10 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from . import _bundle, _encoding, _locking, _wording, _workspace
+from . import _coordinator_files, _encoding, _locking, _wording, _workspace
 from . import _messages as msg
-from ._bundle import invitation_name
 from ._checks import ValidationContext
+from ._coordinator_files import invitation_name
 from ._files import FILES
 from ._guides import guide_path, guides
 from ._io import (
@@ -251,7 +251,7 @@ def _write(project: dict, settings: str, people: list[Person], folder: Path) -> 
             )
             advance(len(keys))
         for path, person in invitations.items():
-            _bundle.write_invitation(
+            _coordinator_files.write_invitation(
                 path,
                 {
                     "project": {

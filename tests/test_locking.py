@@ -39,9 +39,9 @@ from cryptography.hazmat.primitives.hpke import (
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from pprl_kit import _bundle, _io, _locking, _pprl_file, _working, _workspace
+from pprl_kit import _coordinator_files, _io, _locking, _pprl_file, _working, _workspace
 from pprl_kit import _messages as msg
-from pprl_kit._inputs import SECRET_LENGTH
+from pprl_kit._bundles import SECRET_LENGTH
 from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._pprl_file import PprlFile, PprlFileError, file_name
 from pprl_kit._shared import GROUP_ID, PERSON_KEY, STUDY_ID, Member, Role, present
@@ -122,7 +122,7 @@ if TYPE_CHECKING:
 # The id of a different project, or of a different bundle set.
 OTHER_ID = "11111111-1111-4111-8111-111111111111"
 # The name of the merge agent's bundle, which holds the recipient's public key.
-MERGE_BUNDLE = _bundle.bundle_name("merge")
+MERGE_BUNDLE = _coordinator_files.bundle_name("merge")
 
 
 def _key_pair(folder: Path, site: str = "site_a") -> tuple[PprlFile, PprlFile]:
@@ -292,7 +292,7 @@ class TestLocking:
                 key["signature"] = other["signature"]
         write_again(bundle.path, {Member.KEY: key}, bundle.header)
         with pytest.raises(PprlFileError) as problem:
-            _bundle.read(bundle.path, private, "site")
+            _coordinator_files.read(bundle.path, private, "site")
         assert shows(msg.BUNDLE_NOT_SIGNED, str(problem.value))
 
     @pytest.mark.parametrize("value", ["not hexadecimal", "00", None], ids=str)
@@ -448,8 +448,8 @@ class TestLocking:
         _pprl_file.write(
             path, "bundle", {Member.KEY: sealed}, provenance=provenance("site_a")
         )
-        with pytest.raises(_bundle.BundleError) as problem:
-            _bundle.read(path, private, "site")
+        with pytest.raises(_coordinator_files.BundleError) as problem:
+            _coordinator_files.read(path, private, "site")
         assert str(problem.value) == msg.BUNDLE_REASONS["not a bundle"]()
 
     def test_signing_key_pair(self, tmp_path: Path) -> None:
@@ -1564,17 +1564,17 @@ class TestHash:
         folder = _received(project, "site_a")
         _ready_to_hash(folder)
         path = folder / "site_a.bundle.pprl"
-        contents = _bundle.read(
+        contents = _coordinator_files.read(
             path, _pprl_file.read(folder / "site_a.private_key.pprl"), "site"
         )
         path.unlink()
         link_key = _pprl_file.read(project / "link.public_key.pprl")
         own = link_key.members[Member.KEY]["link"]["public"]
         forger = coordinator_key_file(os.urandom(32))
-        _bundle.write(
+        _coordinator_files.write(
             path,
             [
-                _bundle.Part(
+                _coordinator_files.Part(
                     contents,
                     {"secret": "0" * SECRET_LENGTH, "link": own, "merge": own},
                     _locking.role_key(
@@ -1586,7 +1586,7 @@ class TestHash:
         )
         invitation = folder / "site_a.invitation.pprl"
         invitation.unlink()
-        _bundle.write_invitation(
+        _coordinator_files.write_invitation(
             invitation,
             contents
             | {"roles": ["site"], "signing": _locking.public_signing_key(forger)},
@@ -2869,8 +2869,8 @@ class TestCombinedBundle:
         """A bundle with no part for a role is refused for that role."""
         folder = _combined(tmp_path, ("merge", "recipient"))
         path = folder / "merge.bundle.pprl"
-        with pytest.raises(_bundle.BundleError) as problem:
-            _bundle.read(
+        with pytest.raises(_coordinator_files.BundleError) as problem:
+            _coordinator_files.read(
                 path, _pprl_file.read(folder / "merge.private_key.pprl"), "link"
             )
         assert str(problem.value) == msg.BUNDLE_REASONS["other workspace"]()

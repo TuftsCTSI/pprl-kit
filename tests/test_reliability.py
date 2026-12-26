@@ -981,7 +981,6 @@ class TestReliability:
             path.unlink()
         before = files_in(tmp_path)
         stray = written[-1]
-        module = f"pprl_kit._{'invite' if command == 'invite' else 'project'}"
         advanced = _progress.advance
 
         def written_meanwhile(count: float = 1) -> None:
@@ -990,7 +989,7 @@ class TestReliability:
                 stray.write_bytes(b"left here")
 
         with monkeypatch.context() as patched:
-            patched.setattr(f"{module}.advance", written_meanwhile)
+            patched.setattr(f"pprl_kit._{command}.advance", written_meanwhile)
             rc, output = run_in(tmp_path, [command])
         assert rc == 1, output
         assert shows(msg.OUTPUT_EXISTS, output), output

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 import yaml
 
-from pprl_kit import _bundle, _locking, _pprl_file, _project
+from pprl_kit import _coordinator_files, _locking, _pprl_file, _project
 from pprl_kit._config import fingerprint
 from pprl_kit._io import read_text
 from pprl_kit._pprl_file import file_name
@@ -130,8 +130,8 @@ def write_invitations(folder: Path, sites: Sequence[str] = SITES) -> None:
     }
     for owner in (*sites, *SITELESS_ROLES):
         role, site = (owner, None) if owner in SITELESS_ROLES else ("site", owner)
-        _bundle.write_invitation(
-            Path(folder) / "outbox" / owner / _bundle.invitation_name(owner),
+        _coordinator_files.write_invitation(
+            Path(folder) / "outbox" / owner / _coordinator_files.invitation_name(owner),
             {
                 "project": {
                     "id": TEST_PROJECT,

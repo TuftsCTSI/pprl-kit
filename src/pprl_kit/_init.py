@@ -43,7 +43,7 @@ with its status.
 import contextlib
 from typing import TYPE_CHECKING
 
-from . import _bundle, _locking, _pprl_file, _wording, _workspace
+from . import _coordinator_files, _locking, _pprl_file, _wording, _workspace
 from . import _messages as msg
 from ._checks import ValidationContext
 from ._files import FILES
@@ -99,7 +99,7 @@ def _files(roles: tuple[Role, ...], site: str | None, statuses: dict) -> None:
     keys = _private_keys(roles, site)
     lines = []
     if Role.COORDINATOR not in roles:
-        lines.append((_bundle.invitation_name(name), "invitation"))
+        lines.append((_coordinator_files.invitation_name(name), "invitation"))
     lines += [(key, "private_key") for key in keys.values()]
     if any(role in KEY_ROLES for role in roles):
         lines.append((FILES["public_key"].written(name, roles), "public_key"))
@@ -214,7 +214,9 @@ def _create(command_line: str, invitation: dict, path: Path) -> int:
     name = participant_name(roles, site)
     private = {role: folder / key for role, key in _private_keys(roles, site).items()}
     public = folder / FILES["public_key"].written(name)
-    move, statuses["invitation"] = _renaming(path, _bundle.invitation_name(name))
+    move, statuses["invitation"] = _renaming(
+        path, _coordinator_files.invitation_name(name)
+    )
     marker = folder / _workspace.MARKER_NAME
     if _any_exist([*private.values(), public, *(move[1:] if move else ()), marker]):
         return 1
@@ -248,7 +250,9 @@ def _not_one(folder: Path, found: list[Path]) -> str:
     if found:
         names = _wording.listed(_wording.supplied(path.name) for path in found)
         return msg.INIT_SEVERAL_INVITATIONS(count=len(found), names=names)
-    if any(_bundle.is_bundle_name(path.name) for path in folder.glob("*.pprl")):
+    if any(
+        _coordinator_files.is_bundle_name(path.name) for path in folder.glob("*.pprl")
+    ):
         return msg.INIT_BUNDLE_FIRST()
     return msg.INIT_NO_INVITATION()
 
@@ -268,10 +272,10 @@ def init(command_line: str) -> int:
         return fail(_not_one(folder, found))
     path = found[0]
     try:
-        invitation = _bundle.read_invitation(path)
+        invitation = _coordinator_files.read_invitation(path)
     except FileNotFoundError:  # The invitation was removed after it was found.
         return fail(msg.INIT_NO_INVITATION())
-    except _bundle.BundleError as e:
+    except _coordinator_files.BundleError as e:
         return fail(
             msg.INIT_INVITATION_UNUSABLE(
                 name=_wording.supplied(path.name), reason=str(e)

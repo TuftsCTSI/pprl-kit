@@ -16,6 +16,7 @@ import pandas as pd
 
 from pprl_kit import _encoding, _hash, _link, _system, _wording
 from pprl_kit import _messages as pprl_msg
+from pprl_kit._bundles import new_secret
 from pprl_kit._checks import ValidationContext
 from pprl_kit._config import load_config
 from pprl_kit._inputs import (
@@ -26,7 +27,6 @@ from pprl_kit._inputs import (
     check_input_csv,
     check_output,
     find_unhashed,
-    new_secret,
     prepared_fields,
 )
 from pprl_kit._io import (

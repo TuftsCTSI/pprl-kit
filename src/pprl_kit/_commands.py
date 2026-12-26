@@ -73,7 +73,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import _bundle, _pprl_file, _wording
+from . import _coordinator_files, _pprl_file, _wording
 from . import _messages as msg
 from ._config import run_command
 from ._files import FILES, PATIENTS, TABLES, site_files
@@ -135,10 +135,10 @@ def workspace_bundle(
         raise WorkspaceError(msg.BUNDLE_MISSING(name=name))
     try:
         private = _private_key(folder / private_name, marker)
-        bundle = _bundle.read(folder / name, private, role)
+        bundle = _coordinator_files.read(folder / name, private, role)
     except FileNotFoundError:  # The bundle was removed after it was found.
         raise WorkspaceError(msg.BUNDLE_MISSING(name=name)) from None
-    except _bundle.BundleError as e:
+    except _coordinator_files.BundleError as e:
         raise WorkspaceError(msg.BUNDLE_UNUSABLE(name=name, reason=str(e))) from None
     except _pprl_file.PprlFileError as e:
         raise WorkspaceError(str(e)) from None
@@ -198,10 +198,10 @@ def invitation_settings(marker: Marker, folder: Path) -> dict:
     """
     name = marker.bundle_name
     missing = WorkspaceError(msg.BUNDLE_MISSING(name=name))
-    path = folder / _bundle.invitation_name(marker.name)
+    path = folder / _coordinator_files.invitation_name(marker.name)
     try:
-        invitation = _bundle.read_invitation(path)
-    except FileNotFoundError, _bundle.BundleError, _pprl_file.PprlFileError:
+        invitation = _coordinator_files.read_invitation(path)
+    except FileNotFoundError, _coordinator_files.BundleError, _pprl_file.PprlFileError:
         raise missing from None
     if (
         invitation["project"]["id"] != marker.project
@@ -250,7 +250,7 @@ def _bundle_file(bundle: dict, held: Sequence[str]) -> str:
 
     It is named for the workspace's participant, who holds the roles ``held``.
     """
-    return _bundle.bundle_name(participant_name(held, bundle.get("site")))
+    return _coordinator_files.bundle_name(participant_name(held, bundle.get("site")))
 
 
 def _own(key: str, bundle: dict) -> str:
@@ -485,7 +485,7 @@ def _role_files(role: str) -> RoleFiles:
 
 
 # The files of each role that runs commands on data.
-ROLE_FILES = {role: _role_files(role) for role in _bundle.ROLE_KEYS}
+ROLE_FILES = {role: _role_files(role) for role in _coordinator_files.ROLE_KEYS}
 
 
 def other_bundles(marker: Marker, folder: Path) -> list:
@@ -498,7 +498,8 @@ def other_bundles(marker: Marker, folder: Path) -> list:
     return sorted(
         p.relative_to(folder).as_posix()
         for p in found
-        if _bundle.is_bundle_name(p.name) and p.relative_to(folder).as_posix() != own
+        if _coordinator_files.is_bundle_name(p.name)
+        and p.relative_to(folder).as_posix() != own
     )
 
 

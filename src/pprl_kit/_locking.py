@@ -65,8 +65,8 @@ A bundle has a part for each role of its participant. Its ``locked`` holds
 each part's HPKE seal, by role, locked to that role's public key. Each part
 is sealed as if a different person held the role, so one role's private key
 opens its own part and no other. A part's seal holds its contents, as JSON:
-the ``settings`` (see _bundle) and, once opened, a ``key`` member of its
-own:
+the ``settings`` (see _coordinator_files) and, once opened, a ``key`` member
+of its own:
 
     site_a        {"secret": "...", "link": "...", "merge": "..."}
     link          {"site_a": "...", "site_b": "..."}

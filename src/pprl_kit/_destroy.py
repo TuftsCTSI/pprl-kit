@@ -40,9 +40,9 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _pprl_file, _wording, _workspace
-from ._bundle import bundle_name, invitation_name
 from ._commands import ROLE_FILES, workspace_bundle
 from ._config import ConfigError, read_config
+from ._coordinator_files import bundle_name, invitation_name
 from ._files import FILES, RECEIPTS, REPORT, SITE, receipt_name, receipt_owner
 from ._io import (
     OutsideWorkspaceError,

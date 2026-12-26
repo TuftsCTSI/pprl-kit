@@ -6,7 +6,6 @@ returns what it checked (a path, a DataFrame or a value), or None if the
 check failed. The wording comes from the message catalog.
 """
 
-import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -327,25 +326,6 @@ def badly_written(ids: pd.Series) -> pd.Series:
     """
     stripped = ids.str.strip()
     return (stripped == "") | (ids != stripped)
-
-
-# ---------------------------------------------------------------------------
-# The secret
-# ---------------------------------------------------------------------------
-
-
-# If hashes leak, the secret is the only thing that stops someone from hashing
-# guessed values and comparing. It is 32 random bytes, written in hexadecimal.
-SECRET_LENGTH = 64
-
-
-def new_secret() -> str:
-    """Make a new random secret to hash with.
-
-    >>> len(new_secret()) == SECRET_LENGTH
-    True
-    """
-    return secrets.token_hex(SECRET_LENGTH // 2)  # pragma: no mutate, 32 by default
 
 
 # ---------------------------------------------------------------------------
