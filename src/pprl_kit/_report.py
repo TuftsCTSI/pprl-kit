@@ -380,6 +380,16 @@ def _table(columns: str, header: list[str], rows: list[list[str]], **extra: str)
     return "\n".join(lines)
 
 
+def _heading(name: str) -> str:
+    """Write the heading ``name`` of a table's column (see msg.REPORT_HEADINGS)."""
+    return f"[{msg.REPORT_HEADINGS[name]}]"
+
+
+def _headings(*names: str) -> list[str]:
+    """Write the headings ``names`` of a table's columns."""
+    return [_heading(name) for name in names]
+
+
 def _fine(body: str) -> str:
     return f"#fine[{body}]"
 
@@ -441,9 +451,10 @@ def _kept(data: _Data, cells: _Cells) -> str:
     tables = list(data.project.get("tables") or {})
     rules = {t: (data.project["tables"][t] or {}).get("keep") or [] for t in tables}
     most = max((len(r) for r in rules.values()), default=0)
-    header = ["[Table]", "[Site]", "[Rows read]", "[Kept]"]
+    header = _headings("table", "site", "rows_read", "kept")
     header += [
-        "[Left out by rule 1]" if n == 0 else f"[by rule {n + 1}]" for n in range(most)
+        f"[{msg.REPORT_LEFT_OUT(n=n + 1) if n else msg.REPORT_LEFT_OUT_FIRST}]"
+        for n in range(most)
     ]
     rows = []
     for table in tables:
@@ -466,7 +477,7 @@ def _kept(data: _Data, cells: _Cells) -> str:
         for n, rule in enumerate(rules[table], 1)
     ]
     parts = [
-        "Rows in each site's export, and the rows each of the table's rules left out.",
+        msg.REPORT_NOTES["kept"],
         _table(
             f"(auto, auto, {', '.join(['1fr'] * (2 + most))})",
             header,
@@ -475,11 +486,11 @@ def _kept(data: _Data, cells: _Cells) -> str:
         ),
     ]
     if described:
-        parts.append(_fine("Rules: " + "; ".join(described) + "."))
+        parts.append(_fine(msg.REPORT_RULES(rules="; ".join(described))))
     parts.append(
         _table(
             "(auto, 1fr)",
-            ["[Site]", "[Patients in the kept rows]"],
+            _headings("site", "cohort"),
             [[_literal(s), cells.count((s, "cohort"))] for s in data.sites],
         )
     )
@@ -507,7 +518,7 @@ def _patients(data: _Data, cells: _Cells) -> str:
                 *(cells.count(name) for name in names),
             ]
         )
-    header = ["[Site]", "[Patients]", "[To hash]", "[Not hashed]", "[Share]"]
+    header = _headings("site", "patients", "to_hash", "not_hashed", "share")
     return _table(
         "(auto, 1fr, 1fr, 1fr, auto, 1fr, 1fr, 1fr)",
         [*header, *(f"[{reason}]" for reason in reasons.values())],
@@ -528,7 +539,7 @@ def _hash(data: _Data, cells: _Cells) -> str:
             cells.count(_records(data, cells)),
         ]
     )
-    return _table("(auto, 1fr)", ["[Site]", "[Records hashed]"], rows)
+    return _table("(auto, 1fr)", _headings("site", "records"), rows)
 
 
 def _same_secret(pair: _facts.SitePair) -> str:
@@ -589,35 +600,31 @@ def _link(data: _Data, cells: _Cells) -> str:
     threshold = float(linkage["threshold"])
     low, high = (float(edge) for edge in linkage["review_band"])
     parts = [
-        (
-            "Records linked between each pair of sites, at a threshold of "
-            f"{threshold:.2f}."
-        ),
+        msg.REPORT_LINKED(threshold=threshold),
         _table(
             "(auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr, auto)",
-            [
-                "[Sites]",
-                "[Linked]",
-                "[Share of smaller site]",
-                "[Weak pairs]",
-                "[Share]",
-                "[Near misses (est.)]",
-                "[False pairs (est.)]",
-                "[Same secret]",
-            ],
+            _headings(
+                "sites",
+                "linked",
+                "smaller_share",
+                "weak",
+                "share",
+                "near",
+                "false",
+                "same_secret",
+            ),
             rows,
         ),
         _fine(
-            "Share of smaller site: "
-            f"limit, none or above {_quality.MOST_LINKED:.0%}. "
-            f"Weak pairs: linked pairs scoring {threshold:.2f} to {high:.2f}, "
-            "and their share of linked pairs; limit, above "
-            f"{_quality.MOSTLY_WEAK:.0%}. Near misses: records not linked that "
-            f"scored {low:.2f} to {threshold:.2f}, estimated from a sample. "
-            f"False pairs: limit, above {_quality.MANY_FALSE:.0%} of linked pairs. "
-            "Same secret: limit, a bit correlation below "
-            f"{_encoding.SAME_SECRET:.2f}, which salted or folded hashes can also "
-            "cause."
+            msg.REPORT_LINK_LIMITS(
+                most=_quality.MOST_LINKED,
+                threshold=threshold,
+                low=low,
+                high=high,
+                weak=_quality.MOSTLY_WEAK,
+                false=_quality.MANY_FALSE,
+                same=_encoding.SAME_SECRET,
+            )
         ),
     ]
     by_sites = list(linkage["groups_by_sites"])
@@ -633,7 +640,7 @@ def _link(data: _Data, cells: _Cells) -> str:
     ]
     rows.append([_literal(msg.REPORT_TOTAL), cells.count(found), "[]"])
     parts.append(
-        _table("(auto, 1fr, 1fr)", ["[Found at]", "[Patients]", "[Share]"], rows)
+        _table("(auto, 1fr, 1fr)", _headings("found_at", "patients", "share"), rows)
     )
     rare = (*summary, "rare_combinations")
     parts.append(
@@ -647,8 +654,8 @@ def _link(data: _Data, cells: _Cells) -> str:
     )
     parts.append(
         "#block(breakable: false)[\n"
-        "*Best scores.* Each sampled record's best score at each other site. "
-        f"Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}.\n\n"
+        f"*{msg.REPORT_BEST_SCORES}* "
+        f"{msg.REPORT_BEST_SCORES_NOTE(threshold=threshold, low=low, high=high)}\n\n"
         f"#histogram({_literal(histogram_svg(linkage))})\n]"
     )
     return "\n\n".join(parts)
@@ -670,15 +677,10 @@ def _pack(data: _Data, cells: _Cells) -> str:
             )
     return "\n\n".join(
         [
-            "Each site's patients, hashed or not, with and without rows in each table.",
+            msg.REPORT_NOTES["pack"],
             _table(
                 "(auto, auto, 1fr, 1fr)",
-                [
-                    "[Table]",
-                    "[Site]",
-                    "[Patients with rows]",
-                    "[Patients without rows]",
-                ],
+                _headings("table", "site", "with_rows", "without_rows"),
                 rows,
                 align="(x, _) => if x <= 1 { left } else { right }",
             ),
@@ -735,11 +737,9 @@ def _merge(data: _Data, cells: _Cells) -> str:
         _table(
             f"(auto, auto, {', '.join(['1fr'] * (len(data.sites) + 2))})",
             [
-                "[Table]",
-                "[Part]",
-                *(f"[Rows from {_text(s)}]" for s in data.sites),
-                "[Rows merged]",
-                "[Patients]",
+                *_headings("table", "part"),
+                *(f"[{msg.REPORT_ROWS_OF_SITE(site=_text(s))}]" for s in data.sites),
+                *_headings("rows_merged", "patients"),
             ],
             rows,
             align="(x, _) => if x <= 1 { left } else { right }",
@@ -749,19 +749,13 @@ def _merge(data: _Data, cells: _Cells) -> str:
         found.append(
             _table(
                 "(auto, auto, auto, 1fr, auto)",
-                [
-                    "[Table]",
-                    "[Part]",
-                    "[Column]",
-                    "[Rows where sites differed]",
-                    "[Decided by]",
-                ],
+                _headings("table", "part", "column", "differed", "decided"),
                 conflicts,
                 align="(x, _) => if x == 3 { right } else { left }",
             )
         )
     else:
-        found.append("No merged row had values that differed between sites.")
+        found.append(msg.REPORT_NOTES["no_conflicts"])
     return "\n\n".join(found)
 
 
@@ -782,14 +776,11 @@ def _merged(data: _Data, cells: _Cells) -> str:
         ]
         rows.append([_literal(msg.REPORT_TOTAL), cells.count(people), "[]"])
         parts.append(
-            _table("(auto, 1fr, 1fr)", ["[Rows from]", "[Patients]", "[Share]"], rows)
-        )
-        parts.append(
-            _fine(
-                "Each patient who was not hashed counts as a patient of their own at "
-                "one site, so there can be more patients here than linking found."
+            _table(
+                "(auto, 1fr, 1fr)", _headings("rows_from", "patients", "share"), rows
             )
         )
+        parts.append(_fine(msg.REPORT_NOTES["merged"]))
     else:
         parts.append(_not_received(data, Role.MERGE))
     tables = data.of(Role.RECIPIENT).get("tables")
@@ -799,7 +790,7 @@ def _merged(data: _Data, cells: _Cells) -> str:
         parts.append(
             _table(
                 "(auto, 1fr)",
-                ["[Table]", "[Rows unpacked]"],
+                _headings("table", "rows_unpacked"),
                 [
                     [
                         _literal(t),
@@ -814,7 +805,8 @@ def _merged(data: _Data, cells: _Cells) -> str:
 
 def _not_received(data: _Data, role: str) -> str:
     """Say that the receipt of the participant who holds ``role`` was not received."""
-    return f"#missing: the receipt of {_text(data.label(data.holder(role)))}."
+    owner = _text(data.label(data.holder(role)))
+    return f"#missing: {msg.REPORT_NO_RECEIPT(owner=owner)}"
 
 
 def _took(seconds: float | None) -> str:
@@ -885,25 +877,31 @@ def _timeline(data: _Data) -> str:
         )
     return _table(
         "(auto, auto, auto, 1fr)",
-        ["[Step]", "[Participant]", "[Finished]", "[Took]"],
+        _headings("step", "participant", "finished", "took"),
         rows,
         align="(x, _) => if x == 3 { right } else { left }",
     )
 
 
-# The report's sections that hold counts, in order, each with its title, the
-# command that counts what it shows, and how it is written from its data and
-# cells. A linkage report project has only those of LINKAGE_SECTIONS.
+# The report's sections that hold counts, in order, each with the command
+# that counts what it shows, and how it is written from its data and cells.
+# Their titles are in msg.REPORT_SECTIONS. A linkage report project has only
+# those of LINKAGE_SECTIONS.
 _SECTIONS = {
-    "kept": ("Choosing rows", "pprl hash", _kept),
-    "patients": ("Preparing identifiers", "pprl hash", _patients),
-    "hash": ("Hashing", "pprl hash", _hash),
-    "link": ("Linking", "pprl link", _link),
-    "pack": ("Packing", "pprl pack", _pack),
-    "merge": ("Merging", "pprl merge", _merge),
-    "merged": ("Merged dataset", "pprl unpack", _merged),
+    "kept": ("pprl hash", _kept),
+    "patients": ("pprl hash", _patients),
+    "hash": ("pprl hash", _hash),
+    "link": ("pprl link", _link),
+    "pack": ("pprl pack", _pack),
+    "merge": ("pprl merge", _merge),
+    "merged": ("pprl unpack", _merged),
 }
 LINKAGE_SECTIONS = ("patients", "hash", "link")
+
+
+def _counted(name: str) -> str:
+    """Write what the overview's row ``name`` counts (see msg.REPORT_OVERVIEW)."""
+    return f"[{msg.REPORT_OVERVIEW[name]}]"
 
 
 def _overview(data: _Data, cells: _Cells) -> str:
@@ -915,11 +913,11 @@ def _overview(data: _Data, cells: _Cells) -> str:
     several = [name for name in groups if int(name[-1]) > 1]
     rows = [
         [
-            "[Records hashed]",
+            _counted("records"),
             cells.count(_records(data, cells)),
         ],
         [
-            "[Patients not hashed, so not linked]",
+            _counted("not_hashed"),
             cells.count(
                 cells.add(
                     (_OWN, "not_hashed"),
@@ -932,17 +930,17 @@ def _overview(data: _Data, cells: _Cells) -> str:
             ),
         ],
         [
-            "[Patients found by linking]",
+            _counted("found"),
             cells.count(cells.add((_OWN, "found"), groups)) if groups else "missing",
         ],
         [
-            "[Patients found at two or more sites]",
+            _counted("several"),
             cells.count(cells.add((_OWN, "several"), several)) if groups else "missing",
         ],
     ]
     if data.merging:
         rows += _merged_overview(data, cells)
-    return _table("(auto, 1fr)", ["[Overview]", "[]"], rows)
+    return _table("(auto, 1fr)", [_heading("overview"), "[]"], rows)
 
 
 def _merged_overview(data: _Data, cells: _Cells) -> list[list[str]]:
@@ -955,11 +953,11 @@ def _merged_overview(data: _Data, cells: _Cells) -> list[list[str]]:
     tables = data.of(Role.RECIPIENT).get("tables") or merge.get("merge")
     return [
         [
-            "[Patients in the merged dataset]",
+            _counted("people"),
             cells.count(cells.add((_OWN, "people"), people)) if people else "missing",
         ],
         [
-            "[Tables in the merged dataset]",
+            _counted("tables"),
             _number(len(tables)) if tables is not None else "missing",
         ],
     ]
@@ -971,7 +969,7 @@ def _write_sections(data: _Data, cells: _Cells) -> dict[str, str]:
     Each is Typst markup, by its key in _SECTIONS, without its heading.
     """
     written = {"overview": _overview(data, cells)}
-    for key, (_title, _command, section) in _SECTIONS.items():
+    for key, (_command, section) in _SECTIONS.items():
         if data.merging or key in LINKAGE_SECTIONS:
             written[key] = section(data, cells)
     return written
@@ -980,8 +978,8 @@ def _write_sections(data: _Data, cells: _Cells) -> dict[str, str]:
 def _headed(sections: dict[str, str]) -> str:
     """Join the ``sections`` that follow the overview, each under its heading."""
     return "\n\n".join(
-        f"== {title} #pprl-step[{command}]\n\n{sections[key]}"
-        for key, (title, command, _section) in _SECTIONS.items()
+        f"== {msg.REPORT_SECTIONS[key]} #pprl-step[{command}]\n\n{sections[key]}"
+        for key, (command, _section) in _SECTIONS.items()
         if key in sections
     )
 
@@ -992,13 +990,14 @@ def _summary(data: _Data) -> dict[str, str]:
     used = [data.holder(Role.COORDINATOR)]
     used += [owner for owner in data.others() if owner in received.used]
     missing = [data.label(owner) for owner in received.not_received]
+    unused = _literal("; ".join(received.unused))
     return {
         "sites": _literal(", ".join(data.sites)),
         "used": _literal(", ".join(data.label(owner) for owner in used)),
         "not_received": f"flag({_literal(', '.join(missing))})"
         if received.not_received
         else _literal(msg.REPORT_NONE),
-        "unused": f"[Not used], flag({_literal('; '.join(received.unused))}),"
+        "unused": f"[{msg.REPORT_NOT_USED}], flag({unused}),"
         if received.unused
         else "",
     }

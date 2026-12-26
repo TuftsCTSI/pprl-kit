@@ -183,7 +183,7 @@ class _NotEmpty(_Kind[str]):
     def rendered(
         self, setting: str, code: Callable[..., str], listed: Callable[..., str]
     ) -> str:
-        return f"{code(setting)} is not empty"
+        return msg.RULE_NEEDS[self.name](column=code(setting))
 
 
 class _OneOf(_Kind[dict]):
@@ -239,7 +239,9 @@ class _OneOf(_Kind[dict]):
         self, setting: dict, code: Callable[..., str], listed: Callable[..., str]
     ) -> str:
         ((column, values),) = setting.items()
-        return f"{code(column)} is one of {listed(code(v) for v in values)}"
+        return msg.RULE_NEEDS[self.name](
+            column=code(column), values=listed(code(v) for v in values)
+        )
 
 
 class _FoundIn(_Kind[dict]):
@@ -261,7 +263,7 @@ class _FoundIn(_Kind[dict]):
             and all(isinstance(c, str) for c in on)
             and (id_column is None or id_column in on)
         ):
-            return problems[self.name](id=id_column or "the id column")
+            return problems[self.name](id=id_column or msg.RULE_ID_COLUMN)
         if twice := repeated(on):
             return msg.VALUE_PROBLEMS["repeated"](values=_wording.listed(twice))
         other = setting["table"]
@@ -294,8 +296,9 @@ class _FoundIn(_Kind[dict]):
     def rendered(
         self, setting: dict, code: Callable[..., str], listed: Callable[..., str]
     ) -> str:
-        on = listed(code(c) for c in setting["on"])
-        return f"{code(setting['table'])} has a row with the same {on}"
+        return msg.RULE_NEEDS[self.name](
+            table=code(setting["table"]), columns=listed(code(c) for c in setting["on"])
+        )
 
     @override
     def looks_in(self, setting: dict) -> list:
@@ -740,16 +743,26 @@ def rendered_requirements(
     """
     described = []
     for column, values in settings["partitions"].items():
-        one_of = listed(code(value) for value in values)
-        described.append(f"{code(column)} must be one of {one_of}")
+        needs = msg.NEEDS_ONE_OF(values=listed(code(value) for value in values))
+        described.append(msg.VALUES_NEEDED(column=code(column), needs=needs))
     for item in settings["compared"]:
         strategy, compare = strategy_of(item["compare"])
         needs = strategy.needs
         if needs is None:
-            needs = f"one of {listed(code(value) for value in scale_of(compare))}"
-        where = ""
-        if item["partition"] is not None:
-            (column,) = settings["partitions"]
-            where = f" where {code(column)} is {code(item['partition'])}"
-        described.append(f"{code(compare['column'])} must be {needs}{where}")
+            needs = msg.NEEDS_ONE_OF(
+                values=listed(code(value) for value in scale_of(compare))
+            )
+        column = code(compare["column"])
+        if item["partition"] is None:
+            described.append(msg.VALUES_NEEDED(column=column, needs=needs))
+        else:
+            (split,) = settings["partitions"]
+            described.append(
+                msg.VALUES_NEEDED_WHERE(
+                    column=column,
+                    needs=needs,
+                    split=code(split),
+                    partition=code(item["partition"]),
+                )
+            )
     return described

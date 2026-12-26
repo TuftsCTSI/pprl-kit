@@ -75,10 +75,6 @@ if TYPE_CHECKING:
     from ._wording import Message
 
 MARKER_NAME = "pprl-workspace.yml"
-MARKER_HEADER = (
-    "# pprl workspace marker: pprl reads this file. Please leave it as it "
-    "is, in this folder, and keep it out of anything you send.\n"
-)
 
 
 class WorkspaceError(UserFacingError):
@@ -197,7 +193,7 @@ def create(
 
 
 def _write(handle: IO[str], marker: Marker) -> None:
-    handle.write(MARKER_HEADER)
+    handle.write(msg.MARKER_HEADER)
     # safe_dump only writes plain str values and lists, so convert the roles.
     contents = asdict(marker) | {"roles": [str(role) for role in marker.roles]}
     yaml.safe_dump(contents, handle, sort_keys=False, allow_unicode=True)
