@@ -88,13 +88,13 @@ if TYPE_CHECKING:
 
 
 def merge(
-    sites: list[str] | None = None,
-    id_column: str | None = None,
-    tables: dict | None = None,
-    bundle: str | None = None,
-    output: str | None = None,
+    sites: list[str],
+    id_column: str,
+    tables: dict,
+    bundle: str,
+    output: str,
     *,
-    private_key: str | None = None,
+    private_key: str,
     link_files: Sequence[str] = (),
     provenance: dict,
     folder: Path | str,
@@ -140,6 +140,94 @@ def merge(
     int
         0 on success, 1 on validation failure.
     """
+    inputs = _checked_inputs(
+        sites,
+        id_column,
+        tables,
+        bundle,
+        output,
+        private_key=private_key,
+        link_files=link_files,
+        provenance=provenance,
+        folder=folder,
+    )
+    if inputs is None:
+        return 1
+    stoppable("merge", _rows_to_merge(inputs.unlocked, tables))
+
+    # Find every person: each person key is one.
+    sources = _Sources(inputs.unlocked, id_column)
+    people: set[str] = set()
+    scanned = _scanned_tables(tables, sources, people)
+    if scanned is None:
+        return 1
+
+    # Give each person one new id, the same in every table.
+    sources.person_ids = _merged_person_ids(people)
+
+    info_log(msg.MERGE_SITE_ORDER(sites=_wording.listed(sites)))
+    with working_files(folder) as working:
+        try:
+            reports, compressed, by_sites = _merged_tables(
+                inputs, scanned, sources, working
+            )
+        except _InconsistentError as problem:
+            return fail(
+                msg.MERGE_INCONSISTENT(table=problem.table, check=problem.check)
+            )
+        except PprlFileError as problem:  # A file changed after it was checked.
+            return fail(str(problem))
+        step(msg.STEP_WRITING_MERGED)
+        _locking.write_merged(
+            inputs.out_path,
+            compressed,
+            inputs.merge_bundle,
+            inputs.private_file,
+            provenance=provenance,
+            inputs=[site_file.file for site_file in inputs.unlocked.values()],
+        )
+    finish_progress()
+    _report_merged(reports, output)
+    fact("people_by_sites", by_sites)
+    return 0
+
+
+@dataclass(frozen=True)
+class _Inputs:
+    """What merge works from, once every input has passed its checks.
+
+    ``unlocked`` holds each site's tables file, unlocked, by site, in the
+    order of ``sites``. The rows of the tables themselves are not checked
+    yet (see _scanned_tables). The private key file and the opened bundle
+    are the merge agent's. The merged dataset file goes to ``out_path``.
+    ``sites`` and ``tables`` are as merge takes them.
+    """
+
+    sites: list[str]
+    tables: dict
+    unlocked: dict[str, Unlocked]
+    private_file: PprlFile
+    merge_bundle: PprlFile
+    out_path: Path
+
+
+def _checked_inputs(
+    sites: list[str],
+    id_column: str,
+    tables: dict,
+    bundle: str,
+    output: str,
+    *,
+    private_key: str,
+    link_files: Sequence[str],
+    provenance: dict,
+    folder: Path | str,
+) -> _Inputs | None:
+    """Check every input of merge but the tables' rows, and return them.
+
+    The arguments are as merge takes them. Return None if any check fails,
+    once every problem has been shown.
+    """
     ctx = ValidationContext()
     check_sites(ctx, sites, msg.MERGE_SITES_NOT_LIST)
     id_ok = check_id_column(ctx, id_column)
@@ -157,7 +245,7 @@ def merge(
         check=_locking.check_signer,
         provenance=provenance,
     )
-    key_file = opened_bundle(
+    merge_bundle = opened_bundle(
         ctx,
         bundle,
         private_file,
@@ -166,54 +254,20 @@ def merge(
         role=Role.MERGE,
         check=_locking.check_public_key,
     )
-
-    with working_files(folder) as working:
-        unlocked = _unlocked_sites(ctx, site_files, private_file)
-        if ctx.conclude():
-            return 1
-        # These are None only after a failure, which conclude has reported.
-        id_column, tables, sites = present(id_column), present(tables), present(sites)
-        output, out_path = present(output), present(out_path)
-        key_file, private_file = present(key_file), present(private_file)
-        site_files = _present(site_files)
-        if set(unlocked) != set(site_files):  # Never, as with _present.
-            raise AssertionError
-        stoppable("merge", _rows_to_merge(unlocked, tables))
-
-        # Find every person: each person key is one.
-        sources = _Sources(unlocked, id_column)
-        people: set[str] = set()
-        scanned = _scanned_tables(tables, sources, people)
-        if scanned is None:
-            return 1
-
-        # Give each person one new id, the same in every table.
-        sources.person_ids = _merged_person_ids(people)
-
-        info_log(msg.MERGE_SITE_ORDER(sites=_wording.listed(sites)))
-        try:
-            reports, compressed, by_sites = _merged_tables(
-                tables, scanned, sources, sites, working
-            )
-        except _InconsistentError as problem:
-            return fail(
-                msg.MERGE_INCONSISTENT(table=problem.table, check=problem.check)
-            )
-        except PprlFileError as problem:  # A file changed after it was checked.
-            return fail(str(problem))
-        step(msg.STEP_WRITING_MERGED)
-        _locking.write_merged(
-            out_path,
-            compressed,
-            key_file,
-            private_file,
-            provenance=provenance,
-            inputs=list(site_files.values()),
-        )
-    finish_progress()
-    _report_merged(reports, output)
-    fact("people_by_sites", by_sites)
-    return 0
+    unlocked = _unlocked_sites(ctx, site_files, private_file)
+    if ctx.conclude():
+        return None
+    if list(unlocked) != sites:  # Never: a failure would have stopped the run.
+        raise AssertionError
+    # Any of these is None only after a failure, which conclude has reported.
+    return _Inputs(
+        sites=sites,
+        tables=tables,
+        unlocked=unlocked,
+        private_file=present(private_file),
+        merge_bundle=present(merge_bundle),
+        out_path=present(out_path),
+    )
 
 
 def _check_link_files_gone(
@@ -293,14 +347,6 @@ def _unlocked_sites(
     return unlocked
 
 
-def _present(site_files: dict[str, PprlFile | None]) -> dict[str, PprlFile]:
-    """Return ``site_files``, all of them read, once the checks have concluded."""
-    present = {site: file for site, file in site_files.items() if file is not None}
-    if len(present) != len(site_files):  # Never: a failure would have stopped the run.
-        raise AssertionError
-    return present
-
-
 def _rows_to_merge(site_files: dict[str, Unlocked], tables: dict) -> int:
     """Count the table rows that merge reads, across every site."""
     return sum(
@@ -332,10 +378,9 @@ def _scanned_tables(
 
 
 def _merged_tables(
-    tables: dict,
+    inputs: _Inputs,
     scanned: dict[str, _Scanned],
     sources: _Sources,
-    sites: list[str],
     working: WorkingFiles,
 ) -> tuple[dict, dict[str, Compressed], dict]:
     """Merge every table, and compress it, into ``working`` files.
@@ -347,17 +392,17 @@ def _merged_tables(
     """
     reports, compressed = {}, {}
     # Whether each person, by new id, has rows from each site, in any table.
-    held = np.zeros((len(sources.person_ids) + 1, len(sites)), dtype=bool)
+    held = np.zeros((len(sources.person_ids) + 1, len(inputs.sites)), dtype=bool)
     # Each row counts twice: once as it goes into a bucket, and once as its
     # bucket is merged.
     step(msg.STEP_MERGING, 2 * sum(table.facts.rows for table in scanned.values()))
-    for name, config in tables.items():
+    for name, config in inputs.tables.items():
         reports[name], compressed[name] = _merge_in_buckets(
             name,
             config,
             scanned[name],
             sources,
-            sites,
+            inputs.sites,
             working=working,
             held=held,
         )

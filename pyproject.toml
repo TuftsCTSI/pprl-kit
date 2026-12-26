@@ -108,12 +108,16 @@ ignore = [
   "PLR2004", # A test compares with its expected value, written out.
   "SLF001",  # A test may inspect or replace a private part of pprl.
   "S311",    # Seeded randomness, so that test data repeats.
+  "PLR0915", # Allow tests to be arbitrarily long
 ]
 "tests/{playground,wheel_check,pins}.py" = ["T201"]
 "tests/benchmarks/report.py" = ["T201"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
+
+[tool.ruff.lint.pylint]
+max-statements = 35
 
 [tool.ty.src]
 # setup.py runs only while the wheel builds, which installs setuptools. The
