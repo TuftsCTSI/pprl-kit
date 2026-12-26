@@ -1133,13 +1133,17 @@ def _report_without(project: Project, flow: Flow) -> None:
     (coordinator / REPORT).unlink()
 
 
+# What the report shows as not received: a cell of a table, or a whole section
+_MISSING = re.compile(r"^#missing:.*|.*[ (]missing[,)].*", re.MULTILINE)
+
+
 def _reported(flow: Flow, coordinator: Path) -> None:
     """Check the report that pprl report wrote, with every receipt.
 
     It names the build that every participant ran, lists no receipt as not
-    received, and takes no count from another participant's receipt. A linkage
-    report project's has no section on packing or merging. pprl report never
-    replaces an earlier report.
+    received, has every count, and takes none from another participant's
+    receipt. A linkage report project's has no section on packing or merging.
+    pprl report never replaces an earlier report.
     """
     assert (coordinator / REPORT).read_bytes().startswith(b"%PDF-"), "A PDF"
     source = _report_source(coordinator)
@@ -1151,6 +1155,7 @@ def _reported(flow: Flow, coordinator: Path) -> None:
         assert (f"== {section} " in source) == flow.merging, section
     assert "== Linking " in source, "Every report has the linkage"
     assert 'flag("site_b")' not in source, "Every receipt was received"
+    assert _MISSING.findall(source) == [], "Every count was received"
     assert 'via("' not in source, "No count is taken from another receipt"
     for text in (SITE_ID, _wording.WITHHELD):
         assert text not in source, text
