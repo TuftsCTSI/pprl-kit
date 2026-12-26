@@ -1,6 +1,7 @@
 """Prepare field values for hashing, and read each field's type and share."""
 
 import re
+from typing import TypeGuard
 
 from anyascii import anyascii
 
@@ -160,9 +161,10 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
             problems += _field_problems(name, field, keys)
     if "share" not in keys:
         return problems
-    shares = [_share(field) for field in fields.values()]
-    if None not in shares:
-        total = sum(share for share in shares if share is not None)
+    given = [f.get("share") if isinstance(f, dict) else None for f in fields.values()]
+    shares = [share for share in given if _is_share(share)]
+    if len(shares) == len(given):
+        total = sum(shares)
         if abs(total - 1) > SHARES_TOLERANCE:
             shown_total = _wording.supplied(str(round(total, 9)))
             problems.append(msg.FIELD_SHARES_TOTAL(total=shown_total))
@@ -180,13 +182,7 @@ def _field_problems(name: str, field: object, keys: tuple[str, ...]) -> list[str
     return problems
 
 
-def _share(field: object) -> float | None:
-    """Return the share that ``field`` gives, or None if it gives no share."""
-    value = field.get("share") if isinstance(field, dict) else None
-    return value if is_number(value) and 0 < value <= 1 else None
-
-
-def _is_share(value: object) -> bool:
+def _is_share(value: object) -> TypeGuard[float]:
     """Tell whether ``value`` is a share of a hash: a number above 0, up to 1."""
     return is_number(value) and 0 < value <= 1
 
