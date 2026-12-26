@@ -69,7 +69,7 @@ from ._shared import (
     paired,
     running_build,
 )
-from ._typst import TEMPLATES, pdf
+from ._typst import TEMPLATES, literal, pdf
 from ._ui import ok_user
 from ._wording import listed, listed_and, utc_offset
 
@@ -304,18 +304,13 @@ def _filled(counts: dict, known: dict[str, dict], missing: list[str]) -> set:
     return via
 
 
-def _literal(text: str) -> str:
-    """Write text as a Typst string."""
-    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def _code(text: str) -> str:
     """Write text as code: a name from pprl or project.yml."""
-    return f"code({_literal(text)})"
+    return f"code({literal(text)})"
 
 
 def _number(value: int) -> str:
-    return _literal(f"{value:,}")
+    return literal(f"{value:,}")
 
 
 class _Cells:
@@ -358,7 +353,7 @@ class _Cells:
     def share(self, part: tuple, whole: tuple) -> str:
         """Write ``part`` as a share of ``whole``, or nothing if it has none."""
         ratio = self._ratio(part, whole)
-        return '""' if ratio is None else _literal(f"{ratio:.1%}")
+        return '""' if ratio is None else literal(f"{ratio:.1%}")
 
     def above(self, part: tuple, limit: float, whole: tuple) -> bool:
         """Whether ``part`` is above ``limit`` as a share of ``whole``."""
@@ -392,7 +387,7 @@ def _fine(body: str) -> str:
 
 def _text(text: str) -> str:
     """Write text for markup, as a Typst string placed in it."""
-    return f"#{_literal(text)}"
+    return f"#{literal(text)}"
 
 
 @dataclass
@@ -456,7 +451,7 @@ def _kept(data: _Data, cells: _Cells) -> str:
     for table in tables:
         for i, site in enumerate(data.sites):
             name = (site, "select", table)
-            row = [_literal(table) if i == 0 else "[]", _literal(site)]
+            row = [literal(table) if i == 0 else "[]", literal(site)]
             row += [cells.count((*name, "rows")), cells.count((*name, "kept"))]
             row += [
                 cells.count((*name, "left_out", n)) if n < len(rules[table]) else "[]"
@@ -487,7 +482,7 @@ def _kept(data: _Data, cells: _Cells) -> str:
         _table(
             "(auto, 1fr)",
             _headings("site", "cohort"),
-            [[_literal(s), cells.count((s, "cohort"))] for s in data.sites],
+            [[literal(s), cells.count((s, "cohort"))] for s in data.sites],
         )
     )
     return "\n\n".join(parts)
@@ -506,7 +501,7 @@ def _patients(data: _Data, cells: _Cells) -> str:
         not_hashed = cells.add((_OWN, "not_hashed", site), names)
         rows.append(
             [
-                _literal(site),
+                literal(site),
                 cells.count((site, "cohort")),
                 cells.count((site, "kept")),
                 cells.count(not_hashed),
@@ -528,10 +523,10 @@ def _records(data: _Data, cells: _Cells) -> tuple:
 
 
 def _hash(data: _Data, cells: _Cells) -> str:
-    rows = [[_literal(s), cells.count((s, "records"))] for s in data.sites]
+    rows = [[literal(s), cells.count((s, "records"))] for s in data.sites]
     rows.append(
         [
-            _literal(msg.REPORT_TOTAL),
+            literal(msg.REPORT_TOTAL),
             cells.count(_records(data, cells)),
         ]
     )
@@ -540,10 +535,10 @@ def _hash(data: _Data, cells: _Cells) -> str:
 
 def _same_secret(pair: _facts.SitePair) -> str:
     if pair["bit_correlation"] is None:
-        return _literal(msg.REPORT_SECRET["unchecked"])
+        return literal(msg.REPORT_SECRET["unchecked"])
     if _encoding.same_secret(pair["bit_correlation"]):
-        return _literal(msg.REPORT_SECRET["same"])
-    return f"flag({_literal(msg.REPORT_SECRET['other'])})"
+        return literal(msg.REPORT_SECRET["same"])
+    return f"flag({literal(msg.REPORT_SECRET['other'])})"
 
 
 def _flagged(cell: str, *, outside: bool) -> str:
@@ -570,7 +565,7 @@ def _link(data: _Data, cells: _Cells) -> str:
         mostly_weak = cells.above(weak, _quality.MOSTLY_WEAK, pairs)
         false = (*name, "false", "estimate")
         if pair["false"]["estimate"] is None:
-            false_cell = f"flag({_literal(msg.REPORT_MOSTLY_FALSE_PAIRS)})"
+            false_cell = f"flag({literal(msg.REPORT_MOSTLY_FALSE_PAIRS)})"
         else:
             false_cell = _flagged(
                 cells.count(false),
@@ -578,7 +573,7 @@ def _link(data: _Data, cells: _Cells) -> str:
             )
         rows.append(
             [
-                _literal(", ".join(sites)),
+                literal(", ".join(sites)),
                 _flagged(cells.count(linked), outside=most),
                 _flagged(share, outside=most),
                 _flagged(cells.count(weak), outside=mostly_weak),
@@ -628,13 +623,13 @@ def _link(data: _Data, cells: _Cells) -> str:
     found = cells.add((_OWN, "found"), groups)
     rows = [
         [
-            _literal(msg.REPORT_AT_SITES(count=int(k))),
+            literal(msg.REPORT_AT_SITES(count=int(k))),
             cells.count(group),
             cells.share(group, found),
         ]
         for k, group in paired(by_sites, groups)
     ]
-    rows.append([_literal(msg.REPORT_TOTAL), cells.count(found), "[]"])
+    rows.append([literal(msg.REPORT_TOTAL), cells.count(found), "[]"])
     parts.append(
         _table("(auto, 1fr, 1fr)", _headings("found_at", "patients", "share"), rows)
     )
@@ -652,7 +647,7 @@ def _link(data: _Data, cells: _Cells) -> str:
         "#block(breakable: false)[\n"
         f"*{msg.REPORT_BEST_SCORES}* "
         f"{msg.REPORT_BEST_SCORES_NOTE(threshold=threshold, low=low, high=high)}\n\n"
-        f"#histogram({_literal(histogram_svg(linkage))})\n]"
+        f"#histogram({literal(histogram_svg(linkage))})\n]"
     )
     return "\n\n".join(parts)
 
@@ -665,8 +660,8 @@ def _pack(data: _Data, cells: _Cells) -> str:
             name = (site, "packed", table)
             rows.append(
                 [
-                    _literal(table) if i == 0 else "[]",
-                    _literal(site),
+                    literal(table) if i == 0 else "[]",
+                    literal(site),
                     cells.count((*name, "with_rows")),
                     cells.count((*name, "without_rows")),
                 ]
@@ -703,10 +698,8 @@ def _merge(data: _Data, cells: _Cells) -> str:
             partition = part["partition"]
             rows.append(
                 [
-                    _literal(table) if n == 0 else "[]",
-                    _literal(
-                        msg.REPORT_WHOLE_TABLE if partition is None else partition
-                    ),
+                    literal(table) if n == 0 else "[]",
+                    literal(msg.REPORT_WHOLE_TABLE if partition is None else partition),
                     *(cells.count((*name, "rows_by_site", s)) for s in data.sites),
                     cells.count((*name, "rows_out")),
                     cells.count((*name, "people")),
@@ -716,8 +709,8 @@ def _merge(data: _Data, cells: _Cells) -> str:
                 if counted["conflicts"]:
                     conflicts.append(
                         [
-                            _literal(table),
-                            _literal(
+                            literal(table),
+                            literal(
                                 msg.REPORT_WHOLE_TABLE
                                 if partition is None
                                 else partition
@@ -764,13 +757,13 @@ def _merged(data: _Data, cells: _Cells) -> str:
         people = cells.add((_OWN, "people"), names)
         rows = [
             [
-                _literal(msg.REPORT_AT_SITES(count=int(name[-1]))),
+                literal(msg.REPORT_AT_SITES(count=int(name[-1]))),
                 cells.count(name),
                 cells.share(name, people),
             ]
             for name in names
         ]
-        rows.append([_literal(msg.REPORT_TOTAL), cells.count(people), "[]"])
+        rows.append([literal(msg.REPORT_TOTAL), cells.count(people), "[]"])
         parts.append(
             _table(
                 "(auto, 1fr, 1fr)", _headings("rows_from", "patients", "share"), rows
@@ -789,7 +782,7 @@ def _merged(data: _Data, cells: _Cells) -> str:
                 _headings("table", "rows_unpacked"),
                 [
                     [
-                        _literal(t),
+                        literal(t),
                         cells.count((data.holder(Role.RECIPIENT), "tables", t)),
                     ]
                     for t in tables
@@ -858,16 +851,16 @@ def _timeline(data: _Data) -> str:
             if runs is None:
                 finished, took = "missing", "missing"
             else:
-                finished = _literal(_at(runs.finished.get(command)))
-                took = _literal(_took(runs.took.get(command)))
-            rows.append([_literal(label), _literal(data.label(owner)), finished, took])
+                finished = literal(_at(runs.finished.get(command)))
+                took = literal(_took(runs.took.get(command)))
+            rows.append([literal(label), literal(data.label(owner)), finished, took])
     for i, owner in enumerate(data.others()):
         runs = participants.get(owner)
         rows.append(
             [
-                _literal(msg.REPORT_TIMES["destroy"] if i == 0 else ""),
-                _literal(data.label(owner)),
-                "missing" if runs is None else _literal(_at(runs.destroyed)),
+                literal(msg.REPORT_TIMES["destroy"] if i == 0 else ""),
+                literal(data.label(owner)),
+                "missing" if runs is None else literal(_at(runs.destroyed)),
                 "[]",
             ]
         )
@@ -986,13 +979,13 @@ def _summary(data: _Data) -> dict[str, str]:
     used = [data.holder(Role.COORDINATOR)]
     used += [owner for owner in data.others() if owner in received.used]
     missing = [data.label(owner) for owner in received.not_received]
-    unused = _literal("; ".join(received.unused))
+    unused = literal("; ".join(received.unused))
     return {
-        "sites": _literal(", ".join(data.sites)),
-        "used": _literal(", ".join(data.label(owner) for owner in used)),
-        "not_received": f"flag({_literal(', '.join(missing))})"
+        "sites": literal(", ".join(data.sites)),
+        "used": literal(", ".join(data.label(owner) for owner in used)),
+        "not_received": f"flag({literal(', '.join(missing))})"
         if received.not_received
-        else _literal(msg.REPORT_NONE),
+        else literal(msg.REPORT_NONE),
         "unused": f"[{msg.REPORT_NOT_USED}], flag({unused}),"
         if received.unused
         else "",
@@ -1067,14 +1060,14 @@ def build(
     sections = _write_sections(data, _Cells(counts, via))
     running = running_build()
     values = {
-        "title": _literal(msg.REPORT_TITLE(project=project["name"])),
-        "generated": _literal(generated.strftime("%Y-%m-%d %H:%M")),
-        "release": _literal(running.release),
-        "code": _literal(running.short_code),
+        "title": literal(msg.REPORT_TITLE(project=project["name"])),
+        "generated": literal(generated.strftime("%Y-%m-%d %H:%M")),
+        "release": literal(running.release),
+        "code": literal(running.short_code),
         "via_used": "true" if via else "false",
         **_summary(data),
         "timeline": _timeline(data),
-        "zone": _literal(_zone(data, generated)),
+        "zone": literal(_zone(data, generated)),
         "overview": sections["overview"],
         "sections": _headed(sections),
     }

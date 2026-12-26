@@ -55,7 +55,7 @@ from ._shared import (
     owner_name,
     paired,
 )
-from ._typst import TEMPLATES
+from ._typst import TEMPLATES, literal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -155,15 +155,6 @@ def _e(value: object) -> str:
     return _MARKUP.sub(r"\\\1", str(value))
 
 
-def _literal(text: str) -> str:
-    r"""Write text as a Typst string, such as a command for a template to show.
-
-    >>> print(_literal('rm -r "$(uv tool dir)"'))
-    "rm -r \"$(uv tool dir)\""
-    """
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def code(text: str, kind: str | None = None) -> str:
     """Format text as code: a file or folder, or a column or value.
 
@@ -171,7 +162,7 @@ def code(text: str, kind: str | None = None) -> str:
     this way against the code. The call ends with a semicolon, which Typst
     takes as its end, so that a semicolon after it in the text still shows.
     """
-    return f"#{kind or 'code'}({_literal(text)});"
+    return f"#{kind or 'code'}({literal(text)});"
 
 
 def _listed(items: Iterable[str]) -> str:
@@ -198,7 +189,7 @@ def _wrapped(value: str) -> str:
 
 def _person(person: Person) -> str:
     """Format a person as a name with an email link: Jo Example (jo@example.org)."""
-    mailto = _literal(f"mailto:{person.email}")
+    mailto = literal(f"mailto:{person.email}")
     return f"{_wrapped(person.name)} (#link({mailto})[{_wrapped(person.email)}])"
 
 
@@ -334,14 +325,14 @@ def _values(
             for r in HELD_ROLES
             if r in output_roles(project["output"])
         },
-        "install": _literal(INSTALL.format(requirement=requirement)),
-        "uv_install": f"#link({_literal(UV_INSTALL_URL)})",
-        "uv_version": _literal(UV_VERSION),
-        "uv_update_shell": _literal(UV_UPDATE_SHELL),
-        "uninstall_pprl": _literal(UNINSTALL_PPRL),
-        "uv_uninstall": f"#link({_literal(UV_UNINSTALL_URL)})",
-        "init": _literal("pprl init"),
-        "destroy": _literal("pprl destroy"),
+        "install": literal(INSTALL.format(requirement=requirement)),
+        "uv_install": f"#link({literal(UV_INSTALL_URL)})",
+        "uv_version": literal(UV_VERSION),
+        "uv_update_shell": literal(UV_UPDATE_SHELL),
+        "uninstall_pprl": literal(UNINSTALL_PPRL),
+        "uv_uninstall": f"#link({literal(UV_UNINSTALL_URL)})",
+        "init": literal("pprl init"),
+        "destroy": literal("pprl destroy"),
         "receipt": code(f"{RECEIPTS}/{receipt_name(owner, 1)}", "file"),
         "log": code(f"{owner}.log", "file"),
         "outbox": code(f"{OUTBOX}/", "file"),
@@ -373,11 +364,11 @@ def _values(
     if Role.COORDINATOR in held:
         values |= _coordinator_values(steps, contacts)
         values |= {
-            command: _literal(f"pprl {command}")
+            command: literal(f"pprl {command}")
             for command in ("invite", "bundles", "report")
         }
         values["report_file"] = code(REPORT, "file")
-        values["destroy_command"] = _literal("pprl destroy")
+        values["destroy_command"] = literal("pprl destroy")
     return values
 
 
