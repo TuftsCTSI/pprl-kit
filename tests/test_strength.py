@@ -19,8 +19,8 @@ from pprl_kit import _messages as msg
 from pprl_kit._encoding import hash_from_text
 from pprl_kit._link import _comparing, best_scores
 from pprl_kit._pprl_file import file_name
-from pprl_kit._quality import SMALL
-from pprl_kit._shared import Member
+from pprl_kit._quality import SMALL, Quality
+from pprl_kit._shared import Member, present
 from pprl_kit._ui import TEXT_COLUMN, held
 from tests.helpers import (
     HASHING,
@@ -52,10 +52,12 @@ if TYPE_CHECKING:
     from collections.abc import Generator
     from pathlib import Path
 
+    from pprl_kit._facts import Linkage, SitePair
 
-def _quality_found(threshold: float = LINKAGE["threshold"]) -> dict:
+
+def _quality_found(threshold: float = LINKAGE["threshold"]) -> Quality:
     """Make a linkage's ``quality``, with an estimate and a finding."""
-    pair = {
+    pair: SitePair = {
         "sites": list(SITES),
         "linked": 120,
         "linked_pairs": 100,
@@ -65,17 +67,20 @@ def _quality_found(threshold: float = LINKAGE["threshold"]) -> dict:
         "candidates": {"site_a": 107, "site_b": 107},
         "ambiguous": {"site_a": 1, "site_b": 0},
         "false": {"estimate": 7, "low": 2, "high": None},
-        "near": {"site_a": {"sample": 57}, "site_b": {"sample": 57}},
+        "near": {
+            "site_a": {"sample": 57, "in_sample": 0, "estimate": 0},
+            "site_b": {"sample": 57, "in_sample": 0, "estimate": 0},
+        },
     }
-    quality = {
+    linkage: Linkage = {
         "threshold": threshold,
         "review_band": list(_quality.band(threshold)),
         "pairs": [pair],
         "rare_combinations": {"combinations": 1, "groups": 3},
+        "groups_by_sites": {"1": 2760, "2": 120},
         "best": [0] * 82 + [8] * 5 + [0] * 8 + [15] * 5,
     }
-    quality["findings"] = _quality.findings(quality)
-    return quality
+    return {**linkage, "findings": _quality.findings(linkage)}
 
 
 def _pairs(*rows: tuple) -> tuple:
@@ -180,29 +185,29 @@ class TestStrength:
             ({"bit_correlation": 0.2}, msg.LINK_SECRET_UNCONFIRMED),
             ({"linked": 0}, msg.NOTHING_LINKED_PAIR),
             ({"linked": 97}, msg.LINK_MOST),
-            ({"false": {"estimate": 11}}, msg.LINK_MANY_FALSE),
-            ({"false": {"estimate": None}}, msg.LINK_MOSTLY_FALSE),
+            ({"false": {"estimate": 11, "low": 11, "high": 11}}, msg.LINK_MANY_FALSE),
+            (
+                {"false": {"estimate": None, "low": None, "high": None}},
+                msg.LINK_MOSTLY_FALSE,
+            ),
             ({"weak": 60}, msg.LINK_MOSTLY_WEAK),
         ],
     )
-    def test_findings(self, change: dict, message: str) -> None:
+    def test_findings(self, change: SitePair, message: str) -> None:
         """Link finds what may be wrong with a linkage, for the coordinator.
 
         A finding is a pair whose hashes do not look made with one secret, or
         that links no records, nearly all of the smaller site, many false
         pairs, or mostly weak pairs. It has no fix, since it stops nothing.
         """
-        pair = {
-            "sites": ["site_a", "site_b"],
-            "linked": 50,
-            "linked_pairs": 100,
-            "weak": 10,
-            "bit_correlation": 0.99,
-            "false": {"estimate": 10},
-            "records": {"site_a": 100, "site_b": 200},
-        }
-        assert _quality.findings({"pairs": [pair]}) == []
-        [finding] = _quality.findings({"pairs": [pair | change]})
+        quality = _quality_found()
+        [pair] = quality["pairs"]
+        pair["linked"], pair["linked_pairs"], pair["weak"] = 50, 100, 10
+        pair["false"] = {"estimate": 10, "low": 10, "high": 10}
+        pair["records"] = {"site_a": 100, "site_b": 200}
+        assert _quality.findings(quality) == []
+        pair.update(change)
+        [finding] = _quality.findings(quality)
         assert shows(message, finding), finding
         assert "\n" not in finding, f"No fix: {finding}"
 
@@ -310,12 +315,12 @@ def _hashed(tmp_path: Path, *, shared: int = 490) -> None:
 
 
 @contextlib.contextmanager
-def _summaries() -> Generator[list[dict]]:
+def _summaries() -> Generator[list[Quality]]:
     """Collect the ``quality`` of each linkage summary that link logs in the block."""
     found = []
     real = _link._log_quality
 
-    def logged(quality: dict) -> None:
+    def logged(quality: Quality) -> None:
         found.append(quality)
         real(quality)
 
@@ -323,7 +328,7 @@ def _summaries() -> Generator[list[dict]]:
         yield found
 
 
-def _summarized(tmp_path: Path, *, shared: int = 490) -> dict:
+def _summarized(tmp_path: Path, *, shared: int = 490) -> Quality:
     """Hash as ``_hashed`` does, link, and return the summary's ``quality``."""
     _hashed(tmp_path, shared=shared)
     with _summaries() as found:
@@ -332,7 +337,7 @@ def _summarized(tmp_path: Path, *, shared: int = 490) -> dict:
     return quality
 
 
-def _checklist(quality: dict, capsys: pytest.CaptureFixture[str]) -> str:
+def _checklist(quality: Quality, capsys: pytest.CaptureFixture[str]) -> str:
     """Show the checklist of ``quality``, and return what it shows, without colors."""
     capsys.readouterr()
     _quality.show_checklist(quality)
@@ -413,7 +418,8 @@ class TestLinkageFile:
         """
         best = [0] * 70 + [3] + [0] * 16 + [4, 0, 0, 12] + [0] * 4
         best += [145, 0, 0, 0, 188]
-        quality = {"best": best, "review_band": [0.85, 0.95], "threshold": 0.9}
+        quality = _quality_found(0.9)
+        quality["best"] = best
         *rows, key = _histogram.histogram_text(quality).split("\n")
         edges = [row[:4] for row in rows]
         assert edges == ["0.70", "0.75", *(f"0.{n}" for n in range(80, 100))], edges
@@ -553,9 +559,10 @@ class TestFalsePairs:
     def test_interval(self) -> None:
         """The interval contains the estimate, and may have no upper limit."""
         found = _quality.false_estimate(self.CANDIDATES, self.WITHOUT, 34)
-        assert found["low"] < found["estimate"] < found["high"]
+        estimate = present(found["estimate"])
+        assert present(found["low"]) < estimate < present(found["high"])
         none = _quality.false_estimate(self.CANDIDATES, self.WITHOUT, 0)
-        assert none["estimate"] == none["low"] == 0 < none["high"]
+        assert none["estimate"] == none["low"] == 0 < present(none["high"])
         wide = _quality.false_estimate([500, 500], [99_000, 99_000], 2)
         assert wide["low"] is not None
         assert wide["high"] is None
@@ -759,9 +766,9 @@ class TestChecklist:
         """
         quality = _quality_found()
         pair = quality["pairs"][0]
-        pair |= {"weak": 1}
+        pair["weak"] = 1
         pair["false"] = {"estimate": 0, "low": 0, "high": 3}
-        unchecked = {
+        unchecked: SitePair = {
             **pair,
             "sites": ["site_a", "site_c"],
             "linked": 5,
@@ -773,7 +780,7 @@ class TestChecklist:
             "near": {},
         }
         quality["pairs"].append(unchecked)
-        quality |= {"findings": []}
+        quality["findings"] = []
         output = _checklist(quality, capsys)
         assert shows(msg.REPORT_SECRET_UNCHECKED, output), output
         assert shows(msg.REPORT_MOSTLY_FALSE, output), output
@@ -797,7 +804,7 @@ class TestChecklist:
             quality = _summarized(tmp_path, shared=records - 10)
         assert sum(quality["best"]) == 2 * records, "every record of both sites"
         correlation = quality["pairs"][0]["bit_correlation"]
-        assert correlation > _encoding.SAME_SECRET
+        assert present(correlation) > _encoding.SAME_SECRET
         output = "\n".join(lines)
         assert shows(msg.REPORT_SAME_SECRET, output), output
         assert shows(msg.REPORT_PAIR, output), output

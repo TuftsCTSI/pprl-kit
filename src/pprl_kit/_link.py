@@ -490,7 +490,7 @@ def _checked_inputs(
     )
 
 
-def _groups_found(inputs: _Inputs, workers: int) -> tuple[list, dict]:
+def _groups_found(inputs: _Inputs, workers: int) -> tuple[list, _quality.Quality]:
     """Link the records of ``inputs``, comparing them in ``workers`` processes.
 
     Return the groups of two or more records, and the linkage summary (see
@@ -861,7 +861,7 @@ def best_scores(
     return best
 
 
-def _log_quality(quality: dict) -> None:
+def _log_quality(quality: _quality.Quality) -> None:
     """Write the linkage summary to the link agent's log, and show nothing.
 
     The summary is a checklist of what link found (see

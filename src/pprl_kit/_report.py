@@ -531,7 +531,7 @@ def _hash(data: _Data, cells: _Cells) -> str:
     return _table("(auto, 1fr)", ["[Site]", "[Records hashed]"], rows)
 
 
-def _same_secret(pair: dict) -> str:
+def _same_secret(pair: _facts.SitePair) -> str:
     if pair["bit_correlation"] is None:
         return _literal(msg.REPORT_SECRET["unchecked"])
     if _encoding.same_secret(pair["bit_correlation"]):
@@ -544,7 +544,7 @@ def _flagged(cell: str, *, outside: bool) -> str:
 
 
 def _link(data: _Data, cells: _Cells) -> str:
-    linkage = data.of(Role.LINK).get("linkage")
+    linkage: _facts.Linkage | None = data.of(Role.LINK).get("linkage")
     if linkage is None:
         return _not_received(data, Role.LINK)
     summary = (data.holder(Role.LINK), "linkage")
@@ -907,10 +907,10 @@ LINKAGE_SECTIONS = ("patients", "hash", "link")
 
 
 def _overview(data: _Data, cells: _Cells) -> str:
-    link = data.of(Role.LINK).get("linkage") or {}
+    linkage: _facts.Linkage | None = data.of(Role.LINK).get("linkage")
     groups = [
         (data.holder(Role.LINK), "linkage", "groups_by_sites", k)
-        for k in link.get("groups_by_sites", {})
+        for k in (linkage["groups_by_sites"] if linkage else ())
     ]
     several = [name for name in groups if int(name[-1]) > 1]
     rows = [

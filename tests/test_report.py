@@ -18,6 +18,8 @@ from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from pprl_kit._facts import Linkage, SitePair
+
 SITES = ["site_a", "site_b"]
 
 
@@ -26,7 +28,7 @@ def _linked(
 ) -> _report._Data:
     """Make a report's data for two sites, of which ``linked`` patients are at both."""
     of_site = dict(zip(sites, records, strict=True))
-    pair = {
+    pair: SitePair = {
         "sites": sites,
         "linked": linked,
         "linked_pairs": linked,
@@ -41,7 +43,7 @@ def _linked(
         },
         "false": {"estimate": 0, "low": 0, "high": 1},
     }
-    linkage = {
+    linkage: Linkage = {
         "threshold": 0.9,
         "review_band": [0.85, 0.95],
         "pairs": [pair],

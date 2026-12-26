@@ -17,10 +17,14 @@ lines and labels, so it needs no plotting library.
 """
 
 import math
+from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _quality
 from ._shared import paired
+
+if TYPE_CHECKING:
+    from ._facts import Linkage
 
 # The figure's size and the margins around its axes, in pixels.
 WIDTH, HEIGHT = 720, 300
@@ -47,7 +51,7 @@ _COARSE = 5
 THRESHOLD_MARK, BAND_MARK = "»", "·"
 
 
-def histogram_text(quality: dict) -> str:
+def histogram_text(quality: Linkage) -> str:
     """Draw a text histogram of a linkage's best scores, from its ``quality``.
 
     Each row gives its lowest score, a marker, the bar and the count. The
@@ -138,7 +142,7 @@ def _bar(count: int, decades: int) -> str:
     return "█" * (eighths // 8) + _EIGHTHS[eighths % 8].strip()
 
 
-def histogram_svg(quality: dict) -> str:
+def histogram_svg(quality: Linkage) -> str:
     """Draw an SVG histogram of a linkage's best scores, from its ``quality``."""
     counts = [int(count) for count in quality["best"]]
     band_low, band_high = (float(edge) for edge in quality["review_band"])
