@@ -68,7 +68,7 @@ imports:
     - name: pprl files
       purpose: Write, read, lock and unlock pprl files, and name every file.
       within: above
-      modules: [_pprl_file, _locking, _bundle, _files]
+      modules: [_pprl_file, _locking, _coordinator_files, _files]
 
     - name: hashes
       purpose: Encode records as hashes, compare them, and measure a linkage.
@@ -93,7 +93,7 @@ imports:
     - name: project commands
       purpose: Start, document, report on and end a project.
       within: above
-      modules: [_destroy, _init, _guides, _invite, _report]
+      modules: [_destroy, _init, _guides, _invite, _bundles, _report]
 
     - name: command line
       purpose: Read the command line, and run what it asks for.
@@ -134,7 +134,7 @@ wording:
   # The texts allowed in any other module, exactly as written, with {} for
   # each value filled in.
   texts:
-    - module: _bundle
+    - module: _coordinator_files
       texts: [not an invitation]
       reason: It is a key of the catalog's reasons.
     - module: _encoding

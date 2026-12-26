@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, overload
 from unittest import mock
 
-from pprl_kit import _bundle, _merge, _pprl_file
+from pprl_kit import _coordinator_files, _merge, _pprl_file
 from pprl_kit._encoding import hash_from_text, hash_text
 from pprl_kit._io import read_csv_frame, write_csv_frame, write_text
 from pprl_kit._pprl_file import file_name
@@ -279,7 +279,7 @@ def build_inputs(folder: Path) -> None:
             {"scores": rows},
             _pprl_file.read(folder / file_name("linkage", site)),
         )
-    merge_bundle = _bundle.bundle_name("merge")
+    merge_bundle = _coordinator_files.bundle_name("merge")
     write_bundle_file(
         folder / merge_bundle, "merge", merge_key(recipient_key_pair(staging / "keys"))
     )

@@ -18,7 +18,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from pprl_kit import _bundle, _locking, _pprl_file, _wording, _workspace
+from pprl_kit import _coordinator_files, _locking, _pprl_file, _wording, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._checks import ValidationContext
 from pprl_kit._config import fingerprint
@@ -164,7 +164,9 @@ class TestBundleContents:
                 "output": PROJECT["output"],
             }, name
             assert bundle["release"] == version(DISTRIBUTION), name
-            assert set(bundle) - common == set(_bundle.ROLE_KEYS[bundle["role"]]), name
+            assert set(bundle) - common == set(
+                _coordinator_files.ROLE_KEYS[bundle["role"]]
+            ), name
         site_bundles = [b for b in bundles.values() if b["role"] == "site"]
         assert [b["site"] for b in site_bundles] == ["site_a", "site_b", "site_c"]
         for name in bundles:
@@ -225,7 +227,7 @@ class TestBundleContents:
             agent = bundle["role"] == "link"
             assert bundle.get("linkage") == (linkage if agent else None), path
             if bundle["role"] != "site":
-                assert set(bundle) & set(_bundle.HASHING_KEYS) == set(), (
+                assert set(bundle) & set(_coordinator_files.HASHING_KEYS) == set(), (
                     "Neither agent learns anything about hashing"
                 )
 
@@ -283,7 +285,9 @@ class TestBundleContents:
                 if other == owner:
                     continue
                 with pytest.raises(PprlFileError) as problem:
-                    _bundle.read(path, owner_key_files(other)[0], owner_role(owner))
+                    _coordinator_files.read(
+                        path, owner_key_files(other)[0], owner_role(owner)
+                    )
                 assert shows(msg.BUNDLE_OTHER_KEY, str(problem.value)), (owner, other)
 
     def test_new_set_each_run(self, tmp_path: Path) -> None:
@@ -368,12 +372,12 @@ class TestReadingBundles:
             path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
             try:
                 read = _read(path)
-            except _bundle.BundleError as problem:
+            except _coordinator_files.BundleError as problem:
                 read = str(problem)
             assert read in (expected, msg.BUNDLE_REASONS["not a bundle"]()), name
         path = _bundle_path(tmp_path, "site_a.bundle.pprl")
         path.write_bytes(path.read_bytes()[:-1] + bytes([path.read_bytes()[-1] ^ 1]))
-        with pytest.raises(_bundle.BundleError) as problem:
+        with pytest.raises(_coordinator_files.BundleError) as problem:
             _read(path)
         assert str(problem.value) == msg.BUNDLE_REASONS["not a bundle"](), (
             "A changed byte"
@@ -407,11 +411,13 @@ class TestReadingBundles:
         contents = _read(valid_path)
         key = open_test_bundle(valid_path, "site_a").members["key"]
         owner = owner_key_files("site_a")[1]
-        part = _bundle.Part(contents, key, owner)
+        part = _coordinator_files.Part(contents, key, owner)
         path = tmp_path / "unusable.pprl"
-        for parts in ([part, part], [_bundle.Part(contents, {}, owner)]):
+        for parts in ([part, part], [_coordinator_files.Part(contents, {}, owner)]):
             with pytest.raises(ValueError):  # noqa: PT011 (an internal error, with no message)
-                _bundle.write(path, parts, signing_file=coordinator_key_file())
+                _coordinator_files.write(
+                    path, parts, signing_file=coordinator_key_file()
+                )
             assert not path.exists()
 
     def test_not_a_bundle(self, tmp_path: Path) -> None:
@@ -428,9 +434,9 @@ class TestReadingBundles:
 
         def written(contents: dict) -> bytes:
             path.unlink(missing_ok=True)
-            _bundle.write(
+            _coordinator_files.write(
                 path,
-                [_bundle.Part(contents, key, site_a_key)],
+                [_coordinator_files.Part(contents, key, site_a_key)],
                 signing_file=coordinator_key_file(),
             )
             return path.read_bytes()
@@ -447,7 +453,7 @@ class TestReadingBundles:
             **{
                 k: v
                 for k, v in valid.items()
-                if k in _bundle.ROLE_KEYS[Role.SITE] and k != "site"
+                if k in _coordinator_files.ROLE_KEYS[Role.SITE] and k != "site"
             },
         }
 
@@ -522,7 +528,7 @@ class TestReadingBundles:
             path.unlink(missing_ok=True)
             make()
             owner = "link" if what.startswith("the link agent's sites") else "site_a"
-            with pytest.raises(_bundle.BundleError) as problem:
+            with pytest.raises(_coordinator_files.BundleError) as problem:
                 read_test_bundle(path, owner)
             assert str(problem.value) == msg.BUNDLE_REASONS["not a bundle"](), what
         for what, data in {
@@ -531,7 +537,7 @@ class TestReadingBundles:
             "cut short": written(valid)[:-10],
         }.items():
             path.write_bytes(data)
-            with pytest.raises(_bundle.BundleError) as problem:
+            with pytest.raises(_coordinator_files.BundleError) as problem:
                 read_test_bundle(path, "site_a")
             assert str(problem.value) == msg.BUNDLE_REASONS["not a bundle"](), what
         with pytest.raises(FileNotFoundError):
@@ -566,7 +572,7 @@ class TestProjectCommands:
                 for kind in ("invitation.pprl", "guide.pdf"):
                     assert (_outbox(folder) / owner / f"{owner}.{kind}").is_file()
             assert (folder / "coordinator.guide.pdf").is_file()
-            invitation = _bundle.read_invitation(
+            invitation = _coordinator_files.read_invitation(
                 _outbox(folder) / "link" / "link.invitation.pprl"
             )
             assert invitation["project"]["id"] == marker.project
@@ -1414,7 +1420,7 @@ class TestLongestSettings:
         """Settings nearly as long as pprl invite accepts make a readable bundle."""
         # Each value takes its length in a bundle, and four characters more
         # with its quotes and the comma and space after it.
-        room = (MAX_JSON - _bundle._ROOM_FOR_KEYS) // 2
+        room = (MAX_JSON - _coordinator_files._ROOM_FOR_KEYS) // 2
         most = room // (LONGEST_VALUE + 4)
         [problem] = self._problems(self._settings(most + 1))
         assert shows(msg.SETTINGS_TOO_LONG, problem)
@@ -1463,5 +1469,5 @@ class TestLongestSettings:
         coordinator_workspace(tmp_path, **with_sites(sites))
         path = _bundle_path(tmp_path, "link.bundle.pprl")
         member = _pprl_file.read(path).members["key"]
-        size = _bundle.settings_size(read_test_bundle(path, "link"))
-        assert len(json.dumps(member)) - size < _bundle._ROOM_FOR_KEYS
+        size = _coordinator_files.settings_size(read_test_bundle(path, "link"))
+        assert len(json.dumps(member)) - size < _coordinator_files._ROOM_FOR_KEYS

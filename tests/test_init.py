@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 import pytest
 
-from pprl_kit import _bundle, _locking, _pprl_file, _workspace
+from pprl_kit import _coordinator_files, _locking, _pprl_file, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._io import write_text
 from pprl_kit._shared import HASH_COLUMNS, Member
@@ -78,7 +78,7 @@ class TestCreating:
             "site_a.log",
             "site_a.private_key.pprl",
         ]
-        invitation = _bundle.read_invitation(downloads / INVITATION)
+        invitation = _coordinator_files.read_invitation(downloads / INVITATION)
         marker = _workspace.read(downloads)
         assert (marker.roles, marker.site) == (("site",), "site_a")
         assert marker.project == invitation["project"]["id"]

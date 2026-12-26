@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from pprl_kit import _bundle, _encoding, _hash, _link
+from pprl_kit import _coordinator_files, _encoding, _hash, _link
 from pprl_kit._checks import ValidationContext
 from pprl_kit._inputs import check_input_csv, check_output
 from pprl_kit._io import read_csv_frame, write_csv_frame
@@ -279,7 +279,7 @@ def link_sites(
         outputs=linkage_names(sites) if outputs is None else outputs,
         sites=list(sites),
         private_key=file_name("private_key", "link"),
-        bundle=_bundle.bundle_name("link"),
+        bundle=_coordinator_files.bundle_name("link"),
         provenance=provenance(),
         linkage_files=True,
         delete_key=False,

@@ -13,7 +13,7 @@ import pytest
 
 from pprl_kit import _locking, _log, _merge, _pprl_file, _project, _rules
 from pprl_kit import _messages as msg
-from pprl_kit._bundle import bundle_name
+from pprl_kit._coordinator_files import bundle_name
 from pprl_kit._io import read_csv_frame, read_text
 from pprl_kit._merge import (
     BY_SITES,

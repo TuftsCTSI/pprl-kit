@@ -16,8 +16,8 @@ import pytest
 import typst
 
 from pprl_kit import _commands
-from pprl_kit._bundle import bundle_name, invitation_name
 from pprl_kit._config import read_config
+from pprl_kit._coordinator_files import bundle_name, invitation_name
 from pprl_kit._diagram import lane_label
 from pprl_kit._files import (
     FILES,

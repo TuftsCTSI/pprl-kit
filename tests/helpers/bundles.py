@@ -4,7 +4,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pprl_kit import _bundle, _locking, _pprl_file
+from pprl_kit import _coordinator_files, _locking, _pprl_file
 from pprl_kit._pprl_file import PprlFile, file_name
 from pprl_kit._shared import DISTRIBUTION, OUTBOX, Member
 from pprl_kit._workspace import read as read_workspace
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 def _default_key(role: str, sites: object) -> dict:
     """Return the test ``key`` member of ``role``'s opened bundle.
 
-    It holds what _bundle.key_members says.
+    It holds what _coordinator_files.key_members says.
 
     The link agent's holds a key for each of ``sites``, and the merge agent's
     the test recipient's public key.
@@ -86,10 +86,12 @@ def write_combined_bundle(folder: Path, keys: dict[str, dict]) -> Path:
         Path(folder) / OUTBOX / "coordinator" / file_name("public_key", marker.name)
     )
     path = Path(folder) / marker.bundle_name
-    _bundle.write(
+    _coordinator_files.write(
         path,
         [
-            _bundle.Part(bundle_contents(role), key, _locking.role_key(public, role))
+            _coordinator_files.Part(
+                bundle_contents(role), key, _locking.role_key(public, role)
+            )
             for role, key in keys.items()
         ],
         signing_file=coordinator_key_file(),
@@ -104,8 +106,8 @@ def invited_folder(folder: Path, roles: Sequence[str], name: str) -> Path:
     Return the folder.
     """
     folder.mkdir(parents=True)
-    _bundle.write_invitation(
-        folder / _bundle.invitation_name(name),
+    _coordinator_files.write_invitation(
+        folder / _coordinator_files.invitation_name(name),
         {
             "project": {
                 "id": TEST_PROJECT,
@@ -143,9 +145,9 @@ def write_bundle_file(
     if owner_key is None:
         owner_key = owner_key_files(owner)[1]
     key = _default_key(role, contents.get("sites")) if key is None else key
-    _bundle.write(
+    _coordinator_files.write(
         Path(path),
-        [_bundle.Part(contents, key, owner_key)],
+        [_coordinator_files.Part(contents, key, owner_key)],
         signing_file=coordinator_key_file(),
     )
     return contents
@@ -203,7 +205,7 @@ def write_link_keys(folder: Path, sites: Sequence[str] = SITES) -> None:
             agent_private_key("link").members,
             provenance=key_provenance(),
         )
-    bundle = Path(folder) / _bundle.bundle_name("link")
+    bundle = Path(folder) / _coordinator_files.bundle_name("link")
     if not bundle.exists():
         write_bundle_file(bundle, "link", sites=list(sites))
 
@@ -226,9 +228,11 @@ def open_test_bundle(path: Path, owner: str) -> PprlFile:
 def read_test_bundle(path: Path, owner: str) -> dict:
     """Read ``owner``'s bundle at ``path``, opened with the owner's test private key.
 
-    Return its contents, as _bundle.read gives them.
+    Return its contents, as _coordinator_files.read gives them.
     """
-    return _bundle.read(Path(path), owner_key_files(owner)[0], owner_role(owner))
+    return _coordinator_files.read(
+        Path(path), owner_key_files(owner)[0], owner_role(owner)
+    )
 
 
 def recipient_bundle(signing: str | None = None) -> PprlFile:
@@ -239,6 +243,6 @@ def recipient_bundle(signing: str | None = None) -> PprlFile:
     """
     return PprlFile(
         {},
-        Path(_bundle.bundle_name("recipient")),
+        Path(_coordinator_files.bundle_name("recipient")),
         {Member.KEY: recipient_key(signing)},
     )

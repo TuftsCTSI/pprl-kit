@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _names
-from ._bundle import bundle_name
+from ._coordinator_files import bundle_name
 from ._pprl_file import file_name
 from ._shared import OUTBOX, Role, outbox
 

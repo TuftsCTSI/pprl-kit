@@ -31,7 +31,7 @@ SOURCE_DIR = SOURCE_ROOT / "src" / "pprl_kit"
 # The modules that only the commands on the project use. The coordinator runs
 # those commands and writes the project's settings, so these modules' fixes
 # may name settings.
-PROJECT_MODULES = ("_project", "_guides")
+PROJECT_MODULES = ("_project", "_bundles", "_guides")
 
 
 def _code_files() -> list[Path]:
