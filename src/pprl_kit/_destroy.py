@@ -36,11 +36,10 @@ line, earlier in the receipt, gives it.
 """
 
 import contextlib
-import re
 from typing import TYPE_CHECKING
 
 from . import _messages as msg
-from . import _names, _pprl_file, _wording, _workspace
+from . import _pprl_file, _wording, _workspace
 from ._bundle import bundle_name, invitation_name
 from ._commands import (
     FILES,
@@ -49,6 +48,7 @@ from ._commands import (
     ROLE_FILES,
     SITE,
     receipt_name,
+    receipt_owner,
     workspace_bundle,
 )
 from ._config import ConfigError, read_config
@@ -505,10 +505,6 @@ def _report(receipt: str) -> None:
     ok_user(msg.DESTROY_RECEIPT(name=receipt))
 
 
-# A receipt's path in the workspace, whoever's it is.
-_RECEIPT = re.compile(rf"{re.escape(RECEIPTS)}/{_names.PATTERN}\.receipt(_\d+)?\.txt")
-
-
 def _kept_report(marker: Marker | None) -> str | None:
     """Return the final report's path in a workspace that keeps it, or None.
 
@@ -520,7 +516,8 @@ def _kept_report(marker: Marker | None) -> str | None:
 
 def _is_receipt(name: str) -> bool:
     """Tell whether ``name``, a path in a workspace, is a receipt from pprl destroy."""
-    return _RECEIPT.fullmatch(name) is not None
+    folder, _, file_name = name.rpartition("/")
+    return folder == RECEIPTS and receipt_owner(file_name) is not None
 
 
 def _receipt_path(folder: Path, marker: Marker | None) -> Path:

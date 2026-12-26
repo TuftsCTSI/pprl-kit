@@ -85,11 +85,12 @@ command stops and names the setting.
 """
 
 import importlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import _bundle, _pprl_file, _wording
+from . import _bundle, _names, _pprl_file, _wording
 from . import _messages as msg
 from ._config import run_command
 from ._log import info_log
@@ -225,6 +226,21 @@ def receipt_name(owner: str, n: int) -> str:
     After the first, add _2, _3... to the name.
     """
     return msg.DESTROY_RECEIPT_NAME(owner=owner, suffix="" if n == 1 else f"_{n}")
+
+
+# A receipt's name, as receipt_name gives it: its owner, then any _2.
+_RECEIPT = re.compile(rf"({_names.PATTERN})\.receipt(?:_\d+)?\.txt")
+
+
+def receipt_owner(name: str) -> str | None:
+    """Return the owner of the receipt called ``name``, or None if it isn't one.
+
+    >>> [receipt_owner(receipt_name("site_a", n)) for n in (1, 2)]
+    ['site_a', 'site_a']
+    >>> receipt_owner("site_a.log")
+    """
+    found = _RECEIPT.fullmatch(name)
+    return found.group(1) if found else None
 
 
 def provenance(bundle: dict) -> dict:

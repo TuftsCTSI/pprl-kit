@@ -37,16 +37,15 @@ pprl, project.yml and the data lines, which hold none.
 """
 
 import contextlib
-import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from string import Template
 from typing import TYPE_CHECKING
 
-from . import _builds, _encoding, _facts, _names, _quality
+from . import _builds, _encoding, _facts, _quality
 from . import _messages as msg
 from ._checks import ValidationContext
-from ._commands import FILES, REPORT
+from ._commands import FILES, REPORT, receipt_owner
 from ._diagram import lane_label
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text
@@ -78,8 +77,6 @@ if TYPE_CHECKING:
 
     from ._workspace import Marker
 
-# A receipt as the coordinator saves it: its participant, then any _2.
-_RECEIPT = re.compile(rf"({_names.PATTERN})\.receipt(?:_\d+)?\.txt")
 # The name that the report's own totals are filed under, in place of a
 # participant's. No participant can have it, since a name has no parentheses.
 _OWN = "(report)"
@@ -255,11 +252,9 @@ def _receipts(
     """
     texts: dict[str, list[str]] = {}
     for path in sorted(folder.iterdir()):
-        found = _RECEIPT.fullmatch(path.name)
-        if found and path.is_file():
-            texts.setdefault(found.group(1), []).append(
-                read_text(path, errors="replace")
-            )
+        owner = receipt_owner(path.name)
+        if owner is not None and path.is_file():
+            texts.setdefault(owner, []).append(read_text(path, errors="replace"))
     used, unused = {}, []
     for owner, received in texts.items():
         runs = _read_runs(received)
