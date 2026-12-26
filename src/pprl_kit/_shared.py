@@ -54,20 +54,6 @@ class Role(StrEnum):
 # exports. A bundle's fields also give each field's share.
 CHECKED_FIELD_KEYS = ("type", "required_for_hashing")
 
-# The settings that each role's bundle holds, beyond those every bundle holds.
-ROLE_KEYS = {
-    Role.SITE: (
-        "site",
-        "patient_id",
-        "fields",
-        "hashing",
-        "tables",
-    ),
-    Role.LINK: ("sites", "linkage"),
-    Role.MERGE: ("patient_id", "sites", "tables"),
-    Role.RECIPIENT: ("tables",),
-}
-
 # The agents, who link and merge the sites' data.
 AGENTS = (Role.LINK, Role.MERGE)
 # The roles whose ``pprl init`` makes a key pair: every role but the

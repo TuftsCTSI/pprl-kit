@@ -197,6 +197,11 @@ FILES = {
     "merged": File(file_name("merged"), Role.RECIPIENT),
     "merged_folder": File("merged", folder=True),
 }
+# Where receipts are written, in the workspace: they are sent to the coordinator.
+RECEIPTS = f"{OUTBOX}/coordinator"
+# Where pprl report writes the final report, in the coordinator's workspace. It
+# is the coordinator's to keep, and is sent to no role, so it isn't in the outbox.
+REPORT = "report.pdf"
 
 
 def site_files(site: str) -> dict[str, str]:
@@ -212,6 +217,14 @@ def site_files(site: str) -> dict[str, str]:
         "bundle": _bundle.bundle_name(site),
         **{key: file.named(site) for key, file in FILES.items() if file.of_site},
     }
+
+
+def receipt_name(owner: str, n: int) -> str:
+    """Return the name of ``owner``'s ``n``th receipt.
+
+    After the first, add _2, _3... to the name.
+    """
+    return msg.DESTROY_RECEIPT_NAME(owner=owner, suffix="" if n == 1 else f"_{n}")
 
 
 def provenance(bundle: dict) -> dict:

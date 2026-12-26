@@ -46,8 +46,7 @@ from typing import TYPE_CHECKING
 from . import _builds, _encoding, _facts, _names, _quality
 from . import _messages as msg
 from ._checks import ValidationContext
-from ._commands import FILES
-from ._destroy import REPORT
+from ._commands import FILES, REPORT
 from ._diagram import lane_label
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text

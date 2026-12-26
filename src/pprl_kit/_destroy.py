@@ -42,7 +42,15 @@ from typing import TYPE_CHECKING
 from . import _messages as msg
 from . import _names, _pprl_file, _wording, _workspace
 from ._bundle import bundle_name, invitation_name
-from ._commands import FILES, ROLE_FILES, SITE, workspace_bundle
+from ._commands import (
+    FILES,
+    RECEIPTS,
+    REPORT,
+    ROLE_FILES,
+    SITE,
+    receipt_name,
+    workspace_bundle,
+)
 from ._config import ConfigError, read_config
 from ._io import (
     OutsideWorkspaceError,
@@ -62,7 +70,6 @@ from ._people import HELD_ROLES
 from ._progress import add_work, advance, finish_progress, progress
 from ._shared import (
     KEY_ROLES,
-    OUTBOX,
     PROJECT_FILE,
     Role,
     guide_name,
@@ -498,21 +505,8 @@ def _report(receipt: str) -> None:
     ok_user(msg.DESTROY_RECEIPT(name=receipt))
 
 
-# Where receipts are written, in the workspace: they are sent to the coordinator.
-RECEIPTS = f"{OUTBOX}/coordinator"
-# Where pprl report writes the final report, in the coordinator's workspace. It
-# is the coordinator's to keep, and is sent to no role, so it isn't in the outbox.
-REPORT = "report.pdf"
-# A receipt's path in the workspace, whoever's it is (see receipt_name).
+# A receipt's path in the workspace, whoever's it is.
 _RECEIPT = re.compile(rf"{re.escape(RECEIPTS)}/{_names.PATTERN}\.receipt(_\d+)?\.txt")
-
-
-def receipt_name(owner: str, n: int) -> str:
-    """Return the name of ``owner``'s ``n``th receipt.
-
-    After the first, add _2, _3... to the name.
-    """
-    return msg.DESTROY_RECEIPT_NAME(owner=owner, suffix="" if n == 1 else f"_{n}")
 
 
 def _kept_report(marker: Marker | None) -> str | None:

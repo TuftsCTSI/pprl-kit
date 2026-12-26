@@ -73,7 +73,6 @@ from ._io import display_name
 from ._process import MERGED_DATASET, OUTPUTS
 from ._shared import (
     CHECKED_FIELD_KEYS,
-    ROLE_KEYS,
     Member,
     Role,
     UserFacingError,
@@ -87,6 +86,19 @@ if TYPE_CHECKING:
 
     from ._pprl_file import PprlFile
 
+# The settings that each role's bundle holds, beyond those every bundle holds.
+ROLE_KEYS = {
+    Role.SITE: (
+        "site",
+        "patient_id",
+        "fields",
+        "hashing",
+        "tables",
+    ),
+    Role.LINK: ("sites", "linkage"),
+    Role.MERGE: ("patient_id", "sites", "tables"),
+    Role.RECIPIENT: ("tables",),
+}
 # The settings in a site's bundle that control hashing. No log may hold them.
 HASHING_KEYS = ("fields", "hashing")
 # The settings in a site's invitation that check its exports. Its fields

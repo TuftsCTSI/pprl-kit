@@ -32,8 +32,8 @@ from pprl_kit import (
 )
 from pprl_kit import _messages as msg
 from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
+from pprl_kit._commands import REPORT
 from pprl_kit._config import read_config
-from pprl_kit._destroy import REPORT
 from pprl_kit._io import read_csv_frame, read_text, write_text
 from pprl_kit._log import logged_runs
 from pprl_kit._merge_rules import column_rules, merged_columns
