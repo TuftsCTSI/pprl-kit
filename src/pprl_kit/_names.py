@@ -30,8 +30,6 @@ SITE, TABLE = "site", "table"
 # The names already taken, by what the name is of. A site's files and folders
 # are named for it, and every other role's for the role.
 _TAKEN = {SITE: tuple(str(role) for role in Role if role != Role.SITE), TABLE: ()}
-# A good name of each, for messages.
-_EXAMPLES = {SITE: "site_a", TABLE: "person, for person.csv"}
 
 
 def _fault(name: object, what: str) -> Message | None:
@@ -85,7 +83,7 @@ def problems(names: Iterable[object], what: str) -> Iterator[str]:
         broken[msg.NAMES_REPEATED] = [n for n in texts if n.lower() in twice]
     values = {
         "what": what,
-        "example": _EXAMPLES[what],
+        "example": msg.NAME_EXAMPLES[what],
         "longest": LONGEST,
         "taken": _wording.listed(_TAKEN[what]),
     }

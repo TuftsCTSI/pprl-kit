@@ -363,7 +363,7 @@ def _column_form_problems(
         yield (
             label,
             msg.COLUMN_RULE_INVALID(
-                column=column, found=_wording.listed(rule) or "none of them"
+                column=column, found=_wording.listed(rule) or msg.COLUMN_RULE_EMPTY
             ),
         )
 

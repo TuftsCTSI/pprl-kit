@@ -79,7 +79,7 @@ def load_config(config_path: Path | str, allowed_keys: Collection[str]) -> dict 
     the exit code.
     """
     try:
-        validated_name(str(config_path), what="The config file name")
+        validated_name(str(config_path), what=msg.CONFIG_FILE_NAME)
         resolved = resolve_in_workspace(config_path)
         config = read_config(resolved)
     except (ConfigError, ValueError) as e:

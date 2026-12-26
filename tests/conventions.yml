@@ -107,3 +107,68 @@ imports:
   dynamic:
     - module: _commands
       reason: It loads only the module of the command that runs.
+
+wording:
+  # Text that a user can see is written in the message catalog, so that all of
+  # it can be reviewed together. Any text that reads as wording is refused in
+  # every other module: two words in a row, or one capitalized word. Docstrings,
+  # keys that look something up, tags and pprl's commands are not wording.
+
+  # The modules that hold wording of their own, all of which is allowed.
+  modules:
+    - module: _messages
+      reason: It is the message catalog.
+    - module: _wording
+      reason: It fills in the catalog's messages, with the few words that needs.
+    - module: _diagram
+      reason: Its words are the process diagram's, laid out with its shapes.
+    - module: _guides
+      reason: Its words belong to the guides, and go with their templates.
+    - module: _facts
+      reason: It describes the data line for developers. No user sees it.
+
+  # The texts allowed in any other module, exactly as written, with {} for
+  # each value filled in.
+  texts:
+    - module: _bundle
+      texts: [not an invitation]
+      reason: It is a key of the catalog's reasons.
+    - module: _encoding
+      texts: [not a hash as pprl hash writes one]
+      reason: The reader of the hashes catches the error, and shows a message.
+    - module: _platforms
+      texts: [Windows on x64, macOS on Apple silicon, Linux on x64, Linux on ARM64]
+      reason: They are the names of the platforms that pprl supports.
+    - module: _pprl_file
+      texts:
+        - "PPRL/1 {kind} file, written by pprl-kit {release}. Do not open or edit it: \
+          run pprl inspect on it to see what it holds.\n"
+      reason: It is part of the file format.
+    - module: _shared
+      texts: [sealed key, study ids, not hashed]
+      reason: They are names of members, which are part of the file format.
+    - module: _system
+      texts: [uv tool, local wheel, release wheel, remote wheel, other index]
+      reason: They are values in a file's header, and keys of the catalog's words.
+    - module: _ui
+      texts: [in use, Windows, "Windows {} ({})", Darwin, Linux]
+      reason: They are a key of the catalog's reasons, and names of systems.
+    - module: _working
+      texts: [a working file is not as it was written]
+      reason: It is an error's detail, for a problem that pprl itself caused.
+    - module: _workspace
+      texts:
+        - a workspace can't hold the roles {}
+        - a site's workspace, and only a site's, has a site
+        - a site can't be named {}
+        - the coordinator's workspace, and only that, has settings
+      reason: Each is an error's detail, for a problem that pprl itself caused.
+    - module: cli
+      texts: [the following arguments are required]
+      reason: It is Python's own wording, which pprl looks for to replace it.
+    - module: derived.data61.anonlink.__init__
+      texts: ["merge_threshold must be between 0 and 1, not {}."]
+      reason: It is copied from another project.
+    - module: derived.data61.clkhash.__init__
+      texts: ["A CLK's filter must be a power of 2 bits long, up to {}, not {}."]
+      reason: It is copied from another project.

@@ -121,7 +121,7 @@ class TestCsvChunks:
         [
             (b"a,b\x00\n1,2\n", msg.FILE_NOT_UTF8(name="t.csv")),
             (b"\na,b\n1,2\n", msg.BLANK_ROWS(name="t.csv", rows=[1])),
-            (b'"a,b\n', msg.FILE_MALFORMED(name="t.csv", near=" (near line 1)")),
+            (b'"a,b\n', msg.FILE_MALFORMED(name="t.csv", line=1)),
         ],
         ids=["not text", "blank header", "malformed header"],
     )

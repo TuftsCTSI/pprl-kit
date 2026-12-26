@@ -740,7 +740,7 @@ def _name_problem(file_name: object, key: str | None, what: str | None) -> str:
     describes (see validated_name).
     """
     if file_name is None or file_name == "":
-        setting = key or "file name"  # pragma: no mutate, pprl itself names it
+        setting = key or msg.UNNAMED_KEY  # pragma: no mutate, pprl itself names it
         return msg.CONFIG_MISSING_KEY(key=setting)
     return msg.CONFIG_KEY_NOT_A_NAME(key=key or what, value=_wording.shown(file_name))
 
@@ -973,8 +973,7 @@ def _rows(fh: TextIO, name: str, problems: list[str]) -> Iterator[list[str]]:
     try:
         yield from reader
     except csv.Error:
-        near = f" (near line {reader.line_num})"
-        problems.append(msg.FILE_MALFORMED(name=name, near=near))
+        problems.append(msg.FILE_MALFORMED(name=name, line=reader.line_num))
 
 
 def _table(

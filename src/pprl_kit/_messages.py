@@ -269,6 +269,11 @@ NOT_A_WORKSPACE = Message(
     "Open a terminal in your workspace folder, or run pprl init in a new folder "
     "holding your invitation.",
 )
+# The note at the top of a workspace's marker file.
+MARKER_HEADER = (
+    "# pprl workspace marker: pprl reads this file. Please leave it as it "
+    "is, in this folder, and keep it out of anything you send.\n"
+)
 MARKER_DAMAGED = Message(
     "pprl-workspace.yml in this folder is damaged.",
     kind=ESCALATES,
@@ -669,6 +674,8 @@ NAMES_REPEATED = Message(
     "Give each {what} a name of its own, and list it once.",
     kind=SETTINGS,
 )
+# A good name of each kind, for these messages.
+NAME_EXAMPLES = {"site": "site_a", "table": "person, for person.csv"}
 # What pprl says about a file or folder it would otherwise overwrite.
 _EXISTS = "{name} already exists, and pprl never replaces a file or folder."
 SETTINGS_CHANGED = Message(
@@ -784,6 +791,96 @@ REPORT_UNUSED = {
         "this one has {ours}"
     ),
 }
+REPORT_NOT_USED = "Not used"
+# The title of each section that holds counts.
+REPORT_SECTIONS = {
+    "kept": "Choosing rows",
+    "patients": "Preparing identifiers",
+    "hash": "Hashing",
+    "link": "Linking",
+    "pack": "Packing",
+    "merge": "Merging",
+    "merged": "Merged dataset",
+}
+# The headings of the tables' columns.
+REPORT_HEADINGS = {
+    "overview": "Overview",
+    "table": "Table",
+    "site": "Site",
+    "sites": "Sites",
+    "part": "Part",
+    "column": "Column",
+    "patients": "Patients",
+    "share": "Share",
+    "rows_read": "Rows read",
+    "kept": "Kept",
+    "cohort": "Patients in the kept rows",
+    "to_hash": "To hash",
+    "not_hashed": "Not hashed",
+    "records": "Records hashed",
+    "linked": "Linked",
+    "smaller_share": "Share of smaller site",
+    "weak": "Weak pairs",
+    "near": "Near misses (est.)",
+    "false": "False pairs (est.)",
+    "same_secret": "Same secret",
+    "found_at": "Found at",
+    "with_rows": "Patients with rows",
+    "without_rows": "Patients without rows",
+    "rows_merged": "Rows merged",
+    "differed": "Rows where sites differed",
+    "decided": "Decided by",
+    "rows_from": "Rows from",
+    "rows_unpacked": "Rows unpacked",
+    "step": "Step",
+    "participant": "Participant",
+    "finished": "Finished",
+    "took": "Took",
+}
+REPORT_LEFT_OUT_FIRST = "Left out by rule 1"
+REPORT_LEFT_OUT = Message("by rule {n}")
+REPORT_ROWS_OF_SITE = Message("Rows from {site}")
+# What each row of the overview counts.
+REPORT_OVERVIEW = {
+    "records": "Records hashed",
+    "not_hashed": "Patients not hashed, so not linked",
+    "found": "Patients found by linking",
+    "several": "Patients found at two or more sites",
+    "people": "Patients in the merged dataset",
+    "tables": "Tables in the merged dataset",
+}
+# What the report says beside its tables.
+REPORT_NOTES = {
+    "kept": (
+        "Rows in each site's export, and the rows each of the table's rules left out."
+    ),
+    "pack": "Each site's patients, hashed or not, with and without rows in each table.",
+    "no_conflicts": "No merged row had values that differed between sites.",
+    "merged": (
+        "Each patient who was not hashed counts as a patient of their own at "
+        "one site, so there can be more patients here than linking found."
+    ),
+}
+REPORT_RULES = Message("Rules: {rules}.")
+REPORT_LINKED = Message(
+    "Records linked between each pair of sites, at a threshold of {threshold:.2f}."
+)
+REPORT_LINK_LIMITS = Message(
+    "Share of smaller site: limit, none or above {most:.0%}. "
+    "Weak pairs: linked pairs scoring {threshold:.2f} to {high:.2f}, "
+    "and their share of linked pairs; limit, above {weak:.0%}. "
+    "Near misses: records not linked that scored {low:.2f} to {threshold:.2f}, "
+    "estimated from a sample. "
+    "False pairs: limit, above {false:.0%} of linked pairs. "
+    "Same secret: limit, a bit correlation below {same:.2f}, which salted or "
+    "folded hashes can also cause."
+)
+REPORT_BEST_SCORES = "Best scores."
+REPORT_BEST_SCORES_NOTE = Message(
+    "Each sampled record's best score at each other site. "
+    "Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}."
+)
+REPORT_NO_RECEIPT = Message("the receipt of {owner}.")
 REPORT_WHOLE_TABLE = "all"
 REPORT_TOTAL = "Total"
 REPORT_AT_SITES = Message("{count:site(s)}")
@@ -1083,6 +1180,10 @@ CONFIG_MISSING_KEY = Message(
     "Add `{key}:`.",
     kind=SETTINGS,
 )
+# The setting that CONFIG_MISSING_KEY names if it is given none.
+UNNAMED_KEY = "file name"
+# What the messages on file names call the config file's own.
+CONFIG_FILE_NAME = "The config file name"
 CONFIG_KEY_NOT_A_NAME = Message(
     "`{key}` should be one file name, but is {value}.",
     "Write a single file name, such as `{key}: site_a.csv`.",
@@ -1122,7 +1223,7 @@ FILE_NO_ROWS = Message(
     "Check that it is the right file, exported completely.",
 )
 FILE_MALFORMED = Message(
-    "{name} is not a well-formed CSV file{near}.",
+    "{name} is not a well-formed CSV file (near line {line}).",
     "Export it again, and save it as CSV UTF-8.",
 )
 FILE_NOT_UTF8 = Message(
@@ -1578,6 +1679,8 @@ KEEP_RULE_REPEATED = Message(
     "Remove one of them.",
     kind=SETTINGS,
 )
+# What a message calls the id column of a project that does not name it.
+RULE_ID_COLUMN = "the id column"
 # What is wrong with a rule, for RULE_INVALID.
 RULE_PROBLEMS = {
     "form": Message(
@@ -1630,6 +1733,17 @@ SELECT_NOTHING_KEPT = Message(
     "Check that the exports hold the rows your guide describes, then run pprl "
     "hash again.",
 )
+# What a row needs to meet each kind of rule, for a guide.
+RULE_NEEDS = {
+    "not_empty": Message("{column} is not empty"),
+    "one_of": Message("{column} is one of {values}"),
+    "found_in": Message("{table} has a row with the same {columns}"),
+}
+# What a guide says that a column's values must be, in every row or in those of
+# one partition.
+VALUES_NEEDED = Message("{column} must be {needs}")
+VALUES_NEEDED_WHERE = Message("{column} must be {needs} where {split} is {partition}")
+NEEDS_ONE_OF = Message("one of {values}")
 # What a rule left out, for SELECT_RULE_REPORT.
 RULE_DESCRIPTIONS = {
     "not_empty": Message("{column} is empty"),
@@ -1794,6 +1908,8 @@ COLUMNS_NOT_IN_DATA = Message(
     "Remove those rules, or check the site files.",
     kind=SETTINGS,
 )
+# What COLUMN_RULE_INVALID says that an empty rule has.
+COLUMN_RULE_EMPTY = "none of them"
 COLUMN_RULE_INVALID = Message(
     "The rule for {column} should have one of prefer, same_row_as and "
     "drop_after_merge, or prefer with drop_after_merge, but has: {found}.",

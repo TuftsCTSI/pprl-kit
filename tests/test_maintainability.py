@@ -628,6 +628,20 @@ class TestMaintainability:
             + "\n".join(f"  {line}" for line in found)
         )
 
+    def test_wording_only_in_catalog(self) -> None:
+        """Every text that reads as wording is in the message catalog.
+
+        New wording anywhere else fails until it is moved there, or the
+        conventions are changed to allow it.
+        """
+        problems = message_catalog.wording_problems(
+            import_layers.conventions("wording"), import_layers.sources()
+        )
+        assert not problems, (
+            "Wording that breaks the conventions in tests/conventions.yml:\n"
+            + "\n".join(f"  {problem}" for problem in problems)
+        )
+
     def test_message_catalog_rules(self) -> None:
         """Every message in the catalog says something of its own, and is used."""
         problems = message_catalog.catalog_problems()
@@ -676,7 +690,7 @@ class TestMaintainability:
         the conventions are changed to allow it.
         """
         problems = import_layers.problems(
-            import_layers.conventions(), import_layers.sources()
+            import_layers.conventions("imports"), import_layers.sources()
         )
         assert not problems, (
             "Imports that break the layers in tests/conventions.yml:\n"

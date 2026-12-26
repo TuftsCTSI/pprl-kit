@@ -179,6 +179,13 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} already exists, and pprl never replaces a file or folder. | To write it again, first delete the earlier report. |
 | Wrote the final report, {name}. |  |
 | {project}: final report |  |
+| by rule {n} |  |
+| Rows from {site} |  |
+| Rules: {rules}. |  |
+| Records linked between each pair of sites, at a threshold of {threshold:.2f}. |  |
+| Share of smaller site: limit, none or above {most:.0%}. Weak pairs: linked pairs scoring {threshold:.2f} to {high:.2f}, and their share of linked pairs; limit, above {weak:.0%}. Near misses: records not linked that scored {low:.2f} to {threshold:.2f}, estimated from a sample. False pairs: limit, above {false:.0%} of linked pairs. Same secret: limit, a bit correlation below {same:.2f}, which salted or folded hashes can also cause. |  |
+| Each sampled record's best score at each other site. Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}. |  |
+| the receipt of {owner}. |  |
 | {count:site(s)} |  |
 | {table} {n}, {rule} |  |
 | Combinations of sites shared by {limit} or fewer linked patients: {combinations}, holding {groups} patients. |  |
@@ -256,7 +263,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} already exists, and pprl never replaces a file or folder. | To write it again, first delete the earlier {name}. |
 | {name} is empty (0 bytes). | Check that it is the right file, saved completely. |
 | {name} has column names but no rows. | Check that it is the right file, exported completely. |
-| {name} is not a well-formed CSV file{near}. | Export it again, and save it as CSV UTF-8. |
+| {name} is not a well-formed CSV file (near line {line}). | Export it again, and save it as CSV UTF-8. |
 | {name} is not saved as UTF-8 text. | Save it again as CSV UTF-8 (in Excel: File > Save As > CSV UTF-8). |
 | {name} has empty rows before its last row: {rows:row(s)} (the header is row 1). | Delete the empty rows, or check that the file was exported completely. |
 | {name} has {count:row(s)} without {columns} values, as its header has: {rows:row(s)} (the header is row 1). | Export it again: those rows have a missing or extra comma, or were cut off. |
@@ -367,6 +374,9 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {name} has {count:row(s)} whose {column} is not one of {values}{where}: {rows:row(s)} (the header is row 1). | Correct the export, then run pprl hash again. If its values are already right, the project's rules need to list them. Send {log} to the coordinator by encrypted email. |
 |  (where {column} is {value}) |  |
 | No table has a row that the project's rules keep, so nobody is in the study. | Check that the exports hold the rows your guide describes, then run pprl hash again. |
+| {column} must be {needs} |  |
+| {column} must be {needs} where {split} is {partition} |  |
+| one of {values} |  |
 
 ## Packing a site's tables
 
@@ -497,3 +507,52 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | inspect, a line it shows | Made from: |
 | inspect, a line it shows | Rows: |
 | inspect, a line it shows | Columns: |
+| the final report, a section's title | Choosing rows |
+| the final report, a section's title | Preparing identifiers |
+| the final report, a section's title | Hashing |
+| the final report, a section's title | Linking |
+| the final report, a section's title | Packing |
+| the final report, a section's title | Merging |
+| the final report, a section's title | Merged dataset |
+| the final report, a table's heading | Overview |
+| the final report, a table's heading | Table |
+| the final report, a table's heading | Site |
+| the final report, a table's heading | Sites |
+| the final report, a table's heading | Part |
+| the final report, a table's heading | Column |
+| the final report, a table's heading | Patients |
+| the final report, a table's heading | Share |
+| the final report, a table's heading | Rows read |
+| the final report, a table's heading | Kept |
+| the final report, a table's heading | Patients in the kept rows |
+| the final report, a table's heading | To hash |
+| the final report, a table's heading | Not hashed |
+| the final report, a table's heading | Records hashed |
+| the final report, a table's heading | Linked |
+| the final report, a table's heading | Share of smaller site |
+| the final report, a table's heading | Weak pairs |
+| the final report, a table's heading | Near misses (est.) |
+| the final report, a table's heading | False pairs (est.) |
+| the final report, a table's heading | Same secret |
+| the final report, a table's heading | Found at |
+| the final report, a table's heading | Patients with rows |
+| the final report, a table's heading | Patients without rows |
+| the final report, a table's heading | Rows merged |
+| the final report, a table's heading | Rows where sites differed |
+| the final report, a table's heading | Decided by |
+| the final report, a table's heading | Rows from |
+| the final report, a table's heading | Rows unpacked |
+| the final report, a table's heading | Step |
+| the final report, a table's heading | Participant |
+| the final report, a table's heading | Finished |
+| the final report, a table's heading | Took |
+| the final report, a row of the overview | Records hashed |
+| the final report, a row of the overview | Patients not hashed, so not linked |
+| the final report, a row of the overview | Patients found by linking |
+| the final report, a row of the overview | Patients found at two or more sites |
+| the final report, a row of the overview | Patients in the merged dataset |
+| the final report, a row of the overview | Tables in the merged dataset |
+| the final report, a note | Rows in each site's export, and the rows each of the table's rules left out. |
+| the final report, a note | Each site's patients, hashed or not, with and without rows in each table. |
+| the final report, a note | No merged row had values that differed between sites. |
+| the final report, a note | Each patient who was not hashed counts as a patient of their own at one site, so there can be more patients here than linking found. |

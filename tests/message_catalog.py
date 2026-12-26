@@ -125,6 +125,87 @@ def literal_messages() -> list[str]:
     return found
 
 
+# Two words in a row, or a capitalized word alone, as a heading is.
+_WORDS = re.compile(r"[A-Za-z]{2,} [A-Za-z]{2,}")
+_HEADING = re.compile(r"\W*[A-Z][a-z]+\W*")
+# Text with words that is not wording: a tag, and a command of pprl's.
+_TAG = re.compile(r"<[^>]*>")
+_COMMAND = re.compile(r"pprl [a-z]+")
+
+
+def wording_in(source: str) -> Iterator[tuple[int, str]]:
+    r"""Find each text in ``source`` that reads as wording, with its line.
+
+    A value filled in is shown as {}. The conventions on wording say what is
+    not wording.
+
+    >>> list(wording_in("'Not this.'\nf(f'{n} rows read', 'Kept', 'rows')"))
+    [(2, '{} rows read'), (2, 'Kept')]
+    >>> list(wording_in("REASONS['not a bundle'], 'pprl hash', '<g class=\"a b\">'"))
+    []
+    """
+    nodes = list(ast.walk(ast.parse(source)))
+    apart = set()
+    for node in nodes:
+        if isinstance(node, ast.Expr):
+            apart.add(node.value)
+        elif isinstance(node, ast.Subscript):
+            apart.add(node.slice)
+        elif isinstance(node, ast.JoinedStr):
+            apart.update(node.values)
+    for node in nodes:
+        if node in apart:
+            continue
+        if isinstance(node, ast.JoinedStr):
+            text = "".join(
+                str(part.value) if isinstance(part, ast.Constant) else "{}"
+                for part in node.values
+            )
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+        else:
+            continue
+        words = _TAG.sub("", text)
+        if not _COMMAND.fullmatch(words) and (
+            _WORDS.search(words) or _HEADING.fullmatch(words)
+        ):
+            yield node.lineno, text
+
+
+def wording_problems(rules: dict, code: dict[str, str]) -> list[str]:
+    """List every way that ``code`` breaks ``rules``, the conventions on wording.
+
+    ``code`` holds each module's source, by its name. An exception that the
+    code no longer needs is a problem too.
+    """
+    whole = {entry["module"] for entry in rules["modules"] if entry["reason"]}
+    allowed = {
+        (entry["module"], text)
+        for entry in rules["texts"]
+        if entry["reason"]
+        for text in entry["texts"]
+    }
+    found = {
+        (module, text): line
+        for module, source in code.items()
+        for line, text in wording_in(source)
+    }
+    problems = [
+        f"{module}:{line}: {text!r} is not in the message catalog"
+        for (module, text), line in found.items()
+        if module not in whole and (module, text) not in allowed
+    ]
+    problems += [
+        f"{module} has no text {text!r}: remove the exception"
+        for module, text in sorted(allowed - set(found))
+    ]
+    problems += [
+        f"{module} has no wording: remove the exception"
+        for module in sorted(whole - {module for module, _ in found})
+    ]
+    return problems
+
+
 def unused_messages() -> list[str]:
     """List catalog messages, labels and kinds that no module of pprl uses."""
     source = "\n".join(
@@ -248,6 +329,14 @@ def render_markdown() -> str:
         lines.append(f"| a kind of pprl file | {markdown_cell(words)} |")
     for words in msg.INSPECT_LABELS.values():
         lines.append(f"| inspect, a line it shows | {markdown_cell(words)} |")
+    for where, texts in (
+        ("a section's title", msg.REPORT_SECTIONS),
+        ("a table's heading", msg.REPORT_HEADINGS),
+        ("a row of the overview", msg.REPORT_OVERVIEW),
+        ("a note", msg.REPORT_NOTES),
+    ):
+        for words in texts.values():
+            lines.append(f"| the final report, {where} | {markdown_cell(words)} |")
     return markdown_page(
         "Every message pprl shows",
         "src/pprl_kit/_messages.py",

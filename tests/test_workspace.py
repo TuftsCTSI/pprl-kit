@@ -54,7 +54,7 @@ class TestMarker:
             folder = tmp_path / role
             written = make_workspace(folder, role=role)
             text = read_text(folder / _workspace.MARKER_NAME)
-            assert text.startswith(_workspace.MARKER_HEADER), text
+            assert text.startswith(msg.MARKER_HEADER), text
             assert _workspace.read(folder) == written
             _workspace.verify(_workspace.read(folder))
             assert written.project == TEST_PROJECT

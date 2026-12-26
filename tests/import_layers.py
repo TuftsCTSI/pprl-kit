@@ -38,11 +38,11 @@ class Import(NamedTuple):
     in_function: bool
 
 
-def conventions() -> dict:
-    """Read the conventions on imports."""
+def conventions(subject: str) -> dict:
+    """Read the conventions on ``subject``, such as imports."""
     contents = load_yaml(CONVENTIONS)
     assert isinstance(contents, dict), "The conventions are settings"
-    return contents["imports"]
+    return contents[subject]
 
 
 def sources() -> dict[str, str]:

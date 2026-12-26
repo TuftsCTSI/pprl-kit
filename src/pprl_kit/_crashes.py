@@ -19,7 +19,7 @@ import hashlib
 import json
 from concurrent.futures import BrokenExecutor
 from dataclasses import dataclass, replace
-from enum import Enum
+from enum import Enum, auto
 from traceback import walk_tb
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -39,9 +39,9 @@ _CODE_LENGTH = 8
 class Cause(Enum):
     """What stopped a run, where that is known and is no fault in pprl."""
 
-    DISK_FULL = "the drive is full"
-    OUT_OF_MEMORY = "there is no memory left"
-    WORKER_STOPPED = "the system stopped a worker process"
+    DISK_FULL = auto()
+    OUT_OF_MEMORY = auto()
+    WORKER_STOPPED = auto()
 
 
 class Place(NamedTuple):
