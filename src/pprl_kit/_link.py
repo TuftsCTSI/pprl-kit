@@ -21,6 +21,7 @@ and writes every file in one ``folder``, the workspace.
 
 import contextlib
 from array import array
+from dataclasses import dataclass
 from functools import partial
 from itertools import combinations, permutations, repeat
 from multiprocessing import shared_memory
@@ -33,7 +34,6 @@ from . import (
     _encoding,
     _histogram,
     _locking,
-    _pprl_file,
     _quality,
     _system,
     _wording,
@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from bitarray import bitarray
 
     from ._inputs import HashFile
+    from ._pprl_file import PprlFile
 
 # Linkage compares each record with every record in the other files, in
 # chunks of about CHUNK_COMPARISONS comparisons. When the total reaches
@@ -388,12 +389,74 @@ def link(
     match a third record, only the closer pair is grouped. Groups join by the
     chain rule (see CHAIN_AGREEMENT).
     """
+    inputs = _checked_inputs(
+        hashes,
+        threshold,
+        outputs if linkage_files else None,
+        sites=sites,
+        private_key=private_key,
+        bundle=bundle,
+        provenance=provenance,
+        folder=folder,
+    )
+    if inputs is None:
+        return 1
+    workers = workers or _system.cpus()  # pragma: no mutate, only the speed
+    groups, quality = _groups_found(inputs, workers)
+    if inputs.linkage_paths:
+        step(msg.STEP_WRITING_LINKAGE)
+        with for_writing_together(*inputs.linkage_paths):
+            _write_linkages(inputs, groups)
+    finish_progress()
+    if inputs.linkage_paths:
+        names = [display_name(path) for path in inputs.linkage_paths]
+        ok_user(msg.WROTE_LINKAGES(names=_wording.listed(names)))
+    else:
+        ok_user(msg.LINKED())
+    _log_quality(quality)
+    _delete_inputs(inputs, delete_key=delete_key)
+    return 0
+
+
+@dataclass(frozen=True)
+class _Inputs:
+    """What link works from, once every input has passed its checks.
+
+    It holds each site's hash file, unlocked, and the path of each site's
+    linkage file, in the same order. There are no paths in a project whose
+    link writes no linkage files. The private key file and the opened bundle
+    are the link agent's. ``provenance`` is as link takes it.
+    """
+
+    hash_files: list[HashFile]
+    threshold: float
+    linkage_paths: list[Path]
+    private_file: PprlFile
+    link_bundle: PprlFile
+    provenance: dict
+
+
+def _checked_inputs(
+    hashes: list[str],
+    threshold: float,
+    outputs: list[str] | None,
+    *,
+    sites: list[str],
+    private_key: str,
+    bundle: str,
+    provenance: dict,
+    folder: Path | str,
+) -> _Inputs | None:
+    """Check every input of link, and return them, ready to use.
+
+    The arguments are as link takes them, but ``outputs`` is None in a
+    project whose link writes no linkage files. Return None if any check
+    fails, once every problem has been shown.
+    """
     ctx = ValidationContext()
     check_number_in_range(ctx, Label.THRESHOLD, msg.THRESHOLD_INVALID, threshold)
-    workers = workers or _system.cpus()  # pragma: no mutate, only the speed
-    linkage_paths = (
-        _linkage_outputs(ctx, outputs, hashes, folder) if linkage_files else []
-    )
+    writing = outputs is not None
+    linkage_paths = _linkage_outputs(ctx, outputs, hashes, folder) if writing else []
     private_file = check_pprl_input(
         ctx,
         Label.PRIVATE_KEY,
@@ -409,58 +472,63 @@ def link(
         folder,
         provenance,
         role=Role.LINK,
-        check=lambda opened: _check_site_keys(opened, sites if linkage_files else []),
+        check=lambda opened: _check_site_keys(opened, sites if writing else []),
     )
     hash_files = check_hash_files(
         ctx, hashes, folder, sites, provenance, private_key=private_file
     )
     if ctx.conclude():
-        return 1
-    # These are None only after a failure, which conclude has reported.
-    linkage_paths = present(linkage_paths)
-    private_file, link_bundle = present(private_file), present(link_bundle)
-    hash_files = checked_hash_files(hash_files)
-    files = [present(hash_file.file) for hash_file in hash_files]
-    site_values = [hash_file.site for hash_file in hash_files]
-    valid_hashes = [hash_file.hashes for hash_file in hash_files]
-    sizes = [len(h) for h in valid_hashes]
-    correlations = _encoding.bit_correlations(valid_hashes)
-    plan_steps(work(sizes, writing=linkage_files))
+        return None
+    # Any of these is None only after a failure, which conclude has reported.
+    return _Inputs(
+        hash_files=checked_hash_files(hash_files),
+        threshold=threshold,
+        linkage_paths=present(linkage_paths),
+        private_file=present(private_file),
+        link_bundle=present(link_bundle),
+        provenance=provenance,
+    )
+
+
+def _groups_found(inputs: _Inputs, workers: int) -> tuple[list, dict]:
+    """Link the records of ``inputs``, comparing them in ``workers`` processes.
+
+    Return the groups of two or more records, and the linkage summary (see
+    _quality.summary).
+    """
+    hashes = [hash_file.hashes for hash_file in inputs.hash_files]
+    sizes = [len(h) for h in hashes]
+    correlations = _encoding.bit_correlations(hashes)
+    plan_steps(work(sizes, writing=bool(inputs.linkage_paths)))
     stoppable("link", comparisons(sizes))
     [(candidate_pairs, groups, best)] = _grouped(
-        hash_files, [threshold], workers, sample=True
+        inputs.hash_files, [inputs.threshold], workers, sample=True
     )
-    linked = [_quality.datasets_in(group) for group in groups]
     quality = _quality.summary(
-        site_values,
+        [hash_file.site for hash_file in inputs.hash_files],
         sizes,
-        threshold,
+        inputs.threshold,
         candidate_pairs,
         groups,
-        linked=linked,
+        linked=[_quality.datasets_in(group) for group in groups],
         best=best,
         correlations=correlations,
     )
-    if linkage_files:
-        step(msg.STEP_WRITING_LINKAGE)
-        with for_writing_together(*linkage_paths):
-            _write_linkages(linkage_paths, hash_files, groups, provenance, link_bundle)
-    finish_progress()
-    if linkage_files:
-        ok_user(
-            msg.WROTE_LINKAGES(
-                names=_wording.listed([display_name(p) for p in linkage_paths])
-            )
-        )
-    else:
-        ok_user(msg.LINKED())
-    _log_quality(quality)
-    spent = [file.path for file in files]
+    return groups, quality
+
+
+def _delete_inputs(inputs: _Inputs, *, delete_key: bool) -> None:
+    """Delete every hash file, now that link has written every output.
+
+    With ``delete_key``, delete the link agent's private key too, and record
+    its fingerprint in the run's data line.
+    """
+    spent = [present(hash_file.file).path for hash_file in inputs.hash_files]
     if delete_key:
-        fact("key_fingerprints", {str(Role.LINK): _locking.fingerprint(private_file)})
-        spent.append(private_file.path)
+        fingerprint = _locking.fingerprint(inputs.private_file)
+        fact("key_fingerprints", {str(Role.LINK): fingerprint})
+        spent.append(inputs.private_file.path)
     delete_spent(spent)
-    return 0
 
 
 def _linkage_outputs(
@@ -602,7 +670,7 @@ def _study_id_order(study_ids: pd.Series) -> pd.Series:
     return study_ids if numbers.isna().any() else numbers
 
 
-def _check_site_keys(link_bundle: _pprl_file.PprlFile, sites: object) -> None:
+def _check_site_keys(link_bundle: PprlFile, sites: object) -> None:
     """Check that the opened ``link_bundle`` holds a usable key for each of ``sites``.
 
     Raise PprlFileError if not.
@@ -611,29 +679,24 @@ def _check_site_keys(link_bundle: _pprl_file.PprlFile, sites: object) -> None:
         _locking.check_public_key(link_bundle, site)
 
 
-def _write_linkages(
-    paths: list[Path],
-    hash_files: list[HashFile],
-    groups: list,
-    provenance: dict,
-    link_bundle: _pprl_file.PprlFile,
-) -> None:
-    """Write each site's linkage file, at its place in ``paths``.
+def _write_linkages(inputs: _Inputs, groups: list) -> None:
+    """Write each site's linkage file, at its place in the ``inputs``' paths.
 
     Each file is for its hash file's site. Its ``linkage`` member gives each
     of the site's study_ids its group id (see _group_ids), in study_id
-    order. It is locked to the site's public key in ``link_bundle``, the
-    opened link agent's bundle. Every file names every hash file as an input.
+    order. It is locked to the site's public key in the link agent's bundle.
+    Every file names every hash file as an input.
     """
+    hash_files = inputs.hash_files
     files = [present(hash_file.file) for hash_file in hash_files]
     for path, hash_file, rows in paired(
-        paths, hash_files, _linkage_rows(hash_files, groups)
+        inputs.linkage_paths, hash_files, _linkage_rows(hash_files, groups)
     ):
         _locking.write_linkage(
             path,
             _locking.compress_frame(rows),
-            link_bundle,
-            provenance={**provenance, "site": hash_file.site},
+            inputs.link_bundle,
+            provenance={**inputs.provenance, "site": hash_file.site},
             inputs=files,
         )
 
