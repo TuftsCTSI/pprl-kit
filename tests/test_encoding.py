@@ -13,8 +13,8 @@ import numpy as np
 from bitarray import bitarray
 
 from pprl_kit import _encoding
+from pprl_kit._log import held
 from pprl_kit._pprl_file import file_name
-from pprl_kit._ui import ValidationContext, held
 from tests.helpers import (
     SITES,
     SYNTH_FIELDS,
@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
     import pandas as pd
     import pytest
+
+    from pprl_kit._checks import ValidationContext
 
 SHARED = 40
 

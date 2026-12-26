@@ -95,6 +95,7 @@ from typing import TYPE_CHECKING, cast
 from . import _bundle, _encoding, _locking, _wording
 from . import _messages as msg
 from ._bundle import bundle_name
+from ._checks import ValidationContext
 from ._config import fingerprint, load_config
 from ._inputs import (
     check_fields,
@@ -105,6 +106,7 @@ from ._inputs import (
     new_secret,
 )
 from ._io import display_name, for_writing_together, resolve_in_workspace
+from ._log import fact
 from ._merge_checks import (
     SELECTION_KEYS,
     check_table,
@@ -124,6 +126,7 @@ from ._people import (
 )
 from ._pprl_file import MAX_JSON, PprlFileError, file_name
 from ._process import LINKAGE_REPORT, MERGED_DATASET, OUTPUTS, output_roles
+from ._progress import add_work, advance, finish_progress
 from ._rules import check_site_tables, keep_as_text
 from ._settings import form_problems
 from ._shared import (
@@ -138,7 +141,7 @@ from ._shared import (
     owner_name,
     present,
 )
-from ._ui import ValidationContext, add_work, advance, fact, finish_progress, ok_user
+from ._ui import ok_user
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

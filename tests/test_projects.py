@@ -21,12 +21,21 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from pprl_kit import _destroy, _facts, _locking, _pprl_file, _report, _ui, _wording
+from pprl_kit import (
+    _destroy,
+    _facts,
+    _locking,
+    _pprl_file,
+    _progress,
+    _report,
+    _wording,
+)
 from pprl_kit import _messages as msg
 from pprl_kit._commands import COMMANDS as ROLE_COMMANDS
 from pprl_kit._config import read_config
 from pprl_kit._destroy import REPORT
 from pprl_kit._io import read_csv_frame, read_text, write_text
+from pprl_kit._log import logged_runs
 from pprl_kit._merge_rules import column_rules, merged_columns
 from pprl_kit._pprl_file import PprlFileError
 from pprl_kit._shared import (
@@ -38,7 +47,6 @@ from pprl_kit._shared import (
     Role,
     running_build,
 )
-from pprl_kit._ui import logged_runs
 from pprl_kit._workspace import MARKER_NAME
 from pprl_kit._workspace import read as read_workspace
 from tests import project_flow as steps
@@ -123,7 +131,7 @@ def _whole_bars() -> Generator[None]:
     """
     bars = []
 
-    class Bar(_ui._Bar):
+    class Bar(_progress._Bar):
         """A progress bar that keeps the words of the steps it is told of."""
 
         @override
@@ -137,7 +145,7 @@ def _whole_bars() -> Generator[None]:
             self.told.append(word)
             super().step(word, total)
 
-    with mock.patch.object(_ui, "_Bar", Bar):
+    with mock.patch.object(_progress, "_Bar", Bar):
         yield
     assert bars, "The command has a progress bar"
     for bar in bars:

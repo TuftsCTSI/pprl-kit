@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 import pprl_kit  # noqa: F401 (installs the handler restored below)
-from pprl_kit import _system, _ui
+from pprl_kit import _progress, _system
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -69,10 +69,10 @@ def _progress_counted() -> Generator[None]:
     done. A run that stops with a problem leaves its steps unfinished, which
     is not checked.
     """
-    _ui._state.miscounted.clear()
+    _progress._state.miscounted.clear()
     yield
-    miscounted = list(_ui._state.miscounted)
-    _ui._state.miscounted.clear()
+    miscounted = list(_progress._state.miscounted)
+    _progress._state.miscounted.clear()
     assert not miscounted, "Steps that counted other than their totals:\n" + (
         "\n".join(f"  {each}" for each in miscounted)
     )

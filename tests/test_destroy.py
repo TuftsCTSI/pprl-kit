@@ -796,7 +796,7 @@ class TestDeleting:
             real(path, missing_ok=missing_ok)
 
         monkeypatch.setattr(Path, "unlink", unlink)
-        monkeypatch.setattr(_ui, "_is_terminal", lambda _stream: True)
+        monkeypatch.setattr(_ui, "is_terminal", lambda _stream: True)
         rc, output = _destroy_in(study, DESTROY_YES)
         assert rc == 1, output
         assert "[DONE]" not in output, output

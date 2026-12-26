@@ -9,10 +9,10 @@ import pytest
 
 from pprl_kit import _report
 from pprl_kit._io import write_text
+from pprl_kit._log import Recorded, record
 from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_TIMES, REPORT_UNUSED
 from pprl_kit._people import read_people
 from pprl_kit._shared import now, running_build
-from pprl_kit._ui import Recorded, record
 from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with_sites
 
 if TYPE_CHECKING:

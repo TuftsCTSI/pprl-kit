@@ -62,14 +62,17 @@ from ._inputs import (
     prepared_fields,
 )
 from ._io import display_name, spreadsheet_rows
+from ._log import fact, info_log
 from ._messages import Kind, Label
+from ._progress import step
 from ._schema import field_types
 from ._shared import GROUP_ID, STUDY_ID, present
-from ._ui import ValidationContext, fact, info_log, step, warn_user
+from ._ui import warn_user
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from ._checks import ValidationContext
     from ._inputs import Unhashed
 
 

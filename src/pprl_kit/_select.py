@@ -57,7 +57,9 @@ from ._io import (
     display_name,
     spreadsheet_rows,
 )
+from ._log import fact
 from ._messages import Label
+from ._progress import add_work, advance, step
 from ._rules import (
     bucket_keys,
     check_site_tables,
@@ -69,20 +71,13 @@ from ._rules import (
     requirements,
 )
 from ._shared import ROW_COLUMN, paired, present
-from ._ui import (
-    ValidationContext,
-    add_work,
-    advance,
-    fact,
-    note_user,
-    show,
-    step,
-)
+from ._ui import note_user, show
 from ._working import Buckets
 
 if TYPE_CHECKING:
     import numpy as np
 
+    from ._checks import ValidationContext
     from ._pprl_file import Spooled
     from ._rules import Requirement
     from ._working import WorkingFile, WorkingFiles

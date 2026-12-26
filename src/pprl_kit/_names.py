@@ -16,7 +16,7 @@ from ._shared import Role, repeated
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    from ._ui import ValidationContext
+    from ._checks import ValidationContext
     from ._wording import Message
 
 # The pattern of the characters allowed in a name, to build other patterns from.

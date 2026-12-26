@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pprl_kit import _locking, _merge, _pprl_file, _project, _rules, _ui
+from pprl_kit import _locking, _log, _merge, _pprl_file, _project, _rules
 from pprl_kit import _messages as msg
 from pprl_kit._bundle import bundle_name
 from pprl_kit._io import read_csv_frame, read_text
@@ -1942,7 +1942,7 @@ class TestMergeReport:
             )
         rule = {"columns": {"value": ranked("highest", "value")}}
         log = tmp_path / "merge.log"
-        with _ui.run_log(log, "merge", "pprl merge"):
+        with _log.run_log(log, "merge", "pprl merge"):
             rc = case.run(
                 {
                     "labs": {

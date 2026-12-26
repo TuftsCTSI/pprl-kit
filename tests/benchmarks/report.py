@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from pprl_kit import _link, _ui
+from pprl_kit import _link, _progress
 from pprl_kit._commands import COMMANDS, MERGED_DATASET
 from pprl_kit._io import read_text
 from tests.helpers import SITES
@@ -100,7 +100,7 @@ def bar_shares(command: str, size: int) -> dict[str, float]:
 
     ``size`` is the records per site, which decides the shares of link's steps.
     """
-    bar = _ui._Bar(command, COMMANDS[command].bar(MERGED_DATASET, checking=False))
+    bar = _progress._Bar(command, COMMANDS[command].bar(MERGED_DATASET, checking=False))
     if command == "link":
         bar.plan(_link.work([size] * len(SITES), writing=True))
     return dict(bar.steps)

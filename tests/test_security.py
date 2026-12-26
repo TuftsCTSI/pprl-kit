@@ -44,7 +44,7 @@ from pprl_kit._io import (
     validated_name,
     write_text,
 )
-from pprl_kit._ui import held
+from pprl_kit._log import held
 from tests.commands import DESTROY_YES
 from tests.helpers import (
     HASHING,

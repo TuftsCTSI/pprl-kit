@@ -45,7 +45,10 @@ imports:
         - _installation
         - _builds
         - _facts
+        - _log
         - _ui
+        - _progress
+        - _checks
         - _names
         - _config
 
@@ -150,7 +153,7 @@ wording:
     - module: _system
       texts: [uv tool, local wheel, release wheel, remote wheel, other index]
       reason: They are values in a file's header, and keys of the catalog's words.
-    - module: _ui
+    - module: _log
       texts: [in use, Windows, "Windows {} ({})", Darwin, Linux]
       reason: They are a key of the catalog's reasons, and names of systems.
     - module: _working

@@ -57,7 +57,9 @@ from ._io import (
     workspace,
     write_text,
 )
+from ._log import Recorded, held, record
 from ._people import HELD_ROLES
+from ._progress import add_work, advance, finish_progress, progress
 from ._shared import (
     KEY_ROLES,
     OUTBOX,
@@ -70,20 +72,7 @@ from ._shared import (
     paired,
     participant_name,
 )
-from ._ui import (
-    Recorded,
-    add_work,
-    advance,
-    ask,
-    fail,
-    finish_progress,
-    held,
-    note_user,
-    ok_user,
-    progress,
-    record,
-    show,
-)
+from ._ui import ask, fail, note_user, ok_user, show
 from ._workspace import WorkspaceError
 
 if TYPE_CHECKING:

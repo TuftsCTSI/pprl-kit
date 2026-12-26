@@ -31,14 +31,15 @@ import yaml
 from bitarray import bitarray
 
 from pprl_kit import (
+    _checks,
     _hash,
     _inputs,
     _link,
     _pack,
     _patients,
     _pprl_file,
+    _progress,
     _project,
-    _ui,
     _wording,
 )
 from pprl_kit import _messages as msg
@@ -500,7 +501,7 @@ class TestReliability:
         short = link("short")
         assert not shows(msg.STOPPABLE, short)
         assert "pairs of records" not in short
-        monkeypatch.setitem(_ui.STOPPABLE_FROM, "link", 1)
+        monkeypatch.setitem(_progress.STOPPABLE_FROM, "link", 1)
         long = link("long")
         assert shows(msg.STOPPABLE, long), long
 
@@ -522,9 +523,9 @@ class TestReliability:
         for workers, chunk in ((1, 1_000), (2, 1_000)):
             with (
                 _comparing(clks, workers, min_comparisons=0) as compare,
-                _ui.progress("link", ((msg.STEP_COMPARING, 1),)),
+                _progress.progress("link", ((msg.STEP_COMPARING, 1),)),
             ):
-                _ui.add_work(_link.comparisons(sizes))
+                _progress.add_work(_link.comparisons(sizes))
                 found = _candidate_pairs(compare, sizes, 0.7, chunk_comparisons=chunk)
             case = f"{workers} worker(s), chunks of {chunk}"
             assert list(found[0]) == list(expected[0]), case
@@ -543,7 +544,7 @@ class TestReliability:
         fields = {"name": hashed_field(1)}
 
         def problems(length: int, folds: int) -> list:
-            ctx = _ui.ValidationContext()
+            ctx = _checks.ValidationContext()
             settings = HASHING | {"bits": length, "xor_folds": folds}
             check_settings(ctx, settings, [fields])
             return ctx.rows
@@ -570,7 +571,7 @@ class TestReliability:
         """A setting at its limit is accepted, and one just past it is refused."""
 
         def problems(changes: dict) -> list:
-            ctx = _ui.ValidationContext()
+            ctx = _checks.ValidationContext()
             if block == "hashing":
                 check_settings(ctx, HASHING | changes, [salt_fields("zip")])
             else:
@@ -982,7 +983,7 @@ class TestReliability:
         before = files_in(tmp_path)
         stray = written[-1]
         module = f"pprl_kit._{'invite' if command == 'invite' else 'project'}"
-        advanced = _ui.advance
+        advanced = _progress.advance
 
         def written_meanwhile(count: float = 1) -> None:
             advanced(count)
@@ -1090,7 +1091,7 @@ class TestReliability:
         synthesize_sites(tmp_path, two_site_scenario(shared=40, only_a=10, only_b=10))
         assert hash_both_sites(tmp_path) == [0, 0]
         names = [f"{site}.hashes.pprl" for site in SITES]
-        ctx = _ui.ValidationContext()
+        ctx = _checks.ValidationContext()
         hash_files = checked_hash_files(
             check_hash_files(
                 ctx,
@@ -2099,8 +2100,8 @@ class TestHashTells:
     ) -> None:
         """How to cancel is told once, if the tables or the patients take a while."""
         self._ready(tmp_path)
-        monkeypatch.setitem(_ui.STOPPABLE_FROM, "tables", tables)
-        monkeypatch.setitem(_ui.STOPPABLE_FROM, "patients", patients)
+        monkeypatch.setitem(_progress.STOPPABLE_FROM, "tables", tables)
+        monkeypatch.setitem(_progress.STOPPABLE_FROM, "patients", patients)
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 0, output
         assert output.count(msg.STOPPABLE()) == told, output
@@ -2179,7 +2180,7 @@ class TestCsvChecked:
         """
         path = tmp_path / "t.csv"
         write_text(path, text)
-        ctx = _ui.ValidationContext()
+        ctx = _checks.ValidationContext()
         df, read = _inputs.check_csv(
             ctx, "t", path, need_rows=need_rows, supplied=False
         )
@@ -2199,7 +2200,7 @@ class TestCsvChecked:
     def test_input_rows(self, tmp_path: Path, text: str, rows: int | None) -> None:
         """A file's rows are given, unless a problem left none to check."""
         write_text(tmp_path / "t.csv", text)
-        ctx = _ui.ValidationContext()
+        ctx = _checks.ValidationContext()
         path, df = _inputs.check_input_csv(
             ctx,
             ("file", "contents"),
@@ -2231,7 +2232,7 @@ class TestPatientsChecked:
             columns=columns,
             dtype=str,
         )
-        ctx = _ui.ValidationContext()
+        ctx = _checks.ValidationContext()
         _patients._check_rows(
             ctx, df, SYNTH_ID, fields, "patients.csv", study={"1", "2"}, whole=whole
         )
@@ -2331,7 +2332,7 @@ class TestHashFileChecks:
 
     def _problems(self, folder: Path, names: list[str]) -> list[tuple[str, str]]:
         """Check the hash files ``names`` as link does, and return the problems."""
-        ctx = _ui.ValidationContext()
+        ctx = _checks.ValidationContext()
         sites = [name.removesuffix(".hashes.pprl") for name in names]
         private_key = agent_private_key("link")
         check_hash_files(

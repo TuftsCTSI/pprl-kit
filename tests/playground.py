@@ -28,8 +28,8 @@ from pathlib import Path
 
 from pprl_kit import _workspace
 from pprl_kit._io import read_csv_frame, write_text
+from pprl_kit._log import silenced
 from pprl_kit._shared import OUTBOX
-from pprl_kit._ui import silenced
 from tests import project_flow as steps
 from tests.commands import run_text
 from tests.helpers import (

@@ -26,12 +26,14 @@ from colorama import Fore, Style
 
 from . import _bundle, _installation, _pprl_file, _wording
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._commands import COMMANDS as ROLE_COMMANDS
 from ._commands import FILES, SITE
 from ._commands import run as run_role_command
 from ._config import run_command
 from ._io import confined, display_name, validated_file_path, workspace
 from ._messages import Kind, Label
+from ._progress import finish_progress, progress
 from ._runs import guarded, in_workspace, prepare_terminal
 from ._shared import (
     DISTRIBUTION,
@@ -43,16 +45,7 @@ from ._shared import (
     paired,
     present,
 )
-from ._ui import (
-    ValidationContext,
-    colored,
-    fail,
-    finish_progress,
-    info_block,
-    progress,
-    show,
-    without_repeats,
-)
+from ._ui import colored, fail, info_block, show, without_repeats
 from ._workspace import WorkspaceError, is_workspace
 from ._workspace import read as read_workspace
 

@@ -40,20 +40,14 @@ from typing import TYPE_CHECKING
 
 from . import _encoding, _locking, _patients, _pprl_file, _select, _system
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._inputs import check_fields, check_id_column, check_output, unlocked_secret
 from ._io import display_name, for_writing_together, remove
+from ._log import fact
 from ._messages import Label
+from ._progress import advance, finish_progress, step, stoppable
 from ._shared import HASH_COLUMNS, RECORD_COLUMNS, Member, Role, paired, present
-from ._ui import (
-    ValidationContext,
-    advance,
-    fact,
-    fail,
-    finish_progress,
-    ok_user,
-    step,
-    stoppable,
-)
+from ._ui import fail, ok_user
 from ._workers import worker_pool
 from ._working import working_files
 

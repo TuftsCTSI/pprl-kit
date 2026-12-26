@@ -46,7 +46,7 @@ from ._shared import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ._ui import ValidationContext
+    from ._checks import ValidationContext
     from ._wording import Message
 
 # What every entry gives, and what it may hold.

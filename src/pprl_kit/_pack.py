@@ -66,6 +66,7 @@ import pandas as pd
 
 from . import _locking
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._inputs import (
     check_exact_columns,
     check_id_column,
@@ -75,8 +76,10 @@ from ._inputs import (
     unlocked_secret,
 )
 from ._io import CHUNK_ROWS, display_name
+from ._log import fact
 from ._messages import Label
 from ._pprl_file import PprlFileError, lineage_ids
+from ._progress import advance, finish_progress, step, stoppable
 from ._rules import bucket_rows, check_site_tables, keys_from, looked_in, violations
 from ._shared import (
     GROUP_ID,
@@ -87,15 +90,7 @@ from ._shared import (
     Role,
     present,
 )
-from ._ui import (
-    ValidationContext,
-    advance,
-    fact,
-    finish_progress,
-    ok_user,
-    step,
-    stoppable,
-)
+from ._ui import ok_user
 from ._working import Buckets, working_files
 
 if TYPE_CHECKING:

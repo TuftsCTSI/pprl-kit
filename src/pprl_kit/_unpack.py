@@ -21,12 +21,15 @@ from typing import TYPE_CHECKING
 
 from . import _locking
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._inputs import check_output, check_pprl_input, delete_spent, opened_bundle
 from ._io import display_name
+from ._log import fact
 from ._messages import Label
 from ._pprl_file import PprlFileError, lineage_ids
+from ._progress import finish_progress
 from ._shared import Role, present
-from ._ui import ValidationContext, fact, finish_progress, ok_user
+from ._ui import ok_user
 
 if TYPE_CHECKING:
     from collections.abc import Callable

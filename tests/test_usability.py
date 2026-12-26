@@ -19,10 +19,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from pprl_kit import _histogram, _ui, _wording, cli
+from pprl_kit import _checks, _histogram, _log, _ui, _wording, cli
 from pprl_kit import _messages as msg
 from pprl_kit._io import read_csv_frame, read_text, write_csv_frame, write_text
-from pprl_kit._ui import ANSI
+from pprl_kit._log import ANSI
 from pprl_kit._workspace import MARKER_NAME
 from tests import message_catalog
 from tests.helpers import (
@@ -352,8 +352,8 @@ class TestLayout:
         their labels. The log holds the same lines, with no colour codes.
         """
         long_label = "a label longer than twenty-two characters"
-        ctx = _ui.ValidationContext()
-        with _ui.run_log(tmp_path / "site.log", "site participant", "pprl hash"):
+        ctx = _checks.ValidationContext()
+        with _log.run_log(tmp_path / "site.log", "site participant", "pprl hash"):
             ctx.fail("output file", _wording.Message("It exists.", "Move it.")())
             ctx.fail(long_label, _wording.Message("It is missing.", "Put it here.")())
             ctx.fail("patients file", _wording.Message("It is empty.", "Move it.")())
@@ -384,7 +384,7 @@ class TestLayout:
         monkeypatch.delenv("NO_COLOR", raising=False)
         monkeypatch.setattr(_ui, "_wrap_width", lambda _stream: None)
         with monkeypatch.context() as terminal:
-            terminal.setattr(_ui, "_is_terminal", lambda _stream: True)
+            terminal.setattr(_ui, "is_terminal", lambda _stream: True)
             _ui.error_user(message)
             assert ANSI.search(capsys.readouterr().err.splitlines()[1])
             terminal.setenv("NO_COLOR", "1")
@@ -436,7 +436,7 @@ class TestLayout:
         help_page = shown()
         assert help_page.strip(), help_page
         assert not ANSI.search(help_page), help_page
-        monkeypatch.setattr(_ui, "_is_terminal", lambda _stream: True)
+        monkeypatch.setattr(_ui, "is_terminal", lambda _stream: True)
         assert ANSI.search(shown())
         monkeypatch.setenv("NO_COLOR", "1")
         assert shown() == help_page
@@ -457,8 +457,8 @@ class TestLayout:
             shutil, "get_terminal_size", lambda *_: os.terminal_size((60, 24))
         )
         text = ("word " * 40).strip()
-        ctx = _ui.ValidationContext()
-        with _ui.run_log(tmp_path / "link.log", "link agent", "pprl link"):
+        ctx = _checks.ValidationContext()
+        with _log.run_log(tmp_path / "link.log", "link agent", "pprl link"):
             _ui.warn_user(_wording.Message(text, "Do this.")())
             ctx.fail("output file", _wording.Message(text, "Move it.")())
             ctx.conclude()

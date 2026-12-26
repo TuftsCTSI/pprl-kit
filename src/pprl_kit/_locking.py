@@ -198,8 +198,8 @@ from ._io import (
 )
 from ._names import TABLE, problems
 from ._pprl_file import PprlFileError, Streamed
+from ._progress import add_work, advance
 from ._shared import SIGNING_ROLE, Member, Role
-from ._ui import add_work, advance
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Mapping

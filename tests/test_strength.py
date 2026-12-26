@@ -14,14 +14,23 @@ import numpy as np
 import pytest
 from bitarray import bitarray
 
-from pprl_kit import _encoding, _histogram, _inputs, _link, _pprl_file, _quality, _ui
+from pprl_kit import (
+    _encoding,
+    _histogram,
+    _inputs,
+    _link,
+    _pprl_file,
+    _progress,
+    _quality,
+)
 from pprl_kit import _messages as msg
 from pprl_kit._encoding import hash_from_text
 from pprl_kit._link import _comparing, best_scores
+from pprl_kit._log import held
 from pprl_kit._pprl_file import file_name
 from pprl_kit._quality import SMALL, Quality
 from pprl_kit._shared import Member, present
-from pprl_kit._ui import TEXT_COLUMN, held
+from pprl_kit._ui import TEXT_COLUMN
 from tests.helpers import (
     HASHING,
     LINKAGE,
@@ -244,9 +253,9 @@ class TestBestScores:
         for workers, chunk in ((1, 10**9), (1, 100), (2, 100)):
             with (
                 _comparing([site, others], workers, min_comparisons=0) as compare,
-                _ui.progress("link", ((msg.STEP_BEST_SCORES, 1),)),
+                _progress.progress("link", ((msg.STEP_BEST_SCORES, 1),)),
             ):
-                _ui.add_work(len(records) * len(others))
+                _progress.add_work(len(records) * len(others))
                 found = best_scores(
                     compare, 0, records, 1, 50, workers=workers, chunk_comparisons=chunk
                 )
