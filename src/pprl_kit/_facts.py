@@ -243,7 +243,7 @@ def line(facts: dict) -> str:
 
 
 def read(lines: Iterable[str]) -> dict | None:
-    """Read the data line among a run's logged ``lines`` (see _ui.logged_runs).
+    """Read the data line among a run's logged ``lines`` (see _log.logged_runs).
 
     Return None if the run has no data line, or if it is not a JSON object.
     The dict may be from another build.

@@ -19,9 +19,10 @@ from . import _messages as msg
 from ._commands import workspace_bundle
 from ._crashes import Cause, describe, incident_code
 from ._io import workspace
+from ._log import LogFailedError, info_log, is_logged, run_log
 from ._shared import RELEASE
 from ._starting import take_line
-from ._ui import LogFailedError, fail, info_log, is_logged, run_log, show_warning
+from ._ui import fail, show_warning
 from ._workspace import WorkspaceError
 from ._workspace import read as read_workspace
 from ._workspace import verify as verify_workspace

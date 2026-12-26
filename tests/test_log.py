@@ -27,11 +27,14 @@ import pandas as pd
 import pytest
 
 from pprl_kit import (
+    _checks,
     _crashes,
     _encoding,
     _hash,
     _link,
+    _log,
     _pprl_file,
+    _progress,
     _runs,
     _shipped,
     _starting,
@@ -41,8 +44,8 @@ from pprl_kit import (
 )
 from pprl_kit import _messages as msg
 from pprl_kit._io import for_appending, read_text, write_text
+from pprl_kit._log import ANSI
 from pprl_kit._shared import DISTRIBUTION
-from pprl_kit._ui import ANSI
 from pprl_kit._workers import worker_pool
 from tests.commands import DESTROY_YES, run_text
 from tests.helpers import (
@@ -199,7 +202,9 @@ class TestStrictLogging:
         _hash_workspace(tmp_path)
         full = OSError(errno.ENOSPC, "No space left on device")
         monkeypatch.setattr(
-            _ui, "for_appending", lambda path: _FailingLog(for_appending(path), 2, full)
+            _log,
+            "for_appending",
+            lambda path: _FailingLog(for_appending(path), 2, full),
         )
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 1, output
@@ -235,7 +240,7 @@ class TestStrictLogging:
             (OSError(errno.EIO, "SHOULD_NOT_APPEAR"), "unreachable"),
             (OSError(errno.EINVAL, "SHOULD_NOT_APPEAR"), "other"),
         ):
-            assert _ui._reason(error) == msg.LOG_REASONS[kind], kind
+            assert _log._reason(error) == msg.LOG_REASONS[kind], kind
 
 
 class TestInterruptions:
@@ -457,7 +462,7 @@ class TestProgress:
         the bar's frames are logged.
         """
         _hash_workspace(tmp_path)
-        monkeypatch.setattr(_ui, "_is_terminal", lambda _stream: True)
+        monkeypatch.setattr(_ui, "is_terminal", lambda _stream: True)
         monkeypatch.setattr(_ui, "_wrap_width", lambda _stream: None)  # no wrapping
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 0, output
@@ -496,7 +501,7 @@ class TestProgress:
         This holds at any share done and any time.
         """
         widths = {
-            len(strip_ansi(_ui._frame(share, words, spent, whole, columns)))
+            len(strip_ansi(_progress._frame(share, words, spent, whole, columns)))
             for words in _step_words()
             for share in (0, 0.009, 0.01, 0.42, 0.999, 1)
             for spent in (0, 86, 3599.5, 360000)
@@ -507,35 +512,37 @@ class TestProgress:
 
     def test_width_at_80(self) -> None:
         """In an 80-column terminal the line is 78 columns, as designed."""
-        line = strip_ansi(_ui._frame(0.42, msg.STEP_HASHING, 36, 90, 80))
+        line = strip_ansi(_progress._frame(0.42, msg.STEP_HASHING, 36, 90, 80))
         assert len(line) == 78
         assert line.startswith("[ 42%] ██████████░░░░░░░░░░░░░░  Hashing records   ")
         assert line.endswith("  00:00:36 / 00:01:30")
 
     def test_time_spent_rounds_up(self) -> None:
         """A command under a second does not read 00:00:00."""
-        assert _ui._clock(0.003) == "00:00:01"
-        assert _ui._clock(1.0) == "00:00:01"
-        assert _ui._clock(1.2) == "00:00:02"
+        assert _progress._clock(0.003) == "00:00:01"
+        assert _progress._clock(1.0) == "00:00:01"
+        assert _progress._clock(1.2) == "00:00:02"
 
     def test_bar_full_only_when_done(self) -> None:
         """The filled cells round down, so a bar with work to follow is not full."""
 
         def filled(share: float) -> int:
-            return strip_ansi(_ui._frame(share, msg.STEP_HASHING, 1, 2, 80)).count("█")
+            return strip_ansi(
+                _progress._frame(share, msg.STEP_HASHING, 1, 2, 80)
+            ).count("█")
 
-        assert filled(0.999) == _ui._BAR_WIDEST - 1
-        assert filled(1) == _ui._BAR_WIDEST
+        assert filled(0.999) == _progress._BAR_WIDEST - 1
+        assert filled(1) == _progress._BAR_WIDEST
 
     def test_short_run_whole_time(self) -> None:
         """Under a minute, the total time is rounded up to 5 seconds."""
-        assert _ui._steadied(None, 2, 0.5) == 5
-        assert _ui._steadied(None, 12, 3) == 15
-        assert _ui._steadied(None, 84, 30) == 90
+        assert _progress._steadied(None, 2, 0.5) == 5
+        assert _progress._steadied(None, 12, 3) == 15
+        assert _progress._steadied(None, 84, 30) == 90
 
     def test_words_fit_their_column(self) -> None:
         """No step has more words than its column holds."""
-        assert all(len(words) <= _ui._WORDS_WIDTH for words in _step_words())
+        assert all(len(words) <= _progress._WORDS_WIDTH for words in _step_words())
 
     @pytest.mark.parametrize("columns", [59, 58, 30])
     def test_narrow_never_wraps(self, columns: int) -> None:
@@ -543,7 +550,7 @@ class TestProgress:
 
         A wrapped line could not be redrawn.
         """
-        line = strip_ansi(_ui._frame(0.5, msg.STEP_HASHING, 1, 2, columns))
+        line = strip_ansi(_progress._frame(0.5, msg.STEP_HASHING, 1, 2, columns))
         assert len(line) < columns
 
     def test_frames_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -553,12 +560,12 @@ class TestProgress:
         whenever the main thread kept Python busy, and the timer would flash.
         """
         terminal = _in_terminal(monkeypatch)
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
-            _ui.add_work(3)
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
+            _progress.add_work(3)
             for _ in range(3):
-                _ui.advance()
-                assert _ui._state.on_screen is not None
-                _ui._state.on_screen.draw()
+                _progress.advance()
+                assert _ui.screen.bar is not None
+                _ui.screen.bar.draw()
         frames = [w for w in terminal.writes if "█" in w or "░" in w]
         assert frames
         assert all(frame.startswith("\r\x1b[K") for frame in frames)
@@ -571,9 +578,9 @@ class TestProgress:
         """
         terminal = _in_terminal(monkeypatch)
         clock = [100.0]
-        monkeypatch.setattr(_ui.time, "perf_counter", lambda: clock[0])
+        monkeypatch.setattr(_progress.time, "perf_counter", lambda: clock[0])
         steps = [(words, 1) for words in _step_words()]
-        bar = _ui._Bar("hash", steps)
+        bar = _progress._Bar("hash", steps)
         bar.stream = terminal
         seen = []
         for words, _ in steps:
@@ -601,15 +608,15 @@ class TestProgress:
         An estimate that wavers around a rounded value leaves it unchanged,
         but one that truly moves changes it.
         """
-        shown = _ui._steadied(None, 88, 10)
+        shown = _progress._steadied(None, 88, 10)
         wavering = [91, 89, 90.5, 88, 92, 87, 90.1, 79] * 20
-        assert {_ui._steadied(shown, e, 11) for e in wavering} == {90}
-        assert _ui._steadied(shown, 120, 12) == 120
-        assert _ui._steadied(shown, 40, 12) == 40
+        assert {_progress._steadied(shown, e, 11) for e in wavering} == {90}
+        assert _progress._steadied(shown, 120, 12) == 120
+        assert _progress._steadied(shown, 40, 12) == 40
 
     def test_never_goes_back(self) -> None:
         """A total that turns out larger does not move the bar backward."""
-        bar = _ui._Bar("hash", ((msg.STEP_CHECKING_PATIENTS, 1),))
+        bar = _progress._Bar("hash", ((msg.STEP_CHECKING_PATIENTS, 1),))
         bar.add_work(2)
         bar.advance(2)
         assert bar.share() == 1
@@ -618,7 +625,7 @@ class TestProgress:
 
     def test_repeated_words_are_steps_in_turn(self) -> None:
         """Steps may share their words, and are reached in turn."""
-        bar = _ui._Bar(
+        bar = _progress._Bar(
             "link",
             ((msg.STEP_HASHING, 1), (msg.STEP_COMPARING, 1), (msg.STEP_COMPARING, 1)),
         )
@@ -629,7 +636,9 @@ class TestProgress:
 
     def test_plan_keeps_what_is_done(self) -> None:
         """Steps planned later share out the rest of the bar."""
-        bar = _ui._Bar("link", ((msg.STEP_READING_HASHES, 2), (msg.STEP_COMPARING, 98)))
+        bar = _progress._Bar(
+            "link", ((msg.STEP_READING_HASHES, 2), (msg.STEP_COMPARING, 98))
+        )
         bar.plan([(msg.STEP_COMPARING, 3), (msg.STEP_GROUPING, 1)])
         bar.step(msg.STEP_GROUPING, 0)
         assert bar.share() == pytest.approx(0.02 + 0.98 * 3 / 4)
@@ -640,16 +649,21 @@ class TestProgress:
         It leaves no [DONE] line of its own.
         """
         terminal = _in_terminal(monkeypatch)
-        with _ui.progress("link", ((msg.STEP_HASHING, 1), (msg.STEP_COMPARING, 1))):
-            outer = _ui._state.bar
+        with _progress.progress(
+            "link", ((msg.STEP_HASHING, 1), (msg.STEP_COMPARING, 1))
+        ):
+            outer = _progress._state.bar
             assert outer is not None
-            with _ui.silenced(), _ui.progress("hash", ((msg.STEP_WRITING_HASHES, 1),)):
-                _ui.add_work(2)
-                _ui.advance()
+            with (
+                _log.silenced(),
+                _progress.progress("hash", ((msg.STEP_WRITING_HASHES, 1),)),
+            ):
+                _progress.add_work(2)
+                _progress.advance()
                 assert outer.share() == pytest.approx(0.25)
-                _ui.advance()
+                _progress.advance()
             assert outer.share() == pytest.approx(0.5)
-            assert _ui._state.bar is outer
+            assert _progress._state.bar is outer
         done = [strip_ansi(w) for w in terminal.writes if "[DONE]" in w]
         assert len(done) == 1
         assert "pprl link" in done[0]
@@ -657,7 +671,7 @@ class TestProgress:
     def test_line_shown_above_bar(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A line shown during a run appears above the bar, which is drawn again."""
         terminal = _in_terminal(monkeypatch)
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
             _ui.note_user("Something to know.")
             text = "".join(terminal.writes)
             line = text.index("Something to know.")
@@ -671,11 +685,11 @@ class TestProgress:
         No [DONE] line follows.
         """
         terminal = _in_terminal(monkeypatch)
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
-            ctx = _ui.ValidationContext()
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
+            ctx = _checks.ValidationContext()
             ctx.fail("Secret", "No secret.")
             assert ctx.conclude()
-            assert _ui._state.on_screen is None
+            assert _ui.screen.bar is None
         text = "".join(terminal.writes)
         assert "[DONE]" not in text
         assert text.endswith("\r\x1b[K")
@@ -685,11 +699,11 @@ class TestProgress:
         terminal = _in_terminal(monkeypatch)
         with (
             pytest.raises(KeyboardInterrupt),
-            _ui.progress("hash", ((msg.STEP_HASHING, 1),)),
+            _progress.progress("hash", ((msg.STEP_HASHING, 1),)),
         ):
             raise KeyboardInterrupt
-        assert _ui._state.on_screen is None
-        assert _ui._state.bar is None
+        assert _ui.screen.bar is None
+        assert _progress._state.bar is None
         text = "".join(terminal.writes)
         assert "[DONE]" not in text
         assert text.endswith("\r\x1b[K")
@@ -698,15 +712,15 @@ class TestProgress:
         """Output that is not a terminal shows no bar and no [DONE] line."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setattr(terminal, "isatty", lambda: False)
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
-            assert _ui._state.on_screen is None
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
+            assert _ui.screen.bar is None
         assert terminal.writes == []
 
     def test_dumb_terminal(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """TERM=dumb cannot redraw a line, so it counts as not a terminal."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setenv("TERM", "dumb")
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
             pass
         assert terminal.writes == []
 
@@ -714,7 +728,7 @@ class TestProgress:
         """NO_COLOR turns off every color, on the bar and every line."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setenv("NO_COLOR", "1")
-        with _ui.progress("hash", ((msg.STEP_HASHING, 1),)):
+        with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
             _ui.ok_user(msg.SELECT_RULE_REPORT(count=2, rule="a rule"))
         assert not any(ANSI.search(write) for write in terminal.writes)
 
@@ -728,7 +742,7 @@ class TestProgress:
         terminal = _in_terminal(monkeypatch)
         message = msg.SELECT_RULE_REPORT(count=1200, rule="a rule")
         assert ANSI.search(message) is None
-        with _ui.run_log(tmp_path / "site_a.log", "site", "pprl test"):
+        with _log.run_log(tmp_path / "site_a.log", "site", "pprl test"):
             _ui.ok_user(message)
             _ui.warn_user(message)
         ok, warn = [w for w in terminal.writes if "Left out" in w]
@@ -1102,7 +1116,7 @@ class TestDiagnostics:
 
         for name in ("install_method", "total_memory", "peak_memory"):
             monkeypatch.setattr(_system, name, broken)
-        monkeypatch.setattr(_ui, "running_build", broken)
+        monkeypatch.setattr(_log, "running_build", broken)
         _hash_workspace(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 0, output

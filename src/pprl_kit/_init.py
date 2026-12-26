@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING
 
 from . import _bundle, _locking, _pprl_file, _wording, _workspace
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._commands import FILES
 from ._io import (
     OutsideWorkspaceError,
@@ -55,6 +56,7 @@ from ._io import (
     workspace,
 )
 from ._messages import Label
+from ._progress import finish_progress
 from ._runs import in_workspace
 from ._shared import (
     KEY_ROLES,
@@ -63,14 +65,7 @@ from ._shared import (
     owner_name,
     participant_name,
 )
-from ._ui import (
-    ValidationContext,
-    fail,
-    finish_progress,
-    info_block,
-    note_user,
-    ok_user,
-)
+from ._ui import fail, info_block, note_user, ok_user
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping

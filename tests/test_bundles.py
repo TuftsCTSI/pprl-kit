@@ -20,6 +20,7 @@ import yaml
 
 from pprl_kit import _bundle, _locking, _pprl_file, _wording, _workspace
 from pprl_kit import _messages as msg
+from pprl_kit._checks import ValidationContext
 from pprl_kit._config import fingerprint
 from pprl_kit._io import YamlParseError, load_yaml, read_text, write_text
 from pprl_kit._merge_checks import MOST_COLUMNS, MOST_TABLES
@@ -39,7 +40,6 @@ from pprl_kit._shared import (
     Member,
     Role,
 )
-from pprl_kit._ui import ValidationContext
 from tests.commands import for_running_release
 from tests.helpers import (
     EXAMPLES,

@@ -38,6 +38,7 @@ import pandas as pd
 
 from . import _locking, _pprl_file, _wording
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._inputs import (
     check_columns,
     check_id_column,
@@ -49,6 +50,7 @@ from ._inputs import (
 )
 from ._io import CHUNK_ROWS
 from ._locking import Compressed
+from ._log import fact, info_log
 from ._merge_checks import TableFacts, check_table, check_tables
 from ._merge_rules import (
     Strategy,
@@ -60,18 +62,9 @@ from ._merge_rules import (
 )
 from ._messages import Label
 from ._pprl_file import PprlFileError, file_name, lineage_ids
+from ._progress import advance, finish_progress, step, stoppable
 from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, Role, paired, present
-from ._ui import (
-    ValidationContext,
-    advance,
-    fact,
-    fail,
-    finish_progress,
-    info_log,
-    ok_user,
-    step,
-    stoppable,
-)
+from ._ui import fail, ok_user
 from ._working import Buckets, working_files
 
 if TYPE_CHECKING:

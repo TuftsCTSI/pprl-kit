@@ -92,10 +92,12 @@ from typing import TYPE_CHECKING
 from . import _bundle, _pprl_file, _wording
 from . import _messages as msg
 from ._config import run_command
+from ._log import info_log
 from ._pprl_file import file_name
 from ._process import MERGED_DATASET
+from ._progress import progress
 from ._shared import OUTBOX, Role, naming_role, outbox, owner_name, participant_name
-from ._ui import fail, info_log, progress
+from ._ui import fail
 from ._workspace import WorkspaceError
 
 if TYPE_CHECKING:

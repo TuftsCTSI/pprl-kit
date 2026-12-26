@@ -25,6 +25,7 @@ from ._io import (
     validated_file_path,
     validated_out_path,
 )
+from ._log import info_log
 from ._messages import Label
 from ._names import SITE, check_names
 from ._schema import (
@@ -44,11 +45,12 @@ from ._shared import (
     is_number,
     is_own_column,
 )
-from ._ui import ValidationContext, info_log, note_user, warn_user
+from ._ui import note_user, warn_user
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Sequence
 
+    from ._checks import ValidationContext
     from ._pprl_file import PprlFile
 
 # ---------------------------------------------------------------------------

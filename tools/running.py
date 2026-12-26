@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING
 from pprl_kit import _wording
 from pprl_kit._config import run_command
 from pprl_kit._io import confined
+from pprl_kit._progress import progress
 from pprl_kit._runs import guarded, prepare_terminal
-from pprl_kit._ui import fail, progress
+from pprl_kit._ui import fail
 
 from . import messages as msg
 

@@ -58,7 +58,7 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-    from ._ui import ValidationContext
+    from ._checks import ValidationContext
 
 SETTINGS = ("bits", "fill", "xor_folds", "record_salt")
 RECORD_SALT_KEYS = ("field", "length")
@@ -211,7 +211,7 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
     field's whole value. A ``text`` field takes only None. A length that is
     not allowed is reported once, whatever the field.
 
-    >>> from ._ui import ValidationContext
+    >>> from ._checks import ValidationContext
     >>> ctx = ValidationContext()
     >>> text = {"type": "text", "required_for_hashing": True}
     >>> _check_record_salt(ctx, {"field": "name", "length": 0}, [{"name": text}])

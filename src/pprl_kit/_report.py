@@ -45,16 +45,19 @@ from typing import TYPE_CHECKING
 
 from . import _builds, _encoding, _facts, _names, _quality
 from . import _messages as msg
+from ._checks import ValidationContext
 from ._commands import FILES
 from ._destroy import REPORT
 from ._diagram import lane_label
 from ._guides import TEMPLATES, pdf
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text
+from ._log import logged_runs
 from ._messages import Label
 from ._people import Person, invited, read_people, sites_of
 from ._pprl_file import PprlFileError, read
 from ._process import MERGED_DATASET
+from ._progress import add_work, advance, finish_progress
 from ._project import fixed_project
 from ._rules import rendered
 from ._shared import (
@@ -67,14 +70,7 @@ from ._shared import (
     paired,
     running_build,
 )
-from ._ui import (
-    ValidationContext,
-    add_work,
-    advance,
-    finish_progress,
-    logged_runs,
-    ok_user,
-)
+from ._ui import ok_user
 from ._wording import listed, listed_and, utc_offset
 
 if TYPE_CHECKING:

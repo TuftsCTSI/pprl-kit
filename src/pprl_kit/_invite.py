@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 from . import _bundle, _encoding, _locking, _wording, _workspace
 from . import _messages as msg
 from ._bundle import invitation_name
+from ._checks import ValidationContext
 from ._commands import FILES
 from ._guides import guide_path, guides, pdf
 from ._init import new_folders, remove_folders
@@ -51,9 +52,11 @@ from ._io import (
     for_writing_together,
     workspace,
 )
+from ._log import fact, held, log_held
 from ._messages import Label
 from ._people import Person, holder, invited, risks
 from ._pprl_file import file_name
+from ._progress import add_work, advance, finish_progress
 from ._project import check_project, export_checks, load_project
 from ._runs import in_workspace
 from ._shared import (
@@ -64,21 +67,7 @@ from ._shared import (
     outbox,
     present,
 )
-from ._ui import (
-    ValidationContext,
-    add_work,
-    advance,
-    ask,
-    fact,
-    fail,
-    finish_progress,
-    held,
-    info_block,
-    log_held,
-    note_user,
-    ok_user,
-    warn_user,
-)
+from ._ui import ask, fail, info_block, note_user, ok_user, warn_user
 
 if TYPE_CHECKING:
     from pathlib import Path

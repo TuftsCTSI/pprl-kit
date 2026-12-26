@@ -16,6 +16,7 @@ import pandas as pd
 
 from pprl_kit import _encoding, _hash, _link, _system, _wording
 from pprl_kit import _messages as pprl_msg
+from pprl_kit._checks import ValidationContext
 from pprl_kit._config import load_config
 from pprl_kit._inputs import (
     HashFile,
@@ -36,21 +37,12 @@ from pprl_kit._io import (
     workspace,
     write_csv_frame,
 )
+from pprl_kit._log import silenced
 from pprl_kit._messages import Kind, Label
+from pprl_kit._progress import finish_progress, plan_steps, progress, step, stoppable
 from pprl_kit._schema import field_shares, field_types
 from pprl_kit._shared import STUDY_ID, is_number, is_whole_number, paired
-from pprl_kit._ui import (
-    ValidationContext,
-    finish_progress,
-    note_user,
-    ok_user,
-    plan_steps,
-    progress,
-    show,
-    silenced,
-    step,
-    stoppable,
-)
+from pprl_kit._ui import note_user, ok_user, show
 
 from . import messages as msg
 from .metrics import count_true_pairs, density_stats, f1_score, precision_recall

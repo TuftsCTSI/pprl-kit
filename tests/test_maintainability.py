@@ -39,10 +39,13 @@ if TYPE_CHECKING:
 # The places where pprl's code may show text without going through the UI
 # module (which logs everything): the help text (pprl on its own, which is not
 # logged), the stream setup, the line shown while pprl starts (never logged),
-# and Ctrl+C while pprl starts, before the UI module can be imported and before
-# any log is open.
+# Ctrl+C while pprl starts, before the UI module can be imported and before any
+# log is open, and the progress bar's frames, which are never logged.
 OUTPUT_ALLOWED = {
     ("cli.py", "_parse_and_run", "print"),
+    ("_progress.py", "__init__", "sys.stdout"),
+    ("_progress.py", "show", "sys.stdout"),
+    ("_progress.py", "progress", "sys.stdout"),
     ("_runs.py", "prepare_terminal", "sys.stdout"),
     ("_runs.py", "prepare_terminal", "sys.stderr"),
     ("_starting.py", "main", "sys.stdout"),

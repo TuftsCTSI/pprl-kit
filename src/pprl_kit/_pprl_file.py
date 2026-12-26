@@ -63,6 +63,7 @@ from . import _builds, _system
 from . import _messages as msg
 from ._io import BLOCK, display_name, for_writing, read_strings_csv
 from ._names import SITE, is_name
+from ._progress import add_work, advance
 from ._shared import (
     HASH_COLUMNS,
     LINKAGE_COLUMNS,
@@ -74,7 +75,6 @@ from ._shared import (
     now,
     running_build,
 )
-from ._ui import add_work, advance
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping

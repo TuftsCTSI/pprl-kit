@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Hashable
     from typing import Any, TypeIs
 
-    from ._ui import ValidationContext
+    from ._checks import ValidationContext
     from ._wording import Some
     from ._working import Buckets
 

@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-    from ._ui import ValidationContext
+    from ._checks import ValidationContext
     from ._wording import Message
 
 # The table settings that pprl hash applies, which only project.yml gives

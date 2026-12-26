@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _wording
+from ._checks import ValidationContext
 from ._io import (
     OutsideWorkspaceError,
     YamlParseError,
@@ -21,7 +22,6 @@ from ._io import (
 )
 from ._messages import Label
 from ._shared import UserFacingError
-from ._ui import ValidationContext
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection

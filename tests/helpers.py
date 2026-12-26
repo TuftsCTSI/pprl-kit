@@ -44,6 +44,7 @@ from pprl_kit import (
     _wording,
 )
 from pprl_kit import _messages as msg
+from pprl_kit._checks import ValidationContext
 from pprl_kit._config import fingerprint
 from pprl_kit._inputs import check_input_csv, check_output
 from pprl_kit._io import (
@@ -52,6 +53,7 @@ from pprl_kit._io import (
     write_csv_frame,
     write_text,
 )
+from pprl_kit._log import ANSI, logged_runs
 from pprl_kit._messages import Kind, Label
 from pprl_kit._pprl_file import PprlFile, file_name
 from pprl_kit._shared import (
@@ -64,7 +66,6 @@ from pprl_kit._shared import (
     Member,
     running_build,
 )
-from pprl_kit._ui import ANSI, ValidationContext, logged_runs
 from pprl_kit._workspace import MARKER_NAME, WorkspaceError, is_workspace
 from pprl_kit._workspace import create as create_workspace
 from pprl_kit._workspace import read as _read_marker
