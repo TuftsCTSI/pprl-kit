@@ -38,21 +38,19 @@ from pprl_kit._shared import (
     Member,
     running_build,
 )
-from tests.helpers import (
+from tests.helpers.files import write_again
+from tests.helpers.output import shows
+from tests.helpers.project import (
     OTHER_BUILD_SHOWN,
     OTHER_CODE,
     OTHER_INSTALL,
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
-    coordinator_workspace,
-    make_workspace,
     provenance,
-    run_in,
-    shows,
-    write_again,
     write_yaml,
 )
+from tests.helpers.workspaces import coordinator_workspace, make_workspace, run_in
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence

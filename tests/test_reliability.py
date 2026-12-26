@@ -73,10 +73,44 @@ from pprl_kit._rules import in_order
 from pprl_kit._schema import MOST_FIELDS, field_problems
 from pprl_kit._shared import GROUP_ID, PERSON_KEY, STUDY_ID, WORKING_COLUMNS, Member
 from pprl_kit._workers import worker_pool
-from tests.helpers import (
-    CONFIG_DIR,
-    EXAMPLES_DIR,
-    EXPECTED_DIR,
+from tests.helpers.bundles import write_bundle, write_link_keys
+from tests.helpers.data import (
+    hash_both_sites,
+    hash_records,
+    link_sites,
+    run_scenario,
+    synthesize_exports,
+    synthesize_patients,
+    synthesize_sites,
+    two_site_scenario,
+    write_records,
+)
+from tests.helpers.files import (
+    groups_of,
+    hash_rows,
+    linkage_rows,
+    linked_groups,
+    members,
+    packed_tables,
+    person_keyed,
+    read_hashes,
+    sent_hashes,
+    write_again,
+    write_linkage,
+    write_locked_hashes,
+)
+from tests.helpers.keys import agent_private_key
+from tests.helpers.logs import log_facts, log_of
+from tests.helpers.output import (
+    assert_folder_matches,
+    assert_output_matches,
+    assert_text_matches,
+    said,
+    shows,
+    strip_ansi,
+)
+from tests.helpers.paths import CONFIG_DIR, EXAMPLES_DIR, EXPECTED_DIR
+from tests.helpers.project import (
     HASHING,
     LINKAGE,
     PROJECT_SETTINGS,
@@ -85,49 +119,14 @@ from tests.helpers import (
     SYNTH_FIELDS,
     SYNTH_ID,
     SYNTH_SECRET,
-    agent_private_key,
-    assert_folder_matches,
-    assert_output_matches,
-    assert_text_matches,
-    files_in,
     folded_hashing,
-    groups_of,
-    hash_both_sites,
-    hash_records,
-    hash_rows,
     hashed_field,
-    link_sites,
-    linkage_rows,
-    linked_groups,
-    log_facts,
-    log_of,
-    make_workspace,
-    members,
-    packed_tables,
-    person_keyed,
     provenance,
-    read_hashes,
-    run_in,
-    run_scenario,
-    said,
     salt_fields,
-    save_public_keys,
-    sent_hashes,
-    shows,
-    strip_ansi,
-    synthesize_exports,
-    synthesize_patients,
-    synthesize_sites,
-    two_site_scenario,
-    write_again,
-    write_bundle,
-    write_link_keys,
-    write_linkage,
-    write_locked_hashes,
-    write_records,
     write_yaml,
-    written,
 )
+from tests.helpers.workspaces import files_in, make_workspace, run_in, save_public_keys
+from tests.helpers.writes import written
 from tools.metrics import count_true_pairs, precision_recall
 from tools.synth import synthesize
 from tools.synth.clinical_modules import MODULE_CONCEPTS, MODULES
@@ -138,7 +137,7 @@ if TYPE_CHECKING:
 
     from pprl_kit._encoding import Encoding
     from pprl_kit._wording import Message
-    from tests.helpers import Said
+    from tests.helpers.output import Said
 
 # Each test case, and the threshold its linkage runs at.
 CASES = {

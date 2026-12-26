@@ -21,7 +21,8 @@ from pprl_kit._process import (
 )
 from pprl_kit._shared import Role
 from pprl_kit.cli import PROJECT_COMMANDS
-from tests.helpers import SOURCE_ROOT, assert_text_matches
+from tests.helpers.output import assert_text_matches
+from tests.helpers.paths import SOURCE_ROOT
 from tests.test_guides import EVERY_ROLE
 
 SEPARATE = separate_roles(["site_a", "site_b", "site_c"])

@@ -50,22 +50,17 @@ from pprl_kit._shared import (
 from pprl_kit._workspace import MARKER_NAME
 from pprl_kit._workspace import read as read_workspace
 from tests import project_flow as steps
-from tests.helpers import (
+from tests.helpers.files import linkage_rows, linked_records
+from tests.helpers.logs import log_facts, log_of
+from tests.helpers.output import shows
+from tests.helpers.project import (
     MERGE_TABLES,
     PROJECT_SETTINGS,
-    RECEIPT_GLOB,
     SYNTH_ID,
     as_linkage_report,
-    files_in,
-    linkage_rows,
-    linked_records,
-    log_facts,
-    log_of,
-    open_to_others,
-    run_in,
-    shows,
     with_sites,
 )
+from tests.helpers.workspaces import RECEIPT_GLOB, files_in, open_to_others, run_in
 from tests.project_flow import SITE_ID, STORAGE, Flow
 from tests.test_guides import combined
 

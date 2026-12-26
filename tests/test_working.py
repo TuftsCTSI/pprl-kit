@@ -10,7 +10,7 @@ from pprl_kit import _working
 from pprl_kit._io import BLOCK
 from pprl_kit._locking import compressing
 from pprl_kit._working import Buckets, WorkingFile, working_files
-from tests.helpers import written
+from tests.helpers.writes import written
 
 if TYPE_CHECKING:
     from collections.abc import Callable

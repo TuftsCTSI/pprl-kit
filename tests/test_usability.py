@@ -25,19 +25,11 @@ from pprl_kit._io import read_csv_frame, read_text, write_csv_frame, write_text
 from pprl_kit._log import ANSI
 from pprl_kit._workspace import MARKER_NAME
 from tests import message_catalog
-from tests.helpers import (
-    OTHER_PACKAGES,
-    assert_terminal_output_matches,
-    has_log,
-    log_info_lines,
-    log_sections,
-    make_workspace,
-    rewrite_marker,
-    run_in,
-    run_scenario,
-    shows,
-    strip_ansi,
-)
+from tests.helpers.data import run_scenario
+from tests.helpers.logs import has_log, log_info_lines, log_sections
+from tests.helpers.output import assert_terminal_output_matches, shows, strip_ansi
+from tests.helpers.project import OTHER_PACKAGES
+from tests.helpers.workspaces import make_workspace, rewrite_marker, run_in
 from tests.usability_cases import CASES
 from tests.usability_runner import STARTING, build_inputs, run_case
 

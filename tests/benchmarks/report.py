@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 from pprl_kit import _link, _progress
 from pprl_kit._commands import COMMANDS, MERGED_DATASET
 from pprl_kit._io import read_text
-from tests.helpers import SITES
+from tests.helpers.project import SITES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -22,7 +22,7 @@ from pprl_kit import _messages as msg
 from pprl_kit._io import write_text
 from pprl_kit._shared import PACKAGE, RELEASE
 from tests.commands import run_text
-from tests.helpers import SOURCE_ROOT
+from tests.helpers.paths import SOURCE_ROOT
 
 if TYPE_CHECKING:
     from pathlib import Path

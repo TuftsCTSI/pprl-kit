@@ -18,20 +18,16 @@ from pprl_kit._installation import CODE
 from pprl_kit._io import read_text, write_text
 from pprl_kit._shared import DISTRIBUTION, Role, running_build
 from pprl_kit.cli import _COMMANDS
-from tests.helpers import (
+from tests.helpers.logs import has_log, log_sections
+from tests.helpers.output import shows
+from tests.helpers.project import (
     OTHER_BUILD_SHOWN,
     OTHER_CODE,
     OTHER_INSTALL,
     OTHER_PACKAGES,
     TEST_PROJECT,
-    files_in,
-    has_log,
-    log_sections,
-    make_workspace,
-    rewrite_marker,
-    run_in,
-    shows,
 )
+from tests.helpers.workspaces import files_in, make_workspace, rewrite_marker, run_in
 from tests.test_usability import style_problems
 
 if TYPE_CHECKING:

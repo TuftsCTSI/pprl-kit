@@ -17,23 +17,23 @@ from pprl_kit import _bundle, _locking, _pprl_file, _workspace
 from pprl_kit import _messages as msg
 from pprl_kit._io import write_text
 from pprl_kit._shared import HASH_COLUMNS, Member
-from tests.helpers import (
+from tests.helpers.bundles import invited_folder
+from tests.helpers.files import rewrite_header, write_again
+from tests.helpers.logs import has_log, log_sections
+from tests.helpers.output import shows
+from tests.helpers.project import (
     OTHER_BUILD_SHOWN,
     OTHER_CODE,
     OTHER_INSTALL,
     OTHER_PACKAGES,
     PROJECT_SETTINGS,
     TEST_SET,
+)
+from tests.helpers.workspaces import (
     coordinator_workspace,
     files_in,
-    has_log,
     invitations_workspace,
-    invited_folder,
-    log_sections,
-    rewrite_header,
     run_in,
-    shows,
-    write_again,
 )
 from tests.test_usability import style_problems
 
