@@ -28,23 +28,8 @@ from ._io import (
 from ._log import info_log
 from ._messages import Label
 from ._names import SITE, check_names
-from ._schema import (
-    FIELD_KEYS,
-    FORMATS,
-    PREPARERS,
-    field_problems,
-    field_types,
-    required_fields,
-)
-from ._shared import (
-    CHECKED_FIELD_KEYS,
-    LONGEST_COLUMN,
-    PERSON_KEY,
-    Role,
-    is_column_name,
-    is_number,
-    is_own_column,
-)
+from ._schema import FORMATS, PREPARERS, required_fields
+from ._shared import Role
 from ._ui import note_user, warn_user
 
 if TYPE_CHECKING:
@@ -345,22 +330,8 @@ def badly_written(ids: pd.Series) -> pd.Series:
 
 
 # ---------------------------------------------------------------------------
-# Settings
+# The secret
 # ---------------------------------------------------------------------------
-
-
-def check_number_in_range(
-    ctx: ValidationContext,
-    label: str,
-    message: _wording.Message,
-    value: object,
-    lo: float = 0.0,
-    *,
-    hi: float = 1.0,
-) -> None:
-    """Check that value is a number within [lo, hi], or fail with ``message``."""
-    if not is_number(value) or not (lo <= value <= hi):
-        ctx.fail(label, message(value=_wording.shown(value)))
 
 
 # If hashes leak, the secret is the only thing that stops someone from hashing
@@ -380,51 +351,6 @@ def new_secret() -> str:
 # ---------------------------------------------------------------------------
 # Patient files and their fields
 # ---------------------------------------------------------------------------
-
-
-def check_fields(
-    ctx: ValidationContext, fields: object, *, shares: bool = True
-) -> dict | None:
-    """Check the fields to hash. Return each field's type, or None.
-
-    Without ``shares``, the fields have none, as a site's invitation gives
-    them.
-    """
-    keys = FIELD_KEYS if shares else CHECKED_FIELD_KEYS
-    problems = field_problems(fields, keys)
-    for problem in problems:
-        ctx.fail(Label.FIELDS, problem)
-    if problems or not isinstance(fields, dict):
-        return None
-    return field_types(fields)
-
-
-def check_id_column(
-    ctx: ValidationContext, id_column: object, fields: object = None
-) -> bool:
-    """Check `patient_id`, the column that holds a site's own id.
-
-    It must name a column (see is_column_name), but not one of pprl's own
-    (see is_own_column), and may not be a field. It may be named PERSON_KEY,
-    since pprl pack puts its own person_key in place of the id.
-    """
-    if not is_column_name(id_column):
-        value = _wording.written(id_column, LONGEST_COLUMN)
-        ctx.fail(
-            Label.ID_COLUMN, msg.ID_COLUMN_INVALID(value=value, longest=LONGEST_COLUMN)
-        )
-        return False
-    if is_own_column(id_column) and id_column != PERSON_KEY:
-        value = _wording.supplied(id_column)
-        ctx.fail(Label.ID_COLUMN, msg.ID_COLUMN_RESERVED(value=value))
-        return False
-    if isinstance(fields, dict) and id_column in fields:
-        ctx.fail(
-            Label.ID_COLUMN,
-            msg.ID_COLUMN_IS_FIELD(value=_wording.supplied(id_column)),
-        )
-        return False
-    return True
 
 
 def check_formats(

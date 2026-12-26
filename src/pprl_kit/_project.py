@@ -97,14 +97,7 @@ from . import _messages as msg
 from ._bundle import bundle_name
 from ._checks import ValidationContext
 from ._config import fingerprint, load_config
-from ._inputs import (
-    check_fields,
-    check_id_column,
-    check_number_in_range,
-    check_pprl_input,
-    checked_key_file,
-    new_secret,
-)
+from ._inputs import check_pprl_input, checked_key_file, new_secret
 from ._io import display_name, for_writing_together, resolve_in_workspace
 from ._log import fact
 from ._merge_checks import (
@@ -128,7 +121,8 @@ from ._pprl_file import MAX_JSON, PprlFileError, file_name
 from ._process import LINKAGE_REPORT, MERGED_DATASET, OUTPUTS, output_roles
 from ._progress import add_work, advance, finish_progress
 from ._rules import check_site_tables, keep_as_text
-from ._settings import form_problems
+from ._schema import check_fields, check_id_column
+from ._settings import check_number_in_range, form_problems
 from ._shared import (
     AGENTS,
     CHECKED_FIELD_KEYS,

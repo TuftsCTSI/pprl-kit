@@ -1,15 +1,26 @@
-"""Prepare field values for hashing, and read each field's type and share."""
+"""Prepare field values for hashing, and check the fields' settings and id column."""
 
 import re
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from anyascii import anyascii
 
 from . import _messages as msg
 from . import _wording
 from ._dates import is_date
+from ._messages import Label
 from ._settings import form_problems
-from ._shared import LONGEST_COLUMN, is_column_name, is_number, is_own_column
+from ._shared import (
+    CHECKED_FIELD_KEYS,
+    LONGEST_COLUMN,
+    PERSON_KEY,
+    is_column_name,
+    is_number,
+    is_own_column,
+)
+
+if TYPE_CHECKING:
+    from ._checks import ValidationContext
 
 # Compiled once, because preprocessing calls it for every value.
 _RE_NON_ALNUM = re.compile(r"[^A-Z0-9]")
@@ -208,6 +219,51 @@ def _value_problems(name: str, field: dict) -> list[str]:
         value = shown("required_for_hashing")
         problems.append(msg.FIELD_BAD_REQUIRED(field=name, value=value))
     return problems
+
+
+def check_fields(
+    ctx: ValidationContext, fields: object, *, shares: bool = True
+) -> dict | None:
+    """Check the fields to hash. Return each field's type, or None.
+
+    Without ``shares``, the fields have none, as a site's invitation gives
+    them.
+    """
+    keys = FIELD_KEYS if shares else CHECKED_FIELD_KEYS
+    problems = field_problems(fields, keys)
+    for problem in problems:
+        ctx.fail(Label.FIELDS, problem)
+    if problems or not isinstance(fields, dict):
+        return None
+    return field_types(fields)
+
+
+def check_id_column(
+    ctx: ValidationContext, id_column: object, fields: object = None
+) -> bool:
+    """Check `patient_id`, the column that holds a site's own id.
+
+    It must name a column (see is_column_name), but not one of pprl's own
+    (see is_own_column), and may not be a field. It may be named PERSON_KEY,
+    since pprl pack puts its own person_key in place of the id.
+    """
+    if not is_column_name(id_column):
+        value = _wording.written(id_column, LONGEST_COLUMN)
+        ctx.fail(
+            Label.ID_COLUMN, msg.ID_COLUMN_INVALID(value=value, longest=LONGEST_COLUMN)
+        )
+        return False
+    if is_own_column(id_column) and id_column != PERSON_KEY:
+        value = _wording.supplied(id_column)
+        ctx.fail(Label.ID_COLUMN, msg.ID_COLUMN_RESERVED(value=value))
+        return False
+    if isinstance(fields, dict) and id_column in fields:
+        ctx.fail(
+            Label.ID_COLUMN,
+            msg.ID_COLUMN_IS_FIELD(value=_wording.supplied(id_column)),
+        )
+        return False
+    return True
 
 
 def field_types(fields: dict) -> dict:

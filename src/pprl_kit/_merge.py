@@ -41,7 +41,6 @@ from . import _messages as msg
 from ._checks import ValidationContext
 from ._inputs import (
     check_columns,
-    check_id_column,
     check_output,
     check_pprl_input,
     check_sites,
@@ -63,6 +62,7 @@ from ._merge_rules import (
 from ._messages import Label
 from ._pprl_file import PprlFileError, file_name, lineage_ids
 from ._progress import advance, finish_progress, step, stoppable
+from ._schema import check_id_column
 from ._shared import GROUP_COLUMN, PERSON_KEY, SITE_COLUMN, Role, paired, present
 from ._ui import fail, ok_user
 from ._working import Buckets, working_files

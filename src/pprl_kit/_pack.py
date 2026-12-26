@@ -69,7 +69,6 @@ from . import _messages as msg
 from ._checks import ValidationContext
 from ._inputs import (
     check_exact_columns,
-    check_id_column,
     check_output,
     check_pprl_input,
     delete_spent,
@@ -81,6 +80,7 @@ from ._messages import Label
 from ._pprl_file import PprlFileError, lineage_ids
 from ._progress import advance, finish_progress, step, stoppable
 from ._rules import bucket_rows, check_site_tables, keys_from, looked_in, violations
+from ._schema import check_id_column
 from ._shared import (
     GROUP_ID,
     LINKAGE_COLUMNS,

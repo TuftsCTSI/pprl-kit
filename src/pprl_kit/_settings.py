@@ -1,4 +1,4 @@
-"""Check the form of settings: of a block, and of a list of a column's values.
+"""Check the form of settings: of a block, a number, or a list of a column's values.
 
 Every setting is written, even one that a project does not use, so a block
 that leaves one out is refused, and so is one with a setting that pprl does
@@ -13,10 +13,12 @@ from typing import TYPE_CHECKING
 
 from . import _messages as msg
 from . import _wording
-from ._shared import is_whole_number, repeated
+from ._shared import is_number, is_whole_number, repeated
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from ._checks import ValidationContext
 
 # The most characters in a listed value.
 LONGEST_VALUE = 200
@@ -65,6 +67,20 @@ def form_problems(
             )
         )
     return problems
+
+
+def check_number_in_range(
+    ctx: ValidationContext,
+    label: str,
+    message: _wording.Message,
+    value: object,
+    lo: float = 0.0,
+    *,
+    hi: float = 1.0,
+) -> None:
+    """Check that value is a number within [lo, hi], or fail with ``message``."""
+    if not is_number(value) or not (lo <= value <= hi):
+        ctx.fail(label, message(value=_wording.shown(value)))
 
 
 def value_text(value: object) -> str | None:
