@@ -18,7 +18,7 @@ from pprl_kit._pprl_file import file_name
 from pprl_kit._process import MERGED_DATASET, Protocol, Step, protocol
 from pprl_kit._shared import OUTBOX, PROJECT_FILE
 from tests.commands import DESTROY_YES, RISK_YES
-from tests.helpers import write_yaml
+from tests.helpers.project import write_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

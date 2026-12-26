@@ -22,15 +22,9 @@ from pprl_kit._shipped import shipped
 from tests import import_layers, message_catalog, pins
 from tests import test_reliability as reliability
 from tests.commands import DESTROY_YES, for_running_release, run_text
-from tests.helpers import (
-    RECEIPT_GLOB,
-    SOURCE_ROOT,
-    TEST_DIR,
-    assert_text_matches,
-    invitations_workspace,
-    python_files,
-    run_in,
-)
+from tests.helpers.output import assert_text_matches
+from tests.helpers.paths import SOURCE_ROOT, TEST_DIR, python_files
+from tests.helpers.workspaces import RECEIPT_GLOB, invitations_workspace, run_in
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

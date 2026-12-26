@@ -15,18 +15,15 @@ from bitarray import bitarray
 from pprl_kit import _encoding
 from pprl_kit._log import held
 from pprl_kit._pprl_file import file_name
-from tests.helpers import (
-    SITES,
-    SYNTH_FIELDS,
-    SYNTH_SECRET,
+from tests.helpers.data import (
     hash_records,
     link_sites,
-    linked_groups,
-    provenance,
     records_name,
     synthesize_sites,
     two_site_scenario,
 )
+from tests.helpers.files import linked_groups
+from tests.helpers.project import SITES, SYNTH_FIELDS, SYNTH_SECRET, provenance
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -107,7 +104,7 @@ def test_another_scheme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     that it scores alike, with a linkage summary.
     """
     for name, module in list(sys.modules.items()):
-        ours = name.startswith("pprl_kit.") or name == "tests.helpers"
+        ours = name.startswith(("pprl_kit.", "tests.helpers."))
         if ours and vars(module).get("_encoding") is _encoding:
             monkeypatch.setattr(module, "_encoding", WHOLE_RECORD)
     synthesize_sites(tmp_path, two_site_scenario(shared=SHARED, only_a=10, only_b=5))

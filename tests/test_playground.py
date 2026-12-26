@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests import playground
-from tests.helpers import SITES, run_in, shows
+from tests.helpers.output import shows
+from tests.helpers.project import SITES
+from tests.helpers.workspaces import run_in
 from tests.usability_cases import CASES
 
 if TYPE_CHECKING:

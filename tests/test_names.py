@@ -11,17 +11,9 @@ import pytest
 
 from pprl_kit import _messages as msg
 from pprl_kit._names import LONGEST, SITE, TABLE
-from tests.helpers import (
-    MERGE_TABLES,
-    PROJECT_SETTINGS,
-    TOOLS,
-    files_in,
-    make_workspace,
-    run_in,
-    shows,
-    with_sites,
-    write_yaml,
-)
+from tests.helpers.output import shows
+from tests.helpers.project import MERGE_TABLES, PROJECT_SETTINGS, with_sites, write_yaml
+from tests.helpers.workspaces import TOOLS, files_in, make_workspace, run_in
 
 if TYPE_CHECKING:
     from collections.abc import Callable

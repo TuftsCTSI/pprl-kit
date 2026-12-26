@@ -13,7 +13,13 @@ from pprl_kit._log import Recorded, record
 from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_TIMES, REPORT_UNUSED
 from pprl_kit._people import read_people
 from pprl_kit._shared import now, running_build
-from tests.helpers import OTHER_CODE, OTHER_PACKAGES, TEST_PROJECT, people, with_sites
+from tests.helpers.project import (
+    OTHER_CODE,
+    OTHER_PACKAGES,
+    TEST_PROJECT,
+    people,
+    with_sites,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

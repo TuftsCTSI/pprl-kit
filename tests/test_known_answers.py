@@ -28,7 +28,8 @@ from pprl_kit._encoding import hash_from_text, hash_text
 from pprl_kit._hash import hash_all
 from pprl_kit._link import _candidate_pairs, _comparing, _solved, best_scores
 from pprl_kit._shared import STUDY_ID
-from tests.helpers import EXPECTED_DIR, HASHING
+from tests.helpers.paths import EXPECTED_DIR
+from tests.helpers.project import HASHING
 
 ANSWERS = EXPECTED_DIR / "known_answers"
 CLKHASH = json.loads((ANSWERS / "clkhash.json").read_text("utf-8"))

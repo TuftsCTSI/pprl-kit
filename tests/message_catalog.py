@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 from pprl_kit import _messages as msg
 from pprl_kit import _wording
 from pprl_kit._io import read_text
-from tests.helpers import SOURCE_ROOT, markdown_cell, markdown_page, python_files
+from tests.helpers.output import markdown_cell, markdown_page
+from tests.helpers.paths import SOURCE_ROOT, python_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

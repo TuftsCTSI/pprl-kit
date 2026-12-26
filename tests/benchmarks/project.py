@@ -19,7 +19,9 @@ from pprl_kit._io import for_appending, write_csv_frame
 from pprl_kit._pprl_file import file_name
 from tests.benchmarks import records
 from tests.commands import run_text
-from tests.helpers import SITES, log_facts, make_workspace
+from tests.helpers.logs import log_facts
+from tests.helpers.project import SITES
+from tests.helpers.workspaces import make_workspace
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

@@ -41,8 +41,18 @@ from pprl_kit._shared import (
     Role,
 )
 from tests.commands import for_running_release
-from tests.helpers import (
-    EXAMPLES,
+from tests.helpers.bundles import (
+    open_test_bundle,
+    owner_role,
+    read_test_bundle,
+    write_bundle_file,
+)
+from tests.helpers.files import rewrite_header
+from tests.helpers.keys import coordinator_key_file, owner_key_files
+from tests.helpers.logs import log_facts, log_sections
+from tests.helpers.output import shows
+from tests.helpers.paths import EXAMPLES
+from tests.helpers.project import (
     HASHING,
     LINKAGE,
     MERGE_TABLES,
@@ -51,28 +61,20 @@ from tests.helpers import (
     PROJECT_SETTINGS,
     SITE_TABLES,
     SYNTH_FIELDS,
-    coordinator_key_file,
-    coordinator_workspace,
-    files_in,
-    log_facts,
-    log_sections,
-    make_workspace,
-    open_test_bundle,
-    owner_key_files,
-    owner_role,
     people,
     project_sites,
     provenance,
-    read_test_bundle,
-    rewrite_header,
-    run_in,
     salt_fields,
-    save_public_keys,
-    shows,
     with_sites,
-    write_bundle_file,
     write_yaml,
     yaml_text,
+)
+from tests.helpers.workspaces import (
+    coordinator_workspace,
+    files_in,
+    make_workspace,
+    run_in,
+    save_public_keys,
 )
 from tests.test_usability import style_problems
 

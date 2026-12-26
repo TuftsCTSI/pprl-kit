@@ -46,63 +46,70 @@ from pprl_kit._io import read_strings_csv, read_text, write_text
 from pprl_kit._pprl_file import PprlFile, PprlFileError, file_name
 from pprl_kit._shared import GROUP_ID, PERSON_KEY, STUDY_ID, Member, Role, present
 from tests.commands import DESTROY_YES, run_text
-from tests.helpers import (
+from tests.helpers.bundles import (
+    invited_folder,
+    open_test_bundle,
+    owner_role,
+    recipient_bundle,
+    write_bundle_file,
+    write_combined_bundle,
+)
+from tests.helpers.data import (
+    hash_both_sites,
+    synthesize_exports,
+    synthesize_sites,
+    two_site_scenario,
+)
+from tests.helpers.files import (
+    hash_rows,
+    linkage_rows,
+    members,
+    packed_tables,
+    read_hashes,
+    rewrite_header,
+    sent_hashes,
+    write_again,
+    write_linkage,
+    write_locked_hashes,
+    write_locked_linkage,
+    write_locked_tables,
+)
+from tests.helpers.keys import (
+    agent_keys,
+    agent_private_key,
+    coordinator_key_file,
+    coordinator_signing_key,
+    link_key,
+    merge_key,
+    other_public_key,
+    owner_key_files,
+    owner_public_key,
+    recipient_key_pair,
+    site_key,
+    unusable_public_key,
+)
+from tests.helpers.logs import log_facts, log_of
+from tests.helpers.output import said, shows
+from tests.helpers.project import (
     PROJECT_SETTINGS,
     SITE_TABLES,
     SITES,
     SYNTH_SECRET,
     TEST_PROJECT,
     TEST_SET,
-    Written,
-    agent_keys,
-    agent_private_key,
-    coordinator_key_file,
-    coordinator_signing_key,
-    files_in,
-    hash_both_sites,
-    hash_rows,
-    invitations_workspace,
-    invited_folder,
     key_provenance,
-    link_key,
-    linkage_rows,
-    log_facts,
-    log_of,
-    make_workspace,
-    members,
-    merge_key,
-    open_test_bundle,
-    other_public_key,
-    owner_key_files,
-    owner_public_key,
-    owner_role,
-    packed_tables,
     provenance,
-    read_hashes,
-    recipient_bundle,
-    recipient_key_pair,
-    rewrite_header,
     role_settings,
-    run_in,
-    said,
-    save_public_keys,
-    sent_hashes,
-    shows,
-    site_key,
-    synthesize_exports,
-    synthesize_sites,
-    two_site_scenario,
-    unusable_public_key,
-    write_again,
-    write_bundle_file,
-    write_combined_bundle,
-    write_linkage,
-    write_locked_hashes,
-    write_locked_linkage,
-    write_locked_tables,
     write_yaml,
-    written,
 )
+from tests.helpers.workspaces import (
+    files_in,
+    invitations_workspace,
+    make_workspace,
+    run_in,
+    save_public_keys,
+)
+from tests.helpers.writes import Written, written
 from tests.test_usability import style_problems
 
 if TYPE_CHECKING:
@@ -110,7 +117,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pprl_kit._wording import Message
-    from tests.helpers import Said
+    from tests.helpers.output import Said
 
 # The id of a different project, or of a different bundle set.
 OTHER_ID = "11111111-1111-4111-8111-111111111111"

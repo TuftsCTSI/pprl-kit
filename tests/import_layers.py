@@ -10,7 +10,7 @@ from collections import Counter
 from typing import TYPE_CHECKING, NamedTuple
 
 from pprl_kit._io import load_yaml, read_text
-from tests.helpers import SOURCE_ROOT, TEST_DIR, python_files
+from tests.helpers.paths import SOURCE_ROOT, TEST_DIR, python_files
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator

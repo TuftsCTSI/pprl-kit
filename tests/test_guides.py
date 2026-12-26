@@ -63,7 +63,8 @@ from pprl_kit._shared import (
     outbox,
 )
 from pprl_kit.cli import PROJECT_COMMANDS
-from tests.helpers import EXAMPLES, SOURCE_ROOT, as_linkage_report
+from tests.helpers.paths import EXAMPLES, SOURCE_ROOT
+from tests.helpers.project import as_linkage_report
 
 # When the guides are generated
 GENERATED = datetime.fromisoformat("2026-11-16T08:30:00-05:00")

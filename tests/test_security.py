@@ -46,29 +46,31 @@ from pprl_kit._io import (
 )
 from pprl_kit._log import held
 from tests.commands import DESTROY_YES
-from tests.helpers import (
+from tests.helpers.data import hash_records, link_sites, synthesize_patients
+from tests.helpers.files import (
+    linked_groups,
+    read_hashes,
+    write_locked_hashes,
+    write_locked_tables,
+)
+from tests.helpers.logs import log_of
+from tests.helpers.output import shows
+from tests.helpers.project import (
     HASHING,
     PROJECT_SETTINGS,
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
+    provenance,
+    with_sites,
+    write_yaml,
+)
+from tests.helpers.workspaces import (
     files_in,
-    hash_records,
-    link_sites,
-    linked_groups,
-    log_of,
     make_workspace,
     open_to_others,
-    provenance,
-    read_hashes,
     run_in,
     save_public_keys,
-    shows,
-    synthesize_patients,
-    with_sites,
-    write_locked_hashes,
-    write_locked_tables,
-    write_yaml,
 )
 from tools.synth import synthesize
 

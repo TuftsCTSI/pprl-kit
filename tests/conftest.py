@@ -3,7 +3,7 @@
 Each test also runs pprl with one worker process, unless it asks for more,
 and pprl invite writes a stand-in for each guide's PDF.
 
-The shared test helpers live in the ``tests.helpers`` module.
+The shared test helpers live in the ``tests.helpers`` package.
 """
 
 import hashlib

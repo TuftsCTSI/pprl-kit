@@ -25,18 +25,20 @@ from pprl_kit._encoding import Encoding, after_folding, settle
 from pprl_kit._hash import hash_all
 from pprl_kit._io import read_csv_frame
 from pprl_kit._schema import PREPARERS
-from tests.helpers import (
+from tests.helpers.data import (
+    hash_both_sites,
+    link_sites,
+    records_name,
+    synthesize_sites,
+    two_site_scenario,
+)
+from tests.helpers.files import linked_groups
+from tests.helpers.project import (
     HASHING,
     SITES,
     SYNTH_SECRET,
     folded_hashing,
-    hash_both_sites,
     hashed_field,
-    link_sites,
-    linked_groups,
-    records_name,
-    synthesize_sites,
-    two_site_scenario,
 )
 from tools.metrics import count_true_pairs, precision_recall
 

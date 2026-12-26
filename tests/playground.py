@@ -32,11 +32,9 @@ from pprl_kit._log import silenced
 from pprl_kit._shared import OUTBOX
 from tests import project_flow as steps
 from tests.commands import run_text
-from tests.helpers import (
-    PROJECT_SETTINGS,
-    SOURCE_ROOT,
-    TOOLS,
-)
+from tests.helpers.paths import SOURCE_ROOT
+from tests.helpers.project import PROJECT_SETTINGS
+from tests.helpers.workspaces import TOOLS
 from tests.project_flow import Flow
 from tests.usability_cases import CASES
 from tests.usability_runner import COMMANDS, Case, build_inputs, prepare_case, role_of

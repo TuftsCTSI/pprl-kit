@@ -29,7 +29,9 @@ from pprl_kit._inputs import log_pprl_file
 from pprl_kit._io import read_csv_frame
 from pprl_kit._pprl_file import PprlFileError, Streamed
 from pprl_kit._shared import Member
-from tests.helpers import agent_private_key, provenance, write_locked_hashes
+from tests.helpers.files import write_locked_hashes
+from tests.helpers.keys import agent_private_key
+from tests.helpers.project import provenance
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

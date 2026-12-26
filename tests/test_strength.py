@@ -31,30 +31,28 @@ from pprl_kit._pprl_file import file_name
 from pprl_kit._quality import SMALL, Quality
 from pprl_kit._shared import Member, present
 from pprl_kit._ui import TEXT_COLUMN
-from tests.helpers import (
+from tests.helpers.data import (
+    hash_both_sites,
+    hash_records,
+    link_sites,
+    records_name,
+    synthesize_sites,
+    two_site_scenario,
+)
+from tests.helpers.files import linkage_rows, linked_groups, read_hashes
+from tests.helpers.output import shows, strip_ansi
+from tests.helpers.project import (
     HASHING,
     LINKAGE,
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
     folded_hashing,
-    hash_both_sites,
-    hash_records,
-    link_sites,
     linkage_names,
-    linkage_rows,
-    linked_groups,
-    make_workspace,
     provenance,
-    read_hashes,
-    records_name,
-    run_in,
     salt_fields,
-    shows,
-    strip_ansi,
-    synthesize_sites,
-    two_site_scenario,
 )
+from tests.helpers.workspaces import make_workspace, run_in
 from tests.test_usability import style_problems
 
 if TYPE_CHECKING:
