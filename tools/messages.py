@@ -58,7 +58,6 @@ SWEEP_BEST = Message(
     "Best: F1 {f1:.2%} (precision {precision:.2%}, recall {recall:.2%}) at {settings}",
 )
 SWEEP_SUGGESTED = Message("Suggested: {settings} ({matches:match(es)})")
-SWEEP_TABLE_HEADINGS = ("Threshold", "Matches", "Precision", "Recall")
 SWEPT = Message("Linked at {count:threshold(s)}.")
 SWEPT_TO_FILE = Message("Linked at {count:threshold(s)}. Wrote {output}.")
 
