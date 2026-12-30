@@ -1,43 +1,25 @@
 """Measure how strong a linkage is.
 
-Link writes these measures to the link agent's log only, as the
-linkage summary, and the receipt carries them to the coordinator. They are
-aggregates: counts and shares, never a record.
+These measures are counts and shares, and never a record. Link writes them only to the
+link agent's log, and the receipt carries them to the coordinator. They help the
+coordinator to judge whether the linkage is plausible, and decide nothing. Only
+``threshold`` decides which records link.
 
-Only ``threshold`` decides which records link. The review band extends
-REVIEW_BAND on either side of the threshold (see ``band``). For each pair
-of sites, the summary holds what falls around the threshold:
+For each pair of sites, the summary gives:
 
-* Weak pairs: linked pairs that score between the threshold and the top of
-  the band. Raising the threshold to the top would split them. They are
-  counted exactly.
-* Near misses: records not linked to the other site whose best score there
-  is between the bottom of the band and the threshold. Lowering the
-  threshold to the bottom would link them. They are estimated from a sample
-  of each site's records, because finding every
-  record's best score would double link's comparisons.
-* A rough estimate of false pairs, based on the records with several
-  candidates (see ``false_pairs``). Missed pairs are left for the
-  coordinator to judge from the overlap the study expects.
-* The same-secret check: whether the sites' hashes look made with one secret.
-* Findings: a pair of sites whose hashes do not look made with one secret,
-  or that links no records, links nearly every record of the smaller site,
-  has many false pairs, or has mostly weak pairs. They are for the
-  coordinator to review against the project settings.
+- Weak pairs: linked pairs that score just above the threshold. A higher threshold would
+  split them.
+- Near misses: records that are not linked to the other site, whose best score there is
+  just below the threshold. A lower threshold would link them. They are estimated from a
+  sample, because to find every record's best score would double link's comparisons.
+- False pairs: a rough estimate, from the records with several candidates. There is no
+  estimate of missed pairs. The coordinator judges them from the overlap that the study
+  expects.
+- The same-secret check: whether the sites' hashes look made with one secret.
+- Findings: what the coordinator must compare with the project's settings.
 
-Across every site, the summary also counts the rare combinations of sites:
-those that SMALL or fewer linked groups have records at (see
-``rare_combinations``). Whoever sees which sites each person key has rows
-from could tie a person key to a group at a rare combination, so the
-summary says how many there are.
-It also counts the patients at each number of sites (see
-``groups_by_sites``).
-
-The sample's best scores are kept as a single histogram with bins of
-width BIN, combining all sites, which link also draws (see _histogram).
-
-The summary is a checklist (see ``show_checklist``), for the coordinator to
-judge whether the linkage is plausible. It decides nothing itself.
+The summary also counts the rare combinations of sites. Someone who sees which sites
+each person key has rows from could match a person key to a group at a rare combination.
 """
 
 import itertools
@@ -60,9 +42,9 @@ if TYPE_CHECKING:
 
 
 BIN = 0.01  # The width of each bin in a histogram of scores
-REVIEW_BAND = 0.05  # How far on either side of the threshold link reports on
+REVIEW_BAND = 0.05  # How far link reports on, on either side of the threshold
 SAMPLE = 20_000  # How many records per site get their best score found
-# A share above one of these limits is a finding (see findings).
+# A share above one of these limits is a finding.
 MOST_LINKED = 0.95
 MANY_FALSE = 0.10
 MOSTLY_WEAK = 0.5
@@ -73,15 +55,13 @@ _FALSE_STEPS = 4_000
 
 
 class Quality(Linkage):
-    """What the linkage summary shows: its figures, and the findings' wording."""
+    """What the linkage summary shows: its figures, and the text of its findings."""
 
     findings: list[str]
 
 
 def band(threshold: float) -> tuple[float, float]:
     """Return the range of scores around ``threshold`` that link reports on.
-
-    The range extends REVIEW_BAND on either side, limited to 0 to 1.
 
     >>> band(0.85), band(0.98)
     ((0.8, 0.9), (0.93, 1.0))
@@ -93,9 +73,7 @@ def band(threshold: float) -> tuple[float, float]:
 
 
 def histogram(scores: np.ndarray) -> list:
-    """Count how many ``scores`` fall in each bin of width BIN, from 0 to 1.
-
-    A score of 1 goes in the last bin.
+    """Count the ``scores`` in each bin from 0 to 1. A score of 1 is in the last bin.
 
     >>> found = histogram([0.0, 0.805, 0.8099, 1.0])
     >>> found[0], found[80], found[99], sum(found)
@@ -108,7 +86,7 @@ def histogram(scores: np.ndarray) -> list:
 
 
 def datasets_in(group: Iterable[tuple[int, int]]) -> set:
-    """List the datasets that a linked group of (dataset, record) pairs draws on.
+    """Return the datasets of a linked group of (dataset, record) pairs.
 
     >>> datasets_in([(0, 12), (2, 5)])
     {0, 2}
@@ -117,10 +95,9 @@ def datasets_in(group: Iterable[tuple[int, int]]) -> set:
 
 
 def group_members(groups: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Lay out every record of ``groups`` as (group number, dataset, record).
+    """Return the group number, dataset and record of every record in ``groups``.
 
-    ``groups`` holds each group's (dataset, record) pairs. Each of the three
-    arrays has one entry per record, group after group.
+    ``groups`` holds each group's (dataset, record) pairs.
 
     >>> [a.tolist() for a in group_members([((0, 12), (2, 5)), ((1, 3),)])]
     [[0, 0, 1], [0, 2, 1], [12, 5, 3]]
@@ -137,9 +114,8 @@ def group_members(groups: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def linked_between(groups: list, count: int) -> np.ndarray:
     """Count, for each pair of ``count`` datasets, the groups that link them.
 
-    ``groups`` holds each group's (dataset, record) pairs. Entry [i, j] of
-    the result is the number of groups with records at both datasets i and
-    j, and entry [i, i] the number with records at dataset i.
+    ``groups`` holds each group's (dataset, record) pairs. Entry [i, j] of the result
+    counts the groups with records at both datasets i and j.
 
     >>> linked_between([((0, 12), (2, 5)), ((1, 3),), ((0, 1), (1, 4), (2, 2))], 3)
     array([[2, 1, 2],
@@ -155,12 +131,9 @@ def linked_between(groups: list, count: int) -> np.ndarray:
 def rare_combinations(linked: list[set[int]]) -> RareCombinations:
     """Count the rare combinations of sites, and the groups at them.
 
-    ``linked`` gives each group's datasets (see ``datasets_in``). Each group
-    with records at two or more sites counts toward the combination of
-    exactly those sites. A combination is rare if SMALL or fewer groups
-    have it. A group at one site matches no other site's records, so it is
-    not counted. Only the counts are returned, never a combination or a
-    group.
+    ``linked`` gives each group's datasets. A group counts toward the combination of
+    exactly its sites. A group at one site does not count, because it links no sites.
+    Return only the counts, and never a combination or a group.
 
     >>> rare_combinations([{0, 1}] * 12 + [{0, 2}] * 3 + [{0, 1, 2}] + [{1}])
     {'combinations': 2, 'groups': 4}
@@ -173,11 +146,9 @@ def rare_combinations(linked: list[set[int]]) -> RareCombinations:
 def groups_by_sites(linked: list[set[int]], sizes: list[int]) -> dict[str, int]:
     """Count the patients that link found at each number of sites.
 
-    ``linked`` gives each group's datasets (see ``datasets_in``), and
-    ``sizes`` each dataset's records. Each group is one patient, and so is
-    each record in no group. A group holds at most one record from each
-    site. Return the count for each number of sites, from 1 to every site,
-    keyed by that number as text.
+    ``linked`` gives each group's datasets, and ``sizes`` how many records each dataset
+    has. Each group is one patient, with at most one record from each site. Each record
+    in no group is one patient too.
 
     >>> groups_by_sites([{0, 2}, {1, 2}, {0, 1, 2}], [3, 3, 3])
     {'1': 2, '2': 2, '3': 1}
@@ -193,10 +164,9 @@ def groups_by_sites(linked: list[set[int]], sizes: list[int]) -> dict[str, int]:
 def group_strengths(pairs: tuple, groups: list, sizes: list[int]) -> tuple:
     """Find each group's strength, which is the score of its weakest pair.
 
-    A group's strength is the lowest score among the candidate ``pairs``
-    between its records. ``pairs`` are (scores, datasets, records).
-    Return the strengths by group, and the pairs within groups as (scores,
-    first dataset, second dataset).
+    ``pairs`` are the candidate pairs, as (scores, datasets, records). Return the
+    strengths by group, and the pairs within groups as (scores, first dataset, second
+    dataset).
     """
     scores, (d0, d1), (r0, r1) = (np.asarray(pairs[0]), *pairs[1:])
     d0, d1, r0, r1 = (np.asarray(a, dtype=np.int64) for a in (d0, d1, r0, r1))
@@ -216,19 +186,18 @@ def false_pairs(
 ) -> int | None:
     """Estimate how many false pairs a pair of sites has.
 
-    Return None if so many records have several candidates that no number of
-    false pairs can explain it.
+    Return None if no number of false pairs can explain how many records have several
+    candidates.
 
-    For each of the two sites, ``candidates`` records have a candidate at the
-    other site, and ``without`` records have none. ``several`` records, across
-    both sites, have two or more candidates.
+    ``candidates`` gives how many records at each site have a candidate at the other,
+    and ``without`` how many have none. ``several`` is how many records, across both
+    sites, have two or more candidates.
 
-    Suppose F false pairs fall on records that have no true counterpart.
-    Then a share p = F / (without + F) of records finds a false candidate.
-    Records that do have a counterpart and also find a false candidate make
-    up ``several``, so ``several`` is the sum of (candidates - F) * p. This
-    assumes that records with a counterpart find false candidates as often as
-    records without one.
+    Suppose that F false pairs are on records with no true counterpart. Then a share p =
+    F / (without + F) of those records has a false candidate. The records that have both
+    a counterpart and a false candidate make up ``several``. So ``several`` is the sum
+    of (candidates - F) * p. This assumes that records with a counterpart have false
+    candidates as often as records without one.
 
     >>> false_pairs([4_500, 4_500], [95_500, 95_500], 34)
     398
@@ -264,10 +233,10 @@ def _count_interval(count: float, z: float = 1.96) -> tuple:
 def false_estimate(
     candidates: Sequence[float], without: Sequence[float], several: float
 ) -> FalsePairs:
-    """Return ``false_pairs`` with an interval based on the count ``several``.
+    """Return ``false_pairs`` with a 95% interval.
 
-    A value that cannot be found is None. The interval reflects only the
-    uncertainty in that count, not in the estimate's assumption.
+    The interval reflects only the uncertainty in the count ``several``, and not in the
+    estimate's assumption. A value that cannot be found is None.
     """
     low, high = _count_interval(several)
     return {
@@ -288,16 +257,15 @@ def summary(
     best: dict,
     correlations: dict,
 ) -> Quality:
-    """Summarize what link found, as the ``quality`` that the linkage summary shows.
+    """Summarize what link found.
 
-    - ``linked``: for each group, the datasets it has records from (see
-      ``datasets_in``).
-    - ``pairs``: the candidate pairs, as (scores, datasets, records).
-    - ``best``: for each (dataset, other dataset), the sampled records'
-      indices, their best scores at the other dataset, and whether each is
-      linked to a record there.
-    - ``correlations``: for each pair of datasets, how closely the sites
-      agree on how often each bit is set, or None if it was not checked.
+    - ``pairs`` are the candidate pairs, as (scores, datasets, records).
+    - ``linked`` gives each group's datasets.
+    - ``best`` gives, for each (dataset, other dataset), the records in the sample,
+      their best scores at the other dataset, and whether each is linked to a record
+      there.
+    - ``correlations`` gives, for each pair of datasets, how closely the sites agree on
+      how often each bit is set, or None if this was not checked.
     """
     low, high = band(threshold)
     _, (within, w0, w1) = group_strengths(pairs, groups, sizes)
@@ -352,9 +320,8 @@ def summary(
 def _near_misses(best: tuple, scores: tuple[float, float], size: int) -> NearMisses:
     """Count one site's near misses at another, and estimate them for all its records.
 
-    ``best`` is the site's sample, as ``summary`` takes it. A near miss
-    scores from the first of ``scores`` up to the second. The site has
-    ``size`` records.
+    ``best`` is the site's sample, as ``summary`` takes it. ``scores`` are the lowest
+    score of a near miss, and the threshold. ``size`` is how many records the site has.
     """
     sampled, scores_at, is_linked = best
     low, threshold = scores
@@ -368,7 +335,7 @@ def _near_misses(best: tuple, scores: tuple[float, float], size: int) -> NearMis
 
 
 def findings(quality: Linkage) -> list[str]:
-    """List the findings that a linkage's ``quality`` calls for, as messages."""
+    """List the findings about a linkage, as messages."""
     shown = []
     for pair in quality["pairs"]:
         first, second = pair["sites"]
@@ -409,11 +376,10 @@ def findings(quality: Linkage) -> list[str]:
 
 
 def show_checklist(quality: Quality) -> None:
-    """Show the linkage summary's checklist, in the coordinator's guide's order.
+    """Show the linkage summary's checklist, in the order of the coordinator's guide.
 
-    Link shows it inside ``logged_only``, so that it is written to the log
-    only. Each finding is a [WARN] line with no fix: it may show a problem, but
-    stops nothing.
+    A finding is a warning without a fix, because it can show a problem but stops
+    nothing.
     """
     for pair in quality["pairs"]:
         _show_secret(pair)
@@ -489,12 +455,7 @@ def _show_false(pair: SitePair) -> None:
 
 
 def _best_scores(quality: Linkage) -> tuple[str, list[tuple[str, str]]]:
-    """Return the heading and rows of a table of best scores around the review band.
-
-    Each row gives a range of scores, its count and its share. The "and up"
-    row is left out when the review band reaches 1, since it would always be
-    empty.
-    """
+    """Return the heading and rows of a table of best scores around the review band."""
     counts = quality["best"]
     low, high = quality["review_band"]
     threshold = quality["threshold"]
@@ -510,7 +471,7 @@ def _best_scores(quality: Linkage) -> tuple[str, list[tuple[str, str]]]:
     for label, (start, end) in paired(labels, itertools.pairwise(edges)):
         count = sum(counts[start:end])
         rows.append((label, f"{count:>7,}  {count / (total or 1):>6.1%}"))
-    if high >= 1.0:
+    if high >= 1.0:  # No score can be above the band.
         rows.pop()
     every = all(
         near["sample"] == pair["records"][site]
@@ -522,7 +483,7 @@ def _best_scores(quality: Linkage) -> tuple[str, list[tuple[str, str]]]:
 
 
 def _bin(score: float) -> int:
-    """Return the bin a score falls in. A score of 1 returns the last bin's end.
+    """Return the bin that ``score`` is in, or the end of the last bin for a score of 1.
 
     >>> _bin(0.75), _bin(1.0)
     (75, 100)

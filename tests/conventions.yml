@@ -107,7 +107,7 @@ imports:
       reason: It loads the rest of pprl once Ctrl+C is handled.
 
   # The modules that may import a module by a name worked out as pprl runs,
-  # which the layers can't check.
+  # which the layers cannot check.
   dynamic:
     - module: _commands
       reason: It loads only the module of the command that runs.

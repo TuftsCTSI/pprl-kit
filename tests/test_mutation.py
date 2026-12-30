@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 def test_summaries(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Each run leaves a summary, and one table joins them.
 
-    A run that stops early keeps no summary of an earlier run, and the table
-    says that it did not finish.
+    A run that stops early leaves no summary of an earlier run. The table says that it
+    did not finish.
     """
     assert mutation.join_summaries(tmp_path) == 1, "There are none yet"
     survivor, killed = "pprl_kit._a.x_add__mutmut_1", "pprl_kit._a.x_add__mutmut_2"

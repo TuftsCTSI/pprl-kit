@@ -1,47 +1,14 @@
 """Manage the workspace: the folder that holds one participant's files and its marker.
 
-A workspace is a folder that holds the marker file, pprl-workspace.yml.
-Every command except init and destroy runs in a workspace. The workspace is
-always the current folder, never a parent of it. The
-marker records whose workspace it is: every role of its participant, in
-Role's order, and their site if they hold one:
+The workspace is always the current folder, never a parent of it. The marker says
+whose workspace it is, which project it is for, and which build of pprl made it. No
+other build works there.
 
-    # pprl workspace marker: pprl reads this file. Please leave it as it is, ...
-    workspace: 7f3c2a9e-5b1d-4c8e-9a20-3e6f1d2b4c55
-    project: 3b9e41c7-0d2a-4f6e-8a51-c2d7e9f01b34
-    roles: [site]
-    site: site_a
-    settings: null
-    release: 3.0.0
-    code: 5c1e0f6b...
-    packages: {anyascii: 0.3.3, bitarray: 3.12.3, numpy: 2.5.4, ...}
-    install: {kind: uv tool, installer: uv, source: pypi}
-    location: /home/user/.local/share/uv/tools/pprl-kit/.../pprl_kit
-    created: '2026-11-16T09:15:02-05:00'
+The marker names no bundle set, because the workspace is made before its bundle
+arrives, and a later bundle may replace the first.
 
-A participant's own files, such as the log, are named for one of their
-roles (see ``_shared.participant_name``).
-
-The coordinator's marker gives, as ``settings``, the fingerprint of the
-project.yml that ``pprl invite`` checked (see ``_config.fingerprint``). The
-settings are fixed from then on, and the commands that read them refuse a
-file with another fingerprint. Every other marker has none.
-
-The marker records the build of pprl that made the workspace, as its
-``release``, its ``code`` and the versions of its ``packages`` (see
-``_shared.Build``), and no other build works there. ``install`` (see
-``_system.install_method``) and ``location``, the folder that held pprl's
-code, only help a message say which copy it was: the same build may be
-installed another way, or elsewhere. ``install`` is null if it could not be
-found.
-
-The marker names no bundle set. The workspace is made from an invitation,
-before any bundle is written, and a later set of bundles may replace the
-first. Each command takes the set from the bundle in the workspace.
-
-The marker is kept separate from the log. Users may edit the log before
-they send it, but the marker is never sent. Its location is a path on the
-participant's computer, which messages show but the log withholds.
+The marker is separate from the log, because users may edit the log before they
+send it. The marker is never sent.
 """
 
 import uuid
@@ -83,7 +50,16 @@ class WorkspaceError(UserFacingError):
 
 @dataclass(frozen=True)
 class Marker:
-    """The contents of a workspace's marker."""
+    """The contents of a workspace's marker.
+
+    - ``project`` is the project's id.
+    - ``roles`` are every role of the participant, in Role's order.
+    - ``settings`` is the fingerprint of project.yml when pprl invite checked it.
+      Only the coordinator's marker has one.
+    - ``install`` and ``location`` only help a message to say which copy of pprl made
+      the workspace. ``install`` is None if pprl could not find how it was installed.
+      ``location`` is a path on the participant's computer, so the log withholds it.
+    """
 
     workspace: str
     project: str
@@ -104,25 +80,24 @@ class Marker:
 
     @property
     def owner(self) -> str:
-        """Return a phrase saying whose workspace this is."""
+        """Return a phrase that says whose workspace this is."""
         return msg.holder(self.roles, self.site)
 
     @property
     def name(self) -> str:
-        """Return the name of the participant's own files, such as site_a."""
+        """Return the name that the participant's own files start with."""
         return participant_name(self.roles, self.site)
 
     @property
     def log_name(self) -> str:
-        """Return the file name of the workspace's log, such as site_a.log."""
+        """Return the file name of the workspace's log."""
         return f"{self.name}.log"
 
     @property
     def bundle_name(self) -> str | None:
         """Return the file name of the workspace's bundle.
 
-        Return None for the workspace of a coordinator who holds no other
-        role, which has no bundle.
+        Return None if the participant is only the coordinator, who gets no bundle.
         """
         if self.roles == (Role.COORDINATOR,):
             return None
@@ -130,12 +105,7 @@ class Marker:
 
 
 def _problem(roles: object, site: object, settings: object) -> str | None:
-    """Say what is wrong with a marker's ``roles``, ``site`` and ``settings``.
-
-    The roles are a list of roles, at least one, each once, in Role's order. A workspace
-    has a site if and only if it holds a site's role, and settings if and
-    only if it holds the coordinator's. Return None if nothing is wrong.
-    """
+    """Say what is wrong with ``roles``, ``site`` and ``settings``, or return None."""
     if not (
         isinstance(roles, (list, tuple))
         and roles
@@ -160,13 +130,11 @@ def create(
     site: str | None = None,
     settings: str | None = None,
 ) -> Marker:
-    """Make the existing folder ``folder`` a workspace by writing its marker.
+    """Make the existing folder ``folder`` a workspace, and return its marker.
 
-    ``project`` is the project's id, and ``roles`` are every role of the
-    workspace's participant. ``site`` is the site's name, for a site's
-    participant only. ``settings`` is the fingerprint of project.yml, for
-    the coordinator's workspace only. Raise FileExistsError if the folder
-    already has a marker.
+    ``project`` is the project's id. ``settings`` is the fingerprint of project.yml,
+    for the coordinator only. Raise FileExistsError if the folder already has a
+    marker.
     """
     listed = tuple(roles)
     problem = _problem(listed, site, settings)
@@ -194,7 +162,7 @@ def create(
 
 def _write(handle: IO[str], marker: Marker) -> None:
     handle.write(msg.MARKER_HEADER)
-    # safe_dump only writes plain str values and lists, so convert the roles.
+    # safe_dump cannot write a Role.
     contents = asdict(marker) | {"roles": [str(role) for role in marker.roles]}
     yaml.safe_dump(contents, handle, sort_keys=False, allow_unicode=True)
 
@@ -222,8 +190,7 @@ def is_workspace(folder: Path) -> bool:
 def read(folder: Path) -> Marker:
     """Read the marker in ``folder``.
 
-    Raise WorkspaceError if the folder has no marker, or has one that pprl
-    cannot read. Parent folders are never searched.
+    Raise WorkspaceError if there is none, or if pprl cannot read it.
     """
     if not is_workspace(folder):
         raise WorkspaceError(msg.NOT_A_WORKSPACE())
@@ -249,11 +216,7 @@ def read(folder: Path) -> Marker:
 
 
 def verify(marker: Marker) -> None:
-    """Check that pprl can work in the workspace whose marker is ``marker``.
-
-    The workspace must have been made by the running build. Raise
-    WorkspaceError if it was not.
-    """
+    """Raise WorkspaceError if another build made the workspace."""
     problem = other_build(
         marker,
         release=msg.WORKSPACE_OTHER_RELEASE,
@@ -268,10 +231,8 @@ def other_build(
 ) -> str | None:
     """Say that another build made the workspace, or return None if this one did.
 
-    ``release`` is the message for a build of another release, and
-    ``same_release`` the one for another build of the same release (see
-    ``_builds.other_build``). Each names both builds, with how each was
-    installed and where.
+    ``release`` is the message for a build of another release, and ``same_release``
+    is the message for another build of the same release.
     """
     return _builds.other_build(
         marker.build,

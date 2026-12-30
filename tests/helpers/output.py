@@ -1,4 +1,4 @@
-"""Check what pprl shows, and compare output with what is stored."""
+"""Check what pprl shows, and compare output with stored copies."""
 
 import csv
 import io
@@ -19,21 +19,18 @@ from tests.helpers.paths import EXPECTED_DIR
 if TYPE_CHECKING:
     from pprl_kit._wording import Message
 
-# Set UPDATE_FIXTURES=1 to rewrite stored output instead of comparing with it.
+# Set UPDATE_FIXTURES=1 to replace the stored copies, instead of comparing with them.
 UPDATE_FIXTURES = os.environ.get("UPDATE_FIXTURES", "").lower() in ("1", "true", "yes")
 
 
 def strip_ansi(text: str) -> str:
-    """Remove ANSI escape sequences from terminal output."""
+    """Remove color codes from ``text``."""
     return ANSI.sub("", text)
 
 
 @dataclass(frozen=True)
 class Said:
-    """A message from the catalog, and the text that some of its placeholders show.
-
-    Make one with ``said``.
-    """
+    """A message, and the text that some of its placeholders show."""
 
     message: Message
     details: dict[str, str]
@@ -42,9 +39,8 @@ class Said:
 def said(message: Message, **details: str) -> Said:
     """Return ``message`` as shown with ``details``, the text of its placeholders.
 
-    Each detail is written as the terminal shows it, such as "the site_a
-    participant" for {who}. A placeholder that is not given may show any
-    text. Raise ValueError if the message has no placeholder of that name.
+    A placeholder that is not given may show any text. Raise ValueError if the message
+    has no placeholder of that name.
     """
     names = {
         name
@@ -58,11 +54,10 @@ def said(message: Message, **details: str) -> Said:
 
 
 def shows(message: Message | Said | str, output: str) -> bool:
-    """Tell whether ``output`` shows ``message``, however its lines are laid out.
+    """Tell whether ``output`` shows ``message``, whatever its line breaks.
 
-    ``message`` is a Message, with any details, a Message with the details
-    that ``said`` gives, or plain text. Its fix may come straight after its
-    text, or, in a table, after the summary and the labels of its problems.
+    A Message must be shown with its fix. The fix may come straight after its text, or
+    in a table, after the summary and the labels of its problems.
     """
     output = " ".join(strip_ansi(output).split())
     details = {}
@@ -77,8 +72,7 @@ def shows(message: Message | Said | str, output: str) -> bool:
             details={name: " ".join(text.split()) for name, text in details.items()},
         )
 
-    # A problem with the settings shows the coordinator's fix in the commands
-    # on the project, and the user's fix in the others (see Message).
+    # A problem with the settings has one fix for the coordinator, and one for others.
     for fix in dict.fromkeys((message.user_fix, message.fix)):
         later = re.escape(_wording.FIX_PREFIX) + "(?:.*?: )?" + pattern(fix)
         if re.search(
@@ -89,16 +83,12 @@ def shows(message: Message | Said | str, output: str) -> bool:
 
 
 def markdown_cell(text: str) -> str:
-    """Format ``text`` as one Markdown table cell: on one line, with bars escaped."""
+    """Return ``text`` as it is written in a cell of a Markdown table."""
     return text.replace("|", "\\|").replace("\n", " ")
 
 
 def markdown_page(title: str, source: str, generator: str, lines: list[str]) -> str:
-    """Make a generated Markdown page.
-
-    The page has ``title``, a note that ``generator`` made it from ``source``
-    and that it should not be edited, and then ``lines``.
-    """
+    """Make a Markdown page that says that ``generator`` made it from ``source``."""
     note = f"<!-- Generated from {source} by {generator}. Do not edit by hand. -->"
     return "\n".join([f"# {title}", "", note, "", *lines]) + "\n"
 
@@ -108,7 +98,7 @@ _RELEASE_DATE_COLUMNS = ("source_release_date", "cdm_release_date")
 
 
 def _normalize_terminal(text: str) -> str:
-    """Strip ANSI codes and normalize content that changes between runs."""
+    """Remove color codes, and what changes between runs."""
     text = strip_ansi(text)
     text = _TIMER_RE.sub("(ELAPSED)", text)
     lines = text.splitlines()
@@ -118,7 +108,7 @@ def _normalize_terminal(text: str) -> str:
 
 
 def assert_text_matches(actual: str, expected_path: Path, what: str) -> None:
-    """Compare text with a stored file, or rewrite it under UPDATE_FIXTURES."""
+    """Check that ``actual`` is the text of a stored file."""
     if UPDATE_FIXTURES:
         expected_path.parent.mkdir(parents=True, exist_ok=True)
         write_text(expected_path, actual, replace=True)
@@ -135,9 +125,9 @@ def assert_text_matches(actual: str, expected_path: Path, what: str) -> None:
 
 
 def assert_terminal_output_matches(captured_output: str, name: str) -> None:
-    """Assert that terminal output matches the stored expected/<name>.txt.
+    """Check what was shown against the stored expected/<name>.txt.
 
-    ANSI codes and the time on a [DONE] line are normalized before comparing.
+    Color codes and the time on a [DONE] line are left out.
     """
     assert_text_matches(
         _normalize_terminal(captured_output),
@@ -147,10 +137,10 @@ def assert_terminal_output_matches(captured_output: str, name: str) -> None:
 
 
 def assert_output_matches(output_path: Path | str, expected_path: Path) -> None:
-    """Assert that an output file matches its stored copy.
+    """Check an output file against its stored copy.
 
-    For a CSV file, compare its text. For a pprl file, compare its one
-    member as CSV, because its header has a new id and time on each run.
+    A pprl file's header has a new id and time on each run. So only its one member is
+    compared, as CSV.
     """
     path = Path(output_path)
     if path.suffix == ".pprl":
@@ -162,7 +152,7 @@ def assert_output_matches(output_path: Path | str, expected_path: Path) -> None:
 
 
 def _normalized_fixture_text(path: Path) -> str:
-    """Return a file's text with cdm_source release dates (always today) replaced."""
+    """Return a file's text, without the release dates in cdm_source, always today."""
     text = read_text(Path(path))
     if Path(path).name != "cdm_source.csv":
         return text
@@ -177,12 +167,7 @@ def _normalized_fixture_text(path: Path) -> str:
 
 
 def assert_folder_matches(actual_dir: Path | str, expected_dir: Path | str) -> None:
-    """Assert that a dataset folder matches its stored copy, file by file.
-
-    The release dates in cdm_source.csv are today's date, so they are
-    normalized before comparing. With UPDATE_FIXTURES set, the stored copy
-    is replaced by the actual folder.
-    """
+    """Check every file in a dataset's folder against its stored copy."""
     actual_dir, expected_dir = Path(actual_dir), Path(expected_dir)
     actual = {p.relative_to(actual_dir) for p in actual_dir.rglob("*") if p.is_file()}
 

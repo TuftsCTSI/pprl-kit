@@ -1,4 +1,4 @@
-"""Test merge: conflict resolution, following columns, partitions and person ids."""
+"""Test merge: how it chooses values, and what it reads, writes and reports."""
 
 import datetime as dt
 import hashlib
@@ -41,7 +41,7 @@ from tests.helpers.keys import (
     other_public_key,
     recipient_key_pair,
     unusable_public_key,
-    write_agent_key_pair,
+    write_owner_key_pair,
 )
 from tests.helpers.output import Said, said, shows, strip_ansi
 from tests.helpers.project import SITES, key_provenance, provenance
@@ -53,28 +53,21 @@ if TYPE_CHECKING:
 
     from pprl_kit._wording import Message
 
-# ---------------------------------------------------------------------------
-# Test fixtures
-# ---------------------------------------------------------------------------
-
 
 class MergeCase:
     """A merge to run in ``folder``, built up one step at a time.
 
-    The steps are: the records that link joined (``link``), each site's
-    tables (``table``), then the merge rules and the order of the sites
-    (``run``), and finally what merge wrote (``output``). The id column is
-    person_id. By default the sites are site_a and site_b, in that order,
-    and the recipient's merged dataset file is written in the folder output.
+    1. ``link`` adds the records that link joined.
+    2. ``table`` adds a site's table, with study_ids.
+    3. ``run`` merges with the merge rules.
+    4. ``output`` returns what merge wrote.
 
-    Tables are given with study_ids. When the merge runs, each site's
-    tables are written into site_X.tables.pprl, locked to the merge agent's
-    public key, as pprl pack writes them; a site with no tables gets a file
-    with none. Each study_id becomes a person key (see ``person_key``), and
-    each file names, as its input, a linkage file of the case's one run of
-    link (see ``lineage``). The merge agent's key pair is in the folder, and
-    its bundle, merge.bundle.pprl, holds the public key of a key pair made
-    for the recipient in keys/. A file that already exists is kept.
+    By default, the sites are site_a and site_b, in that order.
+
+    When the merge runs, each site gets a tables file as pprl pack writes it, with
+    person keys in place of study_ids, even if it has no tables. All of them come from
+    one run of link. The folder also has the merge agent's key pair and bundle, and
+    keys/ has the recipient's key pair. A file that already exists is kept.
     """
 
     def __init__(self, folder: Path, sites: Iterable[str] = SITES) -> None:
@@ -99,8 +92,8 @@ class MergeCase:
     ) -> MergeCase:
         """Add the table ``name`` for the site ``site``.
 
-        Give ``rows`` as a DataFrame, or give each column's values as a list,
-        or as a single value for a one-row table.
+        ``rows`` is a DataFrame. Or give each column's values as a list, or as a single
+        value for a table with one row.
         """
         if rows is None:
             lists = [isinstance(v, list) for v in columns.values()]
@@ -111,8 +104,8 @@ class MergeCase:
     def person_key(self, site: str, study_id: str) -> str:
         """Return the person key that pack would give ``site``'s ``study_id``.
 
-        Linked records share their group's key, and every other record has a
-        key of its own.
+        Linked records have their group's key, and every other record has a key of its
+        own.
         """
         groups = {(s, i): group for group, s, i in self.linked}
         found = (site, study_id) in groups
@@ -122,8 +115,7 @@ class MergeCase:
     def lineage(self, site: str, hashes: dict | None = None) -> dict:
         """Describe ``site``'s linkage file, as a tables file's input records it.
 
-        It was linked from every site's hash file, by the ids in ``hashes``
-        (the case's own by default).
+        It was linked from every site's hash file. ``hashes`` replaces the ids of those.
         """
         return {
             "kind": "linkage",
@@ -151,13 +143,10 @@ class MergeCase:
         bundle: str = bundle_name("merge"),
         private_key: str = file_name("private_key", "merge"),
     ) -> int:
-        """Merge with the rules in ``tables``, into the folder ``output``.
+        """Merge with the rules in ``tables``, and return the exit code.
 
-        The sites are in the order given, or the case's order by default.
-        The sites' tables files are unlocked with the private key file named
-        ``private_key``. The recipient's merged dataset file is written in
-        the folder, locked to the key in the merge agent's bundle, named
-        ``bundle``. Return the exit code.
+        The recipient's merged dataset file goes in the folder ``output``.
+        ``private_key`` and ``bundle`` are the names of the merge agent's files.
         """
         for site, members in self.tables.items():
             tables_file = self.folder / file_name("tables", site)
@@ -170,7 +159,7 @@ class MergeCase:
                     inputs=[self.lineage(site)],
                 )
         if not (self.folder / file_name("private_key", "merge")).exists():
-            write_agent_key_pair(self.folder, "merge")
+            write_owner_key_pair(self.folder, "merge")
         own_bundle = self.folder / bundle_name("merge")
         if not own_bundle.exists():
             public = recipient_key_pair(self.folder / "keys")
@@ -187,11 +176,7 @@ class MergeCase:
         )
 
     def unlocked(self, output: str = "output") -> Path:
-        """Return the folder of the merged tables, from the folder ``output``.
-
-        The merged dataset file is unlocked with the recipient's private
-        key, into a folder beside it, once.
-        """
+        """Return the folder of the tables that the recipient gets from ``output``."""
         folder = self.folder / output / "unlocked"
         if not folder.exists():
             private = file_name("private_key", "recipient")
@@ -204,7 +189,7 @@ class MergeCase:
         return folder
 
     def output(self, name: str, output: str = "output") -> pd.DataFrame:
-        """Read the merged table ``name`` that the recipient receives (see unlocked)."""
+        """Read the merged table ``name`` that the recipient receives."""
         return read_csv_frame(self.unlocked(output) / f"{name}.csv")
 
 
@@ -219,18 +204,14 @@ def on_scale(column: str, scale: list[str]) -> dict:
 
 
 def by_person(columns: dict, *key: str) -> dict:
-    """Make a table's rules: its primary key and each column's rule.
+    """Make a table's rules, with each column's rule.
 
-    The primary key is person_id followed by ``key``.
+    The primary key is person_id, and then ``key``.
     """
     return {"primary_key": ["person_id", *key], "columns": columns}
 
 
-# ---------------------------------------------------------------------------
-# Strategy tests
-# ---------------------------------------------------------------------------
-
-# The id of a different project, or of a different bundle set.
+# Another project's id, or another bundle set's.
 OTHER_ID = "11111111-1111-4111-8111-111111111111"
 
 # One linked person: study_id p1 at site_a and p2 at site_b.
@@ -238,7 +219,7 @@ ONE_PERSON = (("1", "site_a", "p1"), ("1", "site_b", "p2"))
 
 
 class TestMergeStrategies:
-    """Merge strategies resolve conflicts correctly."""
+    """Each merge strategy chooses the value that it should."""
 
     def test_highest_numeric(self, tmp_path: Path) -> None:
         """Highest selects the maximum numeric value."""
@@ -252,7 +233,7 @@ class TestMergeStrategies:
     def test_long_value_unchanged(self, tmp_path: Path) -> None:
         """A value longer than the csv module reads by default is merged unchanged.
 
-        It holds commas and line breaks, and the recipient unlocks it whole.
+        It has commas and line breaks.
         """
         note = "A long note, on\nmany lines. " * 20_000
         assert len(note) > 131_072
@@ -272,7 +253,7 @@ class TestMergeStrategies:
         ],
     )
     def test_highest_range(self, tmp_path: Path, lower: str, higher: str) -> None:
-        """Highest ranks the largest numbers it accepts by size, never as text.
+        """Highest ranks the largest numbers that it accepts by size, and never as text.
 
         Other people's scores put each way of writing a number in the column.
         """
@@ -319,7 +300,7 @@ class TestMergeStrategies:
         assert not (tmp_path / "output").exists(), "nothing should be written"
 
     def test_latest(self, tmp_path: Path) -> None:
-        """Latest selects the value from the row with the most recent date."""
+        """Latest selects the value from the row with the latest date."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table(
             "visits",
@@ -345,7 +326,7 @@ class TestMergeStrategies:
         assert result["visit_date"].iloc[0] == "2024-06-15"
 
     def test_datetime_carried_along(self, tmp_path: Path) -> None:
-        """A column of times can't be compared, but same_row_as carries it unchanged."""
+        """A column of times cannot be compared, but same_row_as carries it as it is."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         times = {"site_a": "2023-01-01 10:00:00Z", "site_b": "2024-06-15T09:30-05:00"}
         for (_, site, study_id), time in zip(ONE_PERSON, times.values(), strict=True):
@@ -360,9 +341,9 @@ class TestMergeStrategies:
         assert case.output("visits")["visit_time"].iloc[0] == times["site_b"]
 
     def test_earliest(self, tmp_path: Path) -> None:
-        """Earliest selects the value from the row with the oldest date.
+        """Earliest selects the value from the row with the earliest date.
 
-        A row without a date still loses to any dated row.
+        A row without a date still loses to any row with one.
         """
         case = MergeCase(tmp_path).link(
             ("1", "site_a", "p1"),
@@ -392,7 +373,7 @@ class TestMergeStrategies:
         assert sorted(case.output("vals")["value"]) == ["dated", "early"]
 
     def test_top_ordinal(self, tmp_path: Path) -> None:
-        """top_ordinal selects the highest-ranked value from the scale."""
+        """Top_ordinal selects the value that is highest on the scale."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table("measures", "site_a", study_id="p1", status="not_met")
         case.table("measures", "site_b", study_id="p2", status="met")
@@ -402,7 +383,7 @@ class TestMergeStrategies:
         assert case.output("measures")["status"].iloc[0] == "met"
 
     def test_three_site_merge(self, tmp_path: Path) -> None:
-        """A ranked column is merged across three sites, not just two."""
+        """A column with a strategy is merged across three sites, and not only two."""
         sites = ["site_a", "site_b", "site_c"]
         case = MergeCase(tmp_path, sites)
         for site, pid, score in zip(
@@ -414,19 +395,11 @@ class TestMergeStrategies:
         assert case.output("scores")["score"].iloc[0] == "35"
 
 
-# ---------------------------------------------------------------------------
-# Tie-breaking tests
-# ---------------------------------------------------------------------------
-
-
 class TestTieBreaking:
     """Ties are broken by the order of the sites."""
 
     def _tied(self, tmp_path: Path, sites: list[str]) -> str:
-        """Return the label merged from a tie between site_a and site_b.
-
-        The sites are in the order ``sites``.
-        """
+        """Return the label merged from a tie between site_a and site_b."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table("data", "site_a", study_id="p1", value="10", label="from_a")
         case.table("data", "site_b", study_id="p2", value="10", label="from_b")
@@ -438,30 +411,24 @@ class TestTieBreaking:
         return case.output("data")["label"].iloc[0]
 
     def test_tie_broken_by_site_order(self, tmp_path: Path) -> None:
-        """When values are equal, the first site in the list wins."""
+        """If the values are equal, the first site in the list wins."""
         assert self._tied(tmp_path, ["site_a", "site_b"]) == "from_a"
 
     def test_reversed_site_order(self, tmp_path: Path) -> None:
-        """Changing the order of the sites changes tie-breaking."""
+        """Another order of the sites gives another winner."""
         assert self._tied(tmp_path, ["site_b", "site_a"]) == "from_b"
 
 
-# ---------------------------------------------------------------------------
-# Tethered columns
-# ---------------------------------------------------------------------------
+class TestPrefer:
+    """A column with several strategies.
 
-
-class TestRankBy:
-    """A column ranked by several strategies.
-
-    Each strategy breaks the ties of the one before it, and each compares
-    the column it names.
+    Each breaks the ties of the one before it, and compares the column that it names.
     """
 
     def _merge_status(
         self, tmp_path: Path, rows: Iterable[tuple[str, str, str]], prefer: list
     ) -> tuple[str, str]:
-        """Merge one person's ``(site, status, date)`` rows; return the winner."""
+        """Merge one person's ``(site, status, date)`` rows, and return the winner."""
         case = MergeCase(tmp_path, [site for site, _, _ in rows])
         for site, status, date in rows:
             case.link(("1", site, "p1"))
@@ -479,8 +446,7 @@ class TestRankBy:
     def test_later_strategy_breaks_ties(self, tmp_path: Path) -> None:
         """The first strategy decides, and the next one decides only its ties.
 
-        The second strategy only chooses between rows tied under the first,
-        before the order of the sites is used.
+        Only then is the order of the sites used.
         """
         cases = {
             "latest wins": (
@@ -511,9 +477,9 @@ class TestRankBy:
             assert winner == expected, f"{name}: {winner}, not {expected}"
 
     def test_compares_the_named_column(self, tmp_path: Path) -> None:
-        """A strategy compares the column it names, and an empty value ranks last.
+        """A strategy compares the column that it names, and an empty value ranks last.
 
-        That column need not be the one it chooses a value for.
+        That column can be another than the one that it chooses a value for.
         """
         rows = [("a", "low", "2024-06-01"), ("b", "high", ""), ("c", "mid", "")]
         prefer = [{"latest": "date"}]
@@ -522,8 +488,8 @@ class TestRankBy:
     def test_no_strategy_fills_gaps(self, tmp_path: Path) -> None:
         """``prefer: []`` takes each value from the first site that has one.
 
-        Sites are taken in the order of `sites`, and columns that follow another come
-        along with the value.
+        The first is by the order of `sites`. Columns that follow another come from the
+        same row.
         """
         rows = {
             "a": {"label": "", "region": "", "code": ""},
@@ -549,18 +515,18 @@ class TestRankBy:
         )
 
     def test_order_of_strategies_matters(self, tmp_path: Path) -> None:
-        """Listing the same strategies in reverse order picks the other winner."""
+        """The same strategies in reverse order choose the other winner."""
         rows = [("a", "1", "2024-03-01"), ("b", "0", "2024-06-01")]
         value_then_latest = list(reversed(self.LATEST_THEN_VALUE))
         winner = self._merge_status(tmp_path, rows, value_then_latest)
         assert winner == ("1", "2024-03-01")
 
 
-class TestTetheredColumns:
-    """Tethered columns pull values from the same winning row."""
+class TestSameRowAs:
+    """Columns with same_row_as take their values from the row that another chose."""
 
-    def test_same_row_guarantee(self, tmp_path: Path) -> None:
-        """All the columns that follow another come from the lead's winning row."""
+    def test_same_row(self, tmp_path: Path) -> None:
+        """Every column that follows another comes from the same winning row."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table(
             "geo",
@@ -595,16 +561,11 @@ class TestTetheredColumns:
         assert result["visit_date"].iloc[0] == "2024-03-15"
 
 
-# ---------------------------------------------------------------------------
-# Partitioned tables
-# ---------------------------------------------------------------------------
-
-
 class TestPartitionedTables:
-    """Partitioned tables apply different strategies per partition value."""
+    """A partitioned table has different rules for each partition value."""
 
     def test_different_strategies_per_partition(self, tmp_path: Path) -> None:
-        """Each partition resolves with its declared strategy."""
+        """Each partition uses its own strategy."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table(
             "metrics",
@@ -677,8 +638,8 @@ class TestPartitionedTables:
     def test_columns_of_every_partition(self, tmp_path: Path, rows: int) -> None:
         """A merged table has the columns of every partition, with rows or without.
 
-        A column that only a partition with no rows keeps is written empty. A
-        table with no rows at any site is unpacked as a header alone.
+        A column that only a partition with no rows keeps is empty. A table with no rows
+        at any site is unpacked as only a header.
         """
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         for site, study_id, status in (("site_a", "p1", "3"), ("site_b", "p2", "5")):
@@ -713,13 +674,8 @@ class TestPartitionedTables:
         assert result.to_numpy().tolist() == [["1", "PS", "", "5"]][:rows]
 
 
-# ---------------------------------------------------------------------------
-# Missing values
-# ---------------------------------------------------------------------------
-
-
 class TestMissingValues:
-    """Missing values are excluded from comparison."""
+    """How merge treats empty values."""
 
     def _highest(self, tmp_path: Path, score_a: str, score_b: str) -> str:
         """Merge the score from site_a's ``score_a`` and site_b's ``score_b``."""
@@ -731,11 +687,11 @@ class TestMissingValues:
         return case.output("vals")["score"].iloc[0]
 
     def test_partial_missing_skips_empty(self, tmp_path: Path) -> None:
-        """Rows missing the target column are excluded, so the present value wins."""
+        """A row with no value in the column cannot win over a row with one."""
         assert self._highest(tmp_path, "", "42") == "42"
 
     def test_all_missing_produces_empty(self, tmp_path: Path) -> None:
-        """When every site's value is missing, the output is an empty string."""
+        """If every site's value is missing, the merged value is empty."""
         assert self._highest(tmp_path, "", "") == ""
 
     LATEST: ClassVar = {
@@ -746,9 +702,9 @@ class TestMissingValues:
     def test_latest_keeps_values_without_dates(self, tmp_path: Path) -> None:
         """Latest keeps a value whose date is missing.
 
-        This works the same way for a person with one record or several. A
-        dated record counts as later than an undated one. Among undated
-        records, the first site in `sites` wins, as in any tie.
+        This is so for a person with one record or several. A record with a date is
+        later than one without. Among records without dates, the first site in `sites`
+        wins, as in any tie.
         """
         case = MergeCase(tmp_path).link(
             ("1", "site_a", "p1"),
@@ -782,13 +738,8 @@ class TestMissingValues:
         )
 
 
-# ---------------------------------------------------------------------------
-# Validation errors
-# ---------------------------------------------------------------------------
-
-
 def _one_site(tmp_path: Path, table: str, **columns: object) -> MergeCase:
-    """Make a case at site_a only, with one person, p1.
+    """Make a case with only site_a, and one person, p1.
 
     The person's row in ``table`` has the values ``columns``.
     """
@@ -803,10 +754,10 @@ def _said(capsys: pytest.CaptureFixture[str], message: Message | Said) -> bool:
 
 
 class TestValidationErrors:
-    """Configuration and data validation errors are caught."""
+    """Merge refuses rules and data that are wrong."""
 
     def test_ordinal_scale_violation(self, tmp_path: Path) -> None:
-        """Values outside the ordinal scale produce a validation error."""
+        """A value that is not on the scale is refused."""
         case = _one_site(tmp_path, "demo", status="INVALID")
         scale = ["Low", "Medium", "High"]
         rules = {"status": on_scale("status", scale)}
@@ -851,7 +802,7 @@ class TestValidationErrors:
     def test_only_plain_dates_compared(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str], strategy: str
     ) -> None:
-        """Latest and earliest refuse all but real dates and empty values."""
+        """Latest and earliest refuse everything but real dates and empty values."""
         refused = [
             "2024-03-01 00:00:00",
             "2024-03-01T09:30:00Z",
@@ -956,13 +907,13 @@ class TestValidationErrors:
         assert not (tmp_path / "output").exists(), "nothing should be written"
 
     def test_undeclared_column(self, tmp_path: Path) -> None:
-        """Columns present in data but not declared in config are an error."""
+        """A column that is in the data, but not in the rules, is refused."""
         case = _one_site(tmp_path, "data", known_col="x", surprise_col="y")
         rules = {"known_col": ranked("highest", "known_col")}
         assert case.run({"data": by_person(rules)}) == 1
 
     def test_undeclared_partition_value(self, tmp_path: Path) -> None:
-        """Partition values in data but not in config are an error."""
+        """A partition value that is in the data, but not in the rules, is refused."""
         case = MergeCase(tmp_path, ["site_a"]).link(("1", "site_a", "p1"))
         case.table(
             "health",
@@ -1015,27 +966,22 @@ class TestValidationErrors:
         assert not (tmp_path / "output").exists(), "nothing should be written"
 
     def test_missing_site_file(self, tmp_path: Path) -> None:
-        """A missing site table is a hard error."""
+        """If a site's tables file is missing, merge stops."""
         case = MergeCase(tmp_path, ["site_a"]).link(("1", "site_a", "p1"))
         assert case.run({"missing_table": {"primary_key": ["person_id"]}}) == 1
 
     def test_same_row_as_nonexistent_column(self, tmp_path: Path) -> None:
-        """A same_row_as that names a nonexistent column is a validation error."""
+        """A same_row_as that names a column that does not exist is refused."""
         case = _one_site(tmp_path, "data", col_a="x")
         rules = {"col_a": {"same_row_as": "nonexistent_lead"}}
         assert case.run({"data": by_person(rules)}) == 1
 
 
-# ---------------------------------------------------------------------------
-# Person ID reassignment
-# ---------------------------------------------------------------------------
-
-
 class TestPersonIdReassignment:
-    """Output person_ids are sequential and carry no provenance."""
+    """The merged person_ids say nothing about where a row came from."""
 
     def test_no_original_ids_leak(self, tmp_path: Path) -> None:
-        """Original person_ids from site data do not appear in output."""
+        """No person_id from a site's data is in the output."""
         case = MergeCase(tmp_path).link(
             ("1", "site_a", "orig_001"),
             ("1", "site_b", "orig_999"),
@@ -1052,16 +998,11 @@ class TestPersonIdReassignment:
         assert all(pid.isdigit() for pid in output_ids)
 
 
-# ---------------------------------------------------------------------------
-# Compound primary key
-# ---------------------------------------------------------------------------
-
-
 class TestCompoundPrimaryKey:
-    """Tables with multiple primary key columns merge correctly."""
+    """A table whose primary key has several columns."""
 
     def test_groups_by_full_primary_key(self, tmp_path: Path) -> None:
-        """Merge groups by all primary key columns, not just person_id."""
+        """Merge groups rows by the whole primary key, and not only by person_id."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         years = ["2023", "2024"]
         case.table(
@@ -1080,16 +1021,11 @@ class TestCompoundPrimaryKey:
         assert row_2024["score"].iloc[0] == "20"
 
 
-# ---------------------------------------------------------------------------
-# Key-only table
-# ---------------------------------------------------------------------------
-
-
 class TestKeyOnlyTable:
-    """A table with only primary_key and no column block produces unique keys."""
+    """A table with only a primary key."""
 
     def test_key_only_output(self, tmp_path: Path) -> None:
-        """Key-only table produces one row per unique person."""
+        """Each person has one row."""
         case = MergeCase(tmp_path).link(*ONE_PERSON, ("2", "site_a", "p3"))
         case.table("ids", "site_a", study_id=["p1", "p3"])
         case.table("ids", "site_b", study_id="p2")
@@ -1099,19 +1035,14 @@ class TestKeyOnlyTable:
         assert set(result.columns) == {"person_id"}
 
 
-# ---------------------------------------------------------------------------
-# Determinism
-# ---------------------------------------------------------------------------
-
-
 class TestNewIds:
     """Each run gives every person a new id: a random shuffle of 1 to M."""
 
     def test_new_shuffle_each_run(self, tmp_path: Path) -> None:
-        """Two runs merge the same rows, under newly shuffled ids.
+        """Two runs merge the same rows, under ids in a new random order.
 
-        Each person gets an id from 1 to M, but the ids follow neither the
-        linkage file nor the sites' study_ids.
+        Each person gets an id from 1 to M. The ids follow neither the linkage file nor
+        the sites' study_ids.
         """
         n = 20
         case = MergeCase(tmp_path)
@@ -1132,16 +1063,11 @@ class TestNewIds:
         assert ids[0] != {str(i): str(i + 1) for i in range(n)}, "Not in group order"
 
 
-# ---------------------------------------------------------------------------
-# Drop columns
-# ---------------------------------------------------------------------------
-
-
 class TestDropColumns:
-    """Columns marked drop_after_merge: true are excluded from output."""
+    """Columns with drop_after_merge are not in the output."""
 
     def test_drop_removes_from_output(self, tmp_path: Path) -> None:
-        """A dropped column does not appear in the output CSV."""
+        """A dropped column is not in the merged table."""
         case = _one_site(tmp_path, "data", keep_col="7", drop_col="secret")
         rules = {
             "keep_col": ranked("highest", "keep_col"),
@@ -1155,7 +1081,7 @@ class TestDropColumns:
     def test_dropped_column_chooses_the_row(self, tmp_path: Path) -> None:
         """A dropped column with prefer still decides the row that others come from.
 
-        The whole row is kept, even where one of its values is empty.
+        The whole row is kept, even if one of its values is empty.
         """
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table(
@@ -1185,11 +1111,8 @@ class TestDropColumns:
         assert list(result.loc[0, ["clinic", "city"]]) == ["", "Lowell"]
 
 
-# ---------------------------------------------------------------------------
-
-
 class TestPeopleAcrossTables:
-    """Each person is one person_id in every table, and only theirs."""
+    """Each person has one person_id in every table, which no one else has."""
 
     def _case(self, tmp_path: Path) -> MergeCase:
         case = MergeCase(tmp_path).link(("1", "site_a", "1"), ("1", "site_b", "9"))
@@ -1199,9 +1122,9 @@ class TestPeopleAcrossTables:
         return case.table("visits", "site_b", study_id="9", visit="5")
 
     def test_unlinked_records_stay_apart(self, tmp_path: Path) -> None:
-        """Unlinked records from different sites are different people.
+        """Records from different sites that do not link are different people.
 
-        This holds even when they have the same id.
+        This is so even if they have the same id.
         """
         case = self._case(tmp_path)
         rules = {"score": ranked("highest", "score")}
@@ -1236,10 +1159,9 @@ class TestPeopleAcrossTables:
 
 
 class TestMergedFile:
-    """Merge writes one merged dataset file, for the recipient.
+    """Merge writes one merged dataset file, locked to the recipient's public key.
 
-    The file is locked to the recipient's public key, from the merge agent's
-    bundle.
+    The key comes from the merge agent's bundle.
     """
 
     SITES: ClassVar = ["site_a", "site_b", "site_c"]
@@ -1264,7 +1186,7 @@ class TestMergedFile:
         assert len(case.output("scores")) == len(self.SITES) + 1, "One row a person"
 
     def test_tables_named_as_members(self, tmp_path: Path) -> None:
-        """A table can have any name, even one that pprl gives a file's member."""
+        """A table can have any name, even one that pprl gives a member of a file."""
         names = [str(member) for member in Member if is_name(member, TABLE)]
         assert names, "Some members' names can name a table"
         case = MergeCase(tmp_path).link(*ONE_PERSON)
@@ -1277,10 +1199,7 @@ class TestMergedFile:
             assert case.output(name)["score"].tolist() == [name]
 
     def test_only_the_recipient_key(self, tmp_path: Path) -> None:
-        """The file opens with no site's private key.
-
-        Each site has a key pair of its own, as pprl init makes it.
-        """
+        """No site's private key opens the file."""
         assert self._case(tmp_path).run(self.RULES) == 0
         merged = tmp_path / "output" / file_name("merged")
         for site in self.SITES:
@@ -1312,7 +1231,7 @@ class TestMergedFile:
         assert not list(tmp_path.rglob(".tmp.*"))
 
     def test_made_from_every_file(self, tmp_path: Path) -> None:
-        """The file is made from every site's tables file, and nothing else."""
+        """The file is made from every site's tables file, and from nothing else."""
         assert self._case(tmp_path).run(self.RULES) == 0
         expected = [
             _pprl_file.read_header(tmp_path / file_name("tables", site))["id"]
@@ -1327,8 +1246,7 @@ class TestMergedFile:
     ) -> None:
         """A merge agent's bundle without a usable public key is damaged.
 
-        Merge says so with its other checks, before merging, and writes
-        nothing.
+        Merge says so with its other checks, before it merges, and writes nothing.
         """
         case = self._case(tmp_path)
         write_bundle_file(
@@ -1343,7 +1261,7 @@ class TestMergedFile:
     def test_no_bundle(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Merge needs the merge agent's bundle, and writes nothing without it."""
+        """Without the merge agent's bundle, merge writes nothing."""
         assert self._case(tmp_path).run(self.RULES, bundle="other.bundle.pprl") == 1
         assert _said(capsys, msg.FILE_NOT_FOUND)
         assert not (tmp_path / "output").exists()
@@ -1363,7 +1281,7 @@ class TestMergedFile:
         header: dict,
         says: Message,
     ) -> None:
-        """A merge agent's bundle of another project or bundle set is refused."""
+        """A merge agent's bundle for another project or bundle set is refused."""
         case = self._case(tmp_path)
         path = tmp_path / bundle_name("merge")
         write_bundle_file(
@@ -1376,10 +1294,7 @@ class TestMergedFile:
 
 
 class TestLockedTables:
-    """Merge unlocks each site's tables file with the merge agent's private key.
-
-    pprl pack locks each tables file to the merge agent's public key.
-    """
+    """Merge unlocks each site's tables file with the merge agent's private key."""
 
     RULES: ClassVar = {"scores": by_person({"score": ranked("highest", "score")})}
 
@@ -1397,10 +1312,10 @@ class TestLockedTables:
         says: Message,
         private_key: str = file_name("private_key", "merge"),
     ) -> str:
-        """Run the case's merge, and check that it is refused with ``says``.
+        """Check that the case's merge is refused with ``says``, and return the output.
 
-        The merge reads the private key file named ``private_key``. Nothing is
-        written, and no working file is left. Return the output.
+        ``private_key`` is the name of the private key file. Nothing is written, and no
+        working file is left.
         """
         assert case.run(self.RULES, private_key=private_key) == 1
         captured = capsys.readouterr()
@@ -1412,7 +1327,7 @@ class TestLockedTables:
         return output
 
     def test_merges(self, tmp_path: Path) -> None:
-        """Locked tables are merged, and no unlocked copy is left behind."""
+        """Locked tables are merged, and no unlocked copy is left."""
         case = self._case(tmp_path)
         assert case.run(self.RULES) == 0
         assert not list(tmp_path.glob(".tmp.*"))
@@ -1421,8 +1336,7 @@ class TestLockedTables:
     def test_never_readable(self, tmp_path: Path) -> None:
         """No file that merge writes, even a working file, shows what it merges.
 
-        No person key, which the sites' tables are keyed by, can be read,
-        and no clinical value.
+        This is the person keys that the sites' tables have, and every clinical value.
         """
         case = self._case(tmp_path)
         values = {site: f"CLINICAL_VALUE_{site}" for site in case.sites}
@@ -1457,10 +1371,10 @@ class TestLockedTables:
         capsys: pytest.CaptureFixture[str],
         reading: str,
     ) -> None:
-        """A tables file that changes before either time it is read is refused.
+        """A tables file that changes before either time that it is read is refused.
 
-        Here, another file of the same tables, locked with a file key of its
-        own, replaces it once its seal is open.
+        Here, once its seal is open, another file of the same tables replaces it. That
+        file is locked with a file key of its own.
         """
         case = self._case(tmp_path)
         assert case.run(self.RULES, output="first") == 0
@@ -1482,7 +1396,7 @@ class TestLockedTables:
     def test_other_key(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A tables file locked to another public key is refused, and named."""
+        """A tables file that is locked to another public key is refused, and named."""
         case = self._case(tmp_path)
         write_locked_tables(
             tmp_path / file_name("tables", "site_b"),
@@ -1497,7 +1411,7 @@ class TestLockedTables:
     def test_without_private_key(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Merge stops without the merge agent's private key, and names it."""
+        """Without the merge agent's private key, merge stops, and names it."""
         output = self._refused(
             self._case(tmp_path),
             capsys,
@@ -1511,9 +1425,8 @@ class TestLockedTables:
 class TestRuns:
     """Merge merges the sites' tables only if they come from one run of pprl link.
 
-    Each tables file names its site's linkage file as its input, and that
-    file names every site's hash file. Tables packed with linkage files from
-    different runs of link have person keys that don't join.
+    Person keys from different runs of link do not join. Each tables file names its
+    site's linkage file as its input, and that file names every site's hash file.
     """
 
     def _merge(self, case: MergeCase) -> int:
@@ -1565,11 +1478,6 @@ class TestRuns:
         assert not (tmp_path / "output").exists()
 
 
-# ---------------------------------------------------------------------------
-# The merge of one table, compared with the reference: pprl's earlier merge,
-# which worked one group at a time
-# ---------------------------------------------------------------------------
-
 _SCALE = ["low", "medium", "high"]
 
 
@@ -1588,9 +1496,8 @@ def _random_prefer(rng: np.random.Generator) -> list:
 def _random_rules(rng: np.random.Generator) -> dict:
     """Draw rules for score, date, level and note.
 
-    Two of the columns are ranked, note follows one of them, and
-    level is sometimes dropped. So is date, which still decides the rows for
-    the columns that follow it.
+    Two of the columns have strategies, and note follows one of them. Sometimes level is
+    dropped. So is date, which still decides the rows for the columns that follow it.
     """
     rules: dict[str, dict] = {
         "score": {"prefer": _random_prefer(rng)},
@@ -1608,8 +1515,8 @@ def _random_rules(rng: np.random.Generator) -> dict:
 def _random_table(rng: np.random.Generator, sites: list[str]) -> pd.DataFrame:
     """Draw rows of a table at ``sites``.
 
-    There are few people and visits, so many rows share a primary key, with
-    ties and empty values.
+    There are few people and visits, so many rows have the same primary key, with ties
+    and empty values.
     """
     n = int(rng.integers(20, 300))
 
@@ -1632,7 +1539,7 @@ def _random_table(rng: np.random.Generator, sites: list[str]) -> pd.DataFrame:
 
 
 def _earlier_rules(config: dict) -> dict:
-    """Write a table's merge rules in the form that the earlier merge reads."""
+    """Return a table's merge rules in the form that the reference reads."""
 
     def item(strategy: str | dict) -> dict:
         if isinstance(strategy, str):
@@ -1660,14 +1567,13 @@ def _earlier_rules(config: dict) -> dict:
 
 
 class TestAgainstReference:
-    """Merge compared with the earlier merge, which worked one group at a time."""
+    """Merge, compared with pprl's earlier merge, which worked one group at a time."""
 
     @pytest.mark.parametrize("seed", range(8))
     def test_same_rows(self, seed: int) -> None:
-        """On random tables and rules, merge keeps the same values as the earlier merge.
+        """On random tables and rules, merge keeps the same values as the reference.
 
-        For simple or partitioned tables, every row has the same value as the
-        earlier merge produced, one group at a time.
+        The tables are simple or partitioned.
         """
         rng = np.random.default_rng(seed)
         sites = ["site_a", "site_b", "site_c"][: int(rng.integers(2, 4))]
@@ -1692,11 +1598,6 @@ class TestAgainstReference:
             expected.reset_index(drop=True),
             check_dtype=False,
         )
-
-
-# ---------------------------------------------------------------------------
-# What merge reports it decided, and its checks of its own counts
-# ---------------------------------------------------------------------------
 
 
 def _rows(*rows: tuple[str, ...]) -> pd.DataFrame:
@@ -1724,10 +1625,10 @@ class TestMergeReport:
     """What merge reports about each table."""
 
     def test_counts(self) -> None:
-        """Each column's counts match what merge did.
+        """Each column's counts are what merge did.
 
-        The counts cover merged rows where the sites differed and what decided
-        each, site values not kept, and merged rows with no value.
+        They count the merged rows where the sites differed, and what decided each, the
+        site values that were not kept, and the merged rows with no value.
         """
         df = _rows(
             ("1", "site_a", "5", "2024-01-01", "x"),  # Older date: not kept
@@ -1760,7 +1661,7 @@ class TestMergeReport:
     def test_decided_by_sites(self) -> None:
         """A tie under every strategy is decided by the order of the sites.
 
-        This applies when the values differ, and it is counted that way.
+        If the values differ, it is counted that way.
         """
         df = _rows(
             ("1", "site_a", "5", "2024-01-01", "x"),
@@ -1774,10 +1675,10 @@ class TestMergeReport:
 
     @pytest.mark.parametrize("seed", range(10))
     def test_site_order_decides_only_its_rows(self, seed: int) -> None:
-        """Reversing the sites changes only the rows that their order decided.
+        """If the sites are in reverse, only the rows that their order decided change.
 
-        A ranked column's value changes only in rows counted as decided by the
-        order of the sites.
+        The value of a column with a strategy changes only in rows that were counted as
+        decided by the order of the sites.
         """
         rng = np.random.default_rng(seed)
         table = _random_table(rng, ["site_a", "site_b"]).drop(columns="kind")
@@ -1792,9 +1693,9 @@ class TestMergeReport:
             assert differ <= by_sites, (column, differ, by_sites)
 
     def test_no_lead_value_ranks_every_row(self) -> None:
-        """A group with no lead value still has a winning row.
+        """A group with no value in the lead column still has a winning row.
 
-        The strategy on another column chooses it, and every follower takes
+        The strategy on another column chooses it, and every column that follows takes
         its value from that row. The report counts the merged row.
         """
         df = _rows(
@@ -1809,7 +1710,7 @@ class TestMergeReport:
         assert inconsistency(merged, ["person_id"], report) is None
 
     def test_no_lead_value_ties_go_to_the_first_site(self) -> None:
-        """With nothing else to compare, the first site's row wins."""
+        """If there is nothing else to compare, the first site's row wins."""
         df = _rows(
             ("1", "site_a", "", "", "x"),
             ("1", "site_b", "", "", "y"),
@@ -1819,7 +1720,7 @@ class TestMergeReport:
         assert report[None].columns["score"].no_lead == 1
 
     def test_one_site_keeps_its_row(self) -> None:
-        """A person seen at one site keeps every value, even with no lead value."""
+        """A person at one site keeps every value, even if the lead column is empty."""
         df = _rows(("1", "site_a", "", "2024-01-01", "x"))
         merged, report = merge_table(df, _RULES, ["site_a", "site_b"], "person_id")
         assert merged[["score", "date", "note"]].to_numpy().tolist() == [
@@ -1830,7 +1731,7 @@ class TestMergeReport:
         assert inconsistency(merged, ["person_id"], report) is None
 
     def test_rows_with_a_lead_value_win(self) -> None:
-        """A row with a lead value wins over a row without one.
+        """A row with a value in the lead column wins over a row without one.
 
         The other row's later date does not count.
         """
@@ -1845,7 +1746,7 @@ class TestMergeReport:
         assert report[None].columns["score"].no_lead == 0
 
     def test_no_lead_value_in_partitions_and_dropped_leads(self) -> None:
-        """The same holds in each partition, and for a lead left out of the table."""
+        """The same is so in each partition, and for a lead column that is dropped."""
         df = pd.DataFrame(
             {
                 GROUP_COLUMN: ["1", "1", "1", "1"],
@@ -1887,7 +1788,7 @@ class TestMergeReport:
         ],
     )
     def test_checks(self, check: str, counts: dict) -> None:
-        """Merge's checks of its own counts catch each impossible count."""
+        """Merge's checks of its own counts find each impossible count."""
         counts = dict(counts)  # The parameter is shared by every run of the test.
         rows = {k: counts.pop(k) for k in ("rows_out", "site_twice") if k in counts}
         part = PartCounts(
@@ -1919,10 +1820,10 @@ class TestMergeReport:
         assert not (tmp_path / "output").exists()
 
     def test_logged(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-        """Merge logs the order of the sites and each table's counts.
+        """Merge logs the order of the sites and each table's counts, and shows neither.
 
-        For each table, it logs the rows in and out, and each column's counts
-        across its partitions. It shows none of them.
+        For each table, it logs the rows in and out, and each column's counts across its
+        partitions.
         """
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         for site, study_id, value in (("site_a", "p1", "5"), ("site_b", "p2", "9")):
@@ -1958,17 +1859,11 @@ class TestMergeReport:
         ), logged
 
 
-# ---------------------------------------------------------------------------
-# Merging in buckets of people, against merging in one
-# ---------------------------------------------------------------------------
-
-
 def _at_sites(case: MergeCase, table: pd.DataFrame) -> MergeCase:
-    """Give ``case`` each site's rows of ``table``, and the linkages.
+    """Give ``case`` each site's rows of a random table, and the linkages.
 
-    ``table`` is a random table with rows from every site, written as pack
-    writes them (each person has the same study_id at every site). The
-    linkages cover every person with records at more than one site.
+    Each person has the same study_id at every site. The linkages have every person with
+    records at more than one site.
     """
     for site in case.sites:
         rows = table[table[SITE_COLUMN] == site]
@@ -1997,8 +1892,8 @@ class TestBuckets:
     ) -> None:
         """Merging in buckets of people gives the same table as merging in one bucket.
 
-        With a few rows per bucket, the result matches row for row, in the
-        same order, with the same report.
+        With a few rows in each bucket, the rows, their order and the report are the
+        same.
         """
         rng = np.random.default_rng(seed)
         sites = ["site_a", "site_b"]
@@ -2034,8 +1929,8 @@ class TestBuckets:
 def _polluted(rng: np.random.Generator, table: pd.DataFrame) -> pd.DataFrame:
     """Return ``table`` with a share of values that pprl hash would refuse.
 
-    They are values that merge's strategies can't compare, primary key
-    values left empty, and partition values that no rule names.
+    They are values that merge's strategies cannot compare, primary key values that are
+    empty, and partition values that no rule names.
     """
     bad = {
         "score": ["x", "1,5"],
@@ -2054,10 +1949,10 @@ def _polluted(rng: np.random.Generator, table: pd.DataFrame) -> pd.DataFrame:
 
 
 def _accepted(rows: pd.DataFrame, settings: dict) -> pd.DataFrame:
-    """Keep the ``rows`` that pprl hash accepts, as a site that fixed its export.
+    """Keep the ``rows`` that pprl hash accepts, as a site that fixed its export would.
 
-    A row that lacks what merge needs is left out, and then every row whose
-    primary key another row shares.
+    Leave out a row that lacks what merge needs, and then every row whose primary key
+    another row has.
     """
     bad = pd.Series(data=False, index=rows.index)
     for requirement in _rules.requirements(settings):
@@ -2067,17 +1962,16 @@ def _accepted(rows: pd.DataFrame, settings: dict) -> pd.DataFrame:
 
 
 class TestAcceptedData:
-    """Whatever pprl hash accepts at every site, merge merges."""
+    """Merge merges whatever pprl hash accepts at every site."""
 
     @pytest.mark.parametrize("seed", range(8))
     def test_accepted_rows_merge(self, tmp_path: Path, seed: int) -> None:
         """Rows that pass every check of pprl hash, at every site, merge.
 
-        Each site's rows are drawn with values that merge can't compare,
-        empty and repeated primary keys, and partition values that no rule
-        names. Each site keeps the rows that pprl hash accepts, which pass
-        every check that it and pprl pack make. Merge refuses none of them,
-        whatever the merge rules.
+        Each site's rows are drawn with values that merge cannot compare, empty and
+        repeated primary keys, and partition values that no rule names. Each site keeps
+        the rows that pprl hash accepts. Merge refuses none of them, whatever the merge
+        rules are.
         """
         rng = np.random.default_rng(seed)
         sites = ["site_a", "site_b", "site_c"]
@@ -2093,11 +1987,12 @@ class TestAcceptedData:
                 "partitions": {k: {"columns": _random_rules(rng)} for k in "abc"},
             }
         settings = _project.site_tables({"visits": config | {"keep": []}})["visits"]
+        no_keys = _rules.keys_from({}.__getitem__)  # No rule looks in another table
         accepted = []
         for site in sites:
             rows = drawn[drawn[SITE_COLUMN] == site].drop(columns=SITE_COLUMN)
             rows = _accepted(rows.rename(columns={GROUP_COLUMN: "person_id"}), settings)
-            assert _rules.violations(settings, rows, lambda *_: None) == 0, site
+            assert _rules.violations(settings, rows, no_keys) == 0, site
             accepted.append(
                 rows.rename(columns={"person_id": GROUP_COLUMN}).assign(
                     **{SITE_COLUMN: site}

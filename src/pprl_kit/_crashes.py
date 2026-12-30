@@ -1,17 +1,12 @@
-"""Describe a crash by where it happened, never by its data.
+"""Describe a crash by where it happened, and never by its data.
 
-``describe`` turns an exception into a ``Crash``: the kind of each error
-involved, and the places in code it passed through. A place is a module, a
-line and a function, so it names no folder on the computer. An exception's
-text and the variables' values are always left out, because they can quote
-data (such as a value from a patient file).
+A crash is described by the kind of each error and the places in the code that it passed
+through. A place is a module, a line and a function, so it names no folder on the
+computer. An exception's text and the values of variables are always left out, because
+they can quote data, such as a value from a patient file.
 
-A crash inside a worker process is described in that process, where its
-places are known, and sent to the main process as a ``WorkerCrashError``.
-
-``incident_code`` gives a crash a short code for the user to quote. The same
-fault has the same code on every computer, so reports can be matched without
-comparing logs.
+A crash in a worker process is described there, where its places are known, and sent to
+the main process as a ``WorkerCrashError``.
 """
 
 import errno
@@ -28,16 +23,16 @@ from ._shared import PACKAGE, RELEASE, is_disk_full
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-# The module that runs tasks in worker processes. Its places are left out of
-# a crash's code, so that a fault has the same code in any process.
+# This module runs tasks in worker processes. Its places are left out of a crash's code,
+# so that a fault has the same code in any process.
 _WORKERS = f"{PACKAGE}._workers"
-# The letters and digits of a code: none that is easily taken for another.
+# These leave out the letters that look like other letters or digits.
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _CODE_LENGTH = 8
 
 
 class Cause(Enum):
-    """What stopped a run, where that is known and is no fault in pprl."""
+    """What stopped a run, if it is known and is no fault in pprl."""
 
     DISK_FULL = auto()
     OUT_OF_MEMORY = auto()
@@ -61,8 +56,8 @@ class Place(NamedTuple):
 class Raised:
     """One error: its kind, and the places it passed through, outermost first.
 
-    The places are every one in pprl's code, and the innermost one outside
-    it (in a library) if the error was raised there.
+    The places are those in pprl's code, and the place where the error was raised, even
+    if that is in a library.
     """
 
     kind: str
@@ -71,7 +66,7 @@ class Raised:
 
 @dataclass(frozen=True)
 class Crash:
-    """An error, followed by those being handled when it was raised."""
+    """An error, and then those that were being handled when it was raised."""
 
     raised: tuple[Raised, ...]
     cause: Cause | None = None
@@ -83,10 +78,7 @@ class Crash:
 
     @property
     def place(self) -> Place:
-        """The innermost place in pprl's code that the error passed through.
-
-        A place in a library means little without it.
-        """
+        """The innermost place in pprl's code that the error passed through."""
         places = self.raised[0].places
         return next((p for p in reversed(places) if p.ours), places[-1])
 
@@ -102,7 +94,7 @@ class WorkerCrashError(Exception):
 
 
 def describe(error: BaseException) -> Crash:
-    """Describe ``error``, which has been caught.
+    """Describe ``error``, which was caught.
 
     >>> try:
     ...     {}["key"]
@@ -116,7 +108,7 @@ def describe(error: BaseException) -> Crash:
     for one in _chain(error):
         places = _places(one)
         if isinstance(one, WorkerCrashError):
-            # Join the places that led to the worker and those inside it.
+            # Join the places that led to the worker to those inside it.
             first, *rest = one.crash.raised
             before = tuple(p for p in places if p.ours)
             raised += [replace(first, places=before + first.places), *rest]
@@ -168,10 +160,10 @@ def _kind(error: BaseException) -> str:
 
 
 def _places(error: BaseException) -> tuple[Place, ...]:
-    """List the places that ``error`` passed through (see Raised).
+    """List the places that ``error`` passed through, as Raised holds them.
 
-    A place that repeats, as in a function that calls itself without end, is
-    listed once, where it came last.
+    A place that repeats, as in a function that calls itself without end, is listed
+    once, where it came last.
     """
     places = [
         Place(
@@ -186,14 +178,14 @@ def _places(error: BaseException) -> tuple[Place, ...]:
 
 
 def incident_code(crash: Crash) -> str:
-    """Return the code that identifies ``crash``, such as "7K3F-9QMX".
+    """Return a short code for ``crash`` that the user can quote, such as "7K3F-9QMX".
 
-    It is a hash of this release, the kind of each error, and the places each
-    passed through in pprl's code: the functions, and the innermost line. So
-    the code says nothing about the data. Places in libraries are left out,
-    since they vary with the libraries' versions, and so are the lines that
-    led to the innermost place, since they vary with where the work runs (in
-    this process or a worker).
+    The same fault has the same code on every computer. The code is a hash of this
+    release, the kind of each error, and the functions that each passed through in
+    pprl's code, with the innermost line. So it says nothing about the data.
+
+    Places in libraries are left out, because they vary with the libraries' versions.
+    The other lines are left out, because they vary with the process that does the work.
 
     >>> crash = Crash((Raised("ValueError", (Place("pprl_kit._hash", 9, "f"),)),))
     >>> len(incident_code(crash)), incident_code(crash) == incident_code(crash)

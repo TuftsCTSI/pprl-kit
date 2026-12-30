@@ -16,7 +16,7 @@ import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
-from pprl_kit._io import for_reading, read_text, write_text
+from pprl_kit._io import for_reading, load_yaml, read_text, write_text
 from pprl_kit._platforms import PLATFORMS
 from pprl_kit._shipped import shipped
 from tests import import_layers, message_catalog, pins
@@ -30,11 +30,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-# The places where pprl's code may show text without going through the UI
-# module (which logs everything): the help text (pprl on its own, which is not
-# logged), the stream setup, the line shown while pprl starts (never logged),
-# Ctrl+C while pprl starts, before the UI module can be imported and before any
-# log is open, and the progress bar's frames, which are never logged.
+# The places where pprl's code may show text without the UI module, which logs
+# everything. These are the help text (pprl on its own, which is not logged), the stream
+# setup, the line shown while pprl starts, Ctrl+C before the UI module can be imported
+# and before any log is open, and the progress bar's frames.
 OUTPUT_ALLOWED = {
     ("cli.py", "_parse_and_run", "print"),
     ("_progress.py", "__init__", "sys.stdout"),
@@ -49,9 +48,9 @@ OUTPUT_ALLOWED = {
 
 
 def _output(node: ast.AST) -> str | None:
-    """Name the kind of output that ``node`` produces.
+    """Return the kind of output that ``node`` produces, or None.
 
-    Return "print", "sys.stdout" (or another stream), "logging", or None.
+    This is "print", "sys.stdout" (or another stream) or "logging".
     """
     if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "print":
         return "print"
@@ -73,10 +72,10 @@ def _output(node: ast.AST) -> str | None:
 
 
 def output_bypassing_ui() -> list[str]:
-    """Find every place in pprl, outside the UI module, that shows output itself.
+    """List every place in pprl, outside the UI module, that shows output itself.
 
-    That means printing, using sys.stdout or sys.stderr, or using logging.
-    Each is reported as "file:line: what (in function)".
+    This is each use of print, sys.stdout, sys.stderr or logging, as "file:line: what
+    (in function)".
     """
     problems = []
     for path in python_files("src/pprl_kit"):
@@ -99,12 +98,9 @@ def output_bypassing_ui() -> list[str]:
     return problems
 
 
-# By default, Python reads and writes text in the computer's own encoding
-# (cp1252 on Windows), but pprl's files, code and docs are UTF-8. So only
-# these helpers may read or write text, and each uses UTF-8: read_text,
-# write_text, for_reading, for_writing, for_appending and read_strings_csv
-# (for a CSV file pprl wrote) in pprl's I/O module, and run_text in the tests'
-# commands module (for a command's output).
+# By default, Python reads and writes text in the computer's own encoding (cp1252 on
+# Windows), but pprl's files, code and docs are UTF-8. So only these functions may read
+# or write text, or others through them. Each uses UTF-8.
 _TEXT_HELPERS = {
     "src/pprl_kit/_io.py": {
         "for_reading",
@@ -117,10 +113,9 @@ _TEXT_HELPERS = {
 
 
 def text_io_outside_helpers() -> list[str]:
-    """Find every call in pprl or the tests that reads or writes text itself.
+    """List every call in pprl or the tests that reads or writes text itself.
 
-    Calls through the helpers above are allowed. Each problem is reported as
-    "file:line: call".
+    Calls through the helpers above are allowed. Each problem is "file:line: call".
     """
     problems = []
     for path in python_files("src/pprl_kit", "tools", "tests"):
@@ -158,8 +153,8 @@ _FILE_CHANGES = {
     *("copyfile", "copytree", "write_text", "write_bytes", "mkstemp", "mkdtemp"),
     *("TemporaryDirectory", "TemporaryFile", "NamedTemporaryFile"),
 }
-# The objects that have a method of the same name as one of these calls but are
-# not files: text, dates, tables, lists and shared memory.
+# The objects that are not files, but have a method with the same name as one of these
+# calls: text, dates, tables, lists and shared memory.
 _NOT_FILES = {
     ("_link.py", "memory.unlink"),
     ("sweep.py", "patient_rows[id_column].rename"),
@@ -167,10 +162,10 @@ _NOT_FILES = {
 
 
 def file_changes_outside_io() -> list[str]:
-    """Find every call in pprl, outside its I/O module, that changes files itself.
+    """List every call in pprl, outside its I/O module, that changes files itself.
 
-    That module keeps every change inside the workspace. Each problem is
-    reported as "file:line: call".
+    That module keeps every change inside the workspace. Each problem is "file:line:
+    call".
     """
     problems = []
     for path in python_files("src/pprl_kit", "tools"):
@@ -184,12 +179,11 @@ def file_changes_outside_io() -> list[str]:
 
 
 def zips_outside_paired() -> list[str]:
-    """Find every zip in pprl and its tools, outside paired.
+    """List every zip in pprl and its tools, except the one in ``paired``.
 
-    Lists are paired through paired, which refuses lists of different
-    lengths, where zip would stop at the shortest without a word. The code
-    copied from other projects, in derived folders, is left as it is. Each
-    problem is reported as "file:line: call".
+    ``paired`` refuses lists of different lengths. zip would stop at the shortest, and
+    say nothing. The code copied from other projects, in derived folders, does not
+    count. Each problem is "file:line: call".
     """
     problems = []
     for path in python_files("src/pprl_kit", "tools"):
@@ -210,8 +204,7 @@ def zips_outside_paired() -> list[str]:
 def _changes_files(node: ast.Call, module: str) -> bool:
     """Tell whether a call in ``module`` changes a file or folder itself.
 
-    A method named rename or replace counts only with the one argument that
-    a Path's takes.
+    A method named rename or replace counts only with one argument, as a Path's has.
     """
     if not isinstance(node.func, ast.Attribute):
         return False
@@ -230,7 +223,7 @@ def _changes_files(node: ast.Call, module: str) -> bool:
 
 
 def _outside_functions(node: ast.AST) -> Iterator[ast.AST]:
-    """Walk ``node`` and the nodes inside it, skipping functions defined inside it.
+    """Walk ``node`` and the nodes inside it, but not the functions defined inside it.
 
     Each function is checked separately.
     """
@@ -244,11 +237,15 @@ def _outside_functions(node: ast.AST) -> Iterator[ast.AST]:
 def _handles_text(node: ast.Call, handles: set[str]) -> bool:
     """Tell whether a call reads or writes text.
 
-    These calls count: a Path's read_text or write_text; open (built-in or
-    a Path's) in a text mode; a command run with its output as text; and
-    pandas reading or writing a CSV file by its name. pandas using a handle
-    in ``handles`` does not count. Those are handles the function opened
-    with ``with``, and their open call is checked separately.
+    These calls count:
+
+    - A Path's read_text or write_text.
+    - open, built-in or a Path's, in a text mode.
+    - A command that is run with its output as text.
+    - pandas, if it reads or writes a CSV file by its name.
+
+    pandas does not count if it uses one of ``handles``. The function opened these with
+    ``with``, and that open call is checked separately.
     """
     keywords = {k.arg: k.value for k in node.keywords}
     if None in keywords:
@@ -259,17 +256,17 @@ def _handles_text(node: ast.Call, handles: set[str]) -> bool:
     func = node.func
     name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
     if name in ("to_csv", "read_csv"):
-        # to_csv() with no file returns the text. Given a file name, pandas
-        # opens the file itself, out of the helpers' sight (and to_csv writes
-        # the computer's own line endings).
+        # to_csv() with no file returns the text. With a file name, pandas opens the
+        # file itself, where the helpers cannot act (and to_csv writes the computer's
+        # own line endings).
         file = node.args[0] if node.args else None
         file = keywords.get("path_or_buf", keywords.get("filepath_or_buffer", file))
         return file is not None and not (
             isinstance(file, ast.Name) and file.id in handles
         )
     if name in ("read_text", "write_text"):
-        # Only a Path's method counts: not pprl's own helper (a plain name),
-        # and not a Distribution's read_text, which takes a file name.
+        # Only a Path's method counts. pprl's own helper is a plain name, and a
+        # Distribution's read_text takes a file name.
         return isinstance(func, ast.Attribute) and (
             name == "write_text" or not node.args
         )
@@ -283,17 +280,17 @@ def _handles_text(node: ast.Call, handles: set[str]) -> bool:
 
 
 def _tracked_files() -> list[str]:
-    """List every file git tracks, as a path from the repository's root."""
+    """List every file that git tracks, as a path from the repository's root."""
     result = run_text(["git", "ls-files"], cwd=SOURCE_ROOT, capture_output=True)
     return sorted(
         name for name in result.stdout.splitlines() if (SOURCE_ROOT / name).is_file()
     )
 
 
-# The tracked text files that the whitespace check leaves alone: Python (ruff
-# format checks it, and a string in it may hold any whitespace on purpose),
-# CSV data, the stored outputs (pprl wrote them, and they must match what it
-# writes), and the OMOP CDM files (copied unchanged from their source).
+# The tracked text files that the whitespace check leaves out: Python (ruff format
+# checks it, and a string in it may have any whitespace on purpose), CSV data, the
+# stored outputs (they must be what pprl writes), and the OMOP CDM files (copied
+# unchanged from their source).
 _WHITESPACE_SKIPPED = (
     "*.py",
     "*.csv",
@@ -306,12 +303,12 @@ _TABS_ALLOWED = ("Makefile",)
 
 
 def text_layout_problems() -> list[str]:
-    r"""Find whitespace and encoding faults in the tracked text files.
+    """List the whitespace and encoding faults in the tracked text files.
 
-    Each file must be UTF-8 without a byte order mark, have \n line endings,
-    no trailing spaces or tabs, no tabs at all (but in _TABS_ALLOWED), and end
-    with a single \n (an empty file is allowed). Each problem is reported as
-    "file:line: fault", or "file: fault" for the whole file.
+    Each file must be UTF-8 without a byte order mark, and have LF line endings. It must
+    have no spaces at the end of a line, and no tabs, except in _TABS_ALLOWED. It must
+    end with a single newline, unless it is empty. Each problem is "file:line: fault",
+    or "file: fault" for the whole file.
     """
     problems = []
     for name in _tracked_files():
@@ -328,7 +325,7 @@ def text_layout_problems() -> list[str]:
 
 
 def _layout_faults(name: str, text: str) -> Iterator[str]:
-    """Report the faults in ``text``, the contents of the file ``name``.
+    """Give each fault in ``text``, which is all of the file ``name``.
 
     ``text`` was read with its line endings unchanged.
     """
@@ -350,17 +347,17 @@ def _layout_faults(name: str, text: str) -> Iterator[str]:
 
 # A step's action, as a workflow names it: "uses: owner/repo@ref # comment".
 _USES = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<action>[^\s#]+)\s*(?:#\s*(?P<note>.*))?$")
-# A full commit SHA, which (unlike a tag or branch) its owner cannot move.
+# A full commit SHA. Its owner cannot move it, unlike a tag or a branch.
 _COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 def unpinned_actions() -> list[str]:
-    """Find every action the workflows use without pinning it to one commit.
+    """List every action that the workflows use without pinning it to one commit.
 
-    An action from another repository must name a full commit SHA, followed by
-    a comment giving the version it is (``@<sha> # v1.2.3``), so that a moved
-    tag cannot change what CI runs. An action in this repository (``./``) is
-    allowed. Each problem is reported as "file:line: action".
+    An action from another repository must name a full commit SHA, and its version in a
+    comment (``@<sha> # v1.2.3``). So a tag that is moved or hijacked cannot change what
+    CI runs. An action in this repository (``./``) is allowed. Each problem is
+    "file:line: action".
     """
     problems = []
     workflows = [
@@ -384,10 +381,9 @@ def unpinned_actions() -> list[str]:
 
 
 def _terminal_fixtures() -> set[str]:
-    """Name the stored terminal outputs the tests compare with.
+    """Return the names of the stored terminal outputs that the tests compare with.
 
-    Each is the last argument, a string, of a call to
-    assert_terminal_output_matches, and is stored as expected/<name>.txt.
+    Each is the last argument, a string, of a call to assert_terminal_output_matches.
     """
     names = set()
     for path in python_files("tests"):
@@ -403,13 +399,12 @@ def _terminal_fixtures() -> set[str]:
 
 
 def fixture_problems() -> list[str]:
-    """Find the stored outputs no test compares with, and those missing.
+    """List the stored outputs that no test compares with, and those that are missing.
 
-    Each tracked file in tests/expected belongs to one stored output: a file
-    at the top, or a folder in synth/ or examples/ (the test that compares a
-    folder checks that it holds exactly the files it should). The outputs
-    the tests use come from the same names the tests use: the
-    reliability cases, the example scenarios, and the terminal outputs.
+    Each tracked file in tests/expected belongs to one stored output: a file at the top,
+    or a folder in synth/ or examples/. The test that compares a folder checks that it
+    has exactly the files that it should. The names of the outputs come from the tests
+    themselves.
     """
     used = {
         "same_hashes.csv",
@@ -433,7 +428,7 @@ def fixture_problems() -> list[str]:
 
 
 class _Collector:
-    """Pytest plugin that keeps the collected test items."""
+    """A pytest plugin that keeps the tests that were collected."""
 
     def __init__(self) -> None:
         self.items = []
@@ -444,7 +439,7 @@ class _Collector:
 
 @functools.cache
 def _collect_suite() -> list[pytest.Item]:
-    """Collect every test in the suite, whatever subset is being run."""
+    """Collect every test in the suite, even if only some of them are run."""
     collector = _Collector()
     with redirect_stdout(io.StringIO()):
         pytest.main(
@@ -462,19 +457,46 @@ def _collect_suite() -> list[pytest.Item]:
     return collector.items
 
 
+def commitment_problems(commitments: list[dict], tests: set[str]) -> list[str]:
+    """List every commitment that is incomplete, or that names no test in ``tests``.
+
+    >>> whole = {"name": "A", "claim": "It holds.", "assumes": [], "tests": ["t"]}
+    >>> commitment_problems([whole], {"t"})
+    []
+    >>> commitment_problems([whole | {"tests": []}, whole | {"tests": ["u"]}], {"t"})
+    ['A: it names no test', 'A: there is no test u']
+    >>> commitment_problems([{"name": "A", "tests": ["t"]}], {"t"})
+    ['A: it must give name, claim, assumes and tests']
+    """
+    problems = []
+    for entry in commitments:
+        name = entry.get("name")
+        if set(entry) != {"name", "claim", "assumes", "tests"}:
+            problems.append(f"{name}: it must give name, claim, assumes and tests")
+            continue
+        if not entry["tests"]:
+            problems.append(f"{name}: it names no test")
+        problems += [
+            f"{name}: there is no test {test}"
+            for test in entry["tests"]
+            if test not in tests
+        ]
+    return problems
+
+
 # Marks a walkthrough block of copy commands, run from build/walkthrough.
 TRANSFER = "<transfer>"
-# A walkthrough block's first line, naming the folder its commands run in:
-# build/walkthrough itself, or a workspace in it
+# A walkthrough block's first line, which names the folder that its commands run in:
+# build/walkthrough itself, or a workspace in it.
 _RUN_IN = re.compile(r"# run in walkthrough(?:/(\w+))?")
-# The command that runs a developer tool from build/walkthrough, in the clone
+# The command that runs a developer tool from build/walkthrough, in the clone.
 _TOOL = ["uv", "run", "--directory", "../..", "python", "-m"]
 
 
 def _walkthrough_command(line: str, where: str, root: Path) -> None:
-    """Run one pprl command from the walkthrough, as its reader would.
+    """Run one pprl command from the walkthrough in ``where``, as its reader would.
 
-    Run pprl in ``where``, typing yes when pprl destroy asks.
+    Type yes when pprl destroy asks.
     """
     words = shlex.split(line)
     assert words[0] == "pprl", line
@@ -485,15 +507,12 @@ def _walkthrough_command(line: str, where: str, root: Path) -> None:
 
 
 def _walkthrough_transfer(line: str, root: Path) -> None:
-    """Carry out one copy command from the walkthrough, in ``root``.
+    """Do one copy command from the walkthrough, in ``root``.
 
-    The commands are ``cp`` and ``mkdir``, done here with shutil and pathlib
-    rather than a shell, so the test runs on every platform. A ``cp`` names
-    only the folder it copies into, ending in ``/``, so that each file keeps
-    its name; the folder must exist, as ``cp`` requires. A ``*`` in a ``cp``
-    source matches the files it names, which are all copied into the folder.
-    No file is deleted by hand: only ``pprl destroy`` deletes a workspace's
-    files.
+    The commands are ``cp`` and ``mkdir``. shutil and pathlib do them here, and not a
+    shell, so the test runs on every platform. A ``cp`` names only the folder that it
+    copies into, so that each file keeps its name. No file is deleted by hand: only
+    ``pprl destroy`` deletes a workspace's files.
     """
     command, *paths = shlex.split(line)
     assert all(not p.startswith("-") for p in paths), f"No options: {line!r}"
@@ -529,10 +548,10 @@ def _walkthrough_tool(line: str, root: Path) -> None:
 
 
 def _walkthrough_run(line: str, where: str, root: Path) -> str:
-    """Run one line of a walkthrough block: a copy, a tool, or pprl in ``where``.
+    """Run one line of a walkthrough block, and return its kind.
 
-    Copies and developer tools run from build/walkthrough. Return the kind of
-    line, ``TRANSFER``, ``"tool"`` or ``"pprl"``.
+    It is a copy (``TRANSFER``), a developer tool ("tool"), or pprl in ``where``
+    ("pprl"). Copies and developer tools run from build/walkthrough.
     """
     if where == TRANSFER and line.startswith("uv "):
         _walkthrough_tool(line, root)
@@ -545,9 +564,9 @@ def _walkthrough_run(line: str, where: str, root: Path) -> str:
 
 
 def _assert_own_receipts_alone(root: Path) -> None:
-    """Every folder in ``root`` is a destroyed workspace, holding its own receipt.
+    """Check that every folder in ``root`` has only its own workspace's receipt.
 
-    The receipts the coordinator received are gone too: its own destroy
+    The receipts that the coordinator received are gone too, because pprl destroy
     deleted them.
     """
     owners = ["coordinator", "link", "merge", "recipient", "site_a", "site_b"]
@@ -567,36 +586,26 @@ class TestMaintainability:
     """Checks of the code itself: its layout and conventions."""
 
     def test_text_files_tidy(self) -> None:
-        r"""The tracked text files that ruff does not format are tidy.
-
-        Each is UTF-8 with no byte order mark, has \n line endings, no
-        trailing whitespace and no tabs (but in _TABS_ALLOWED), and ends with
-        one newline. Python, CSV data, stored outputs and the OMOP CDM files
-        are left out (see _WHITESPACE_SKIPPED).
-        """
+        """The tracked text files that ruff does not format have no layout faults."""
         problems = text_layout_problems()
         assert not problems, "Untidy text files:\n" + "\n".join(
             f"  {problem}" for problem in problems
         )
 
     def test_actions_pinned(self) -> None:
-        """Every GitHub Action the workflows use is pinned to one commit.
-
-        Each names a full commit SHA and, in a comment, the version that commit
-        is, so that a moved or hijacked tag cannot change what CI runs.
-        """
+        """Every GitHub Action that the workflows use is pinned to one commit."""
         problems = unpinned_actions()
         assert not problems, "Actions not pinned to a commit:\n" + "\n".join(
             f"  {problem}" for problem in problems
         )
 
     def test_fixtures_all_used(self) -> None:
-        """Every stored output in tests/expected is one a test compares with.
+        """Every stored output in tests/expected is one that a test compares with.
 
-        So a stored output is not left behind when its test is renamed or
-        removed (UPDATE_FIXTURES=1 rewrites outputs, but deletes only the
-        files inside a folder it rewrites). Equally, every output a test
-        compares with is stored and tracked by git.
+        So no stored output is left when its test is renamed or removed.
+        UPDATE_FIXTURES=1 writes outputs again, but deletes only files inside a folder
+        that it writes. Every output that a test compares with is also stored, and git
+        tracks it.
         """
         problems = fixture_problems()
         assert not problems, "Stored outputs out of step with the tests:\n" + (
@@ -614,10 +623,20 @@ class TestMaintainability:
             f"  {node}" for node in missing
         )
 
-    def test_messages_only_in_catalog(self) -> None:
-        """Every message a user can see is written in the message catalog.
+    def test_commitments_have_tests(self) -> None:
+        """Every security commitment names the tests that check it."""
+        contents = load_yaml(TEST_DIR / "commitments.yml")
+        assert isinstance(contents, dict)
+        tests = {item.nodeid.partition("[")[0] for item in _collect_suite()}
+        problems = commitment_problems(contents["commitments"], tests)
+        assert not problems, "Problems in tests/commitments.yml:\n" + "\n".join(
+            f"  {problem}" for problem in problems
+        )
 
-        This way all of them can be reviewed in one place.
+    def test_messages_only_in_catalog(self) -> None:
+        """Every message that a user can see is in the message catalog.
+
+        So all of them can be reviewed in one place.
         """
         found = message_catalog.literal_messages()
         assert not found, (
@@ -628,8 +647,8 @@ class TestMaintainability:
     def test_wording_only_in_catalog(self) -> None:
         """Every text that reads as wording is in the message catalog.
 
-        New wording anywhere else fails until it is moved there, or the
-        conventions are changed to allow it.
+        New wording anywhere else fails until it is moved there, or the conventions are
+        changed to allow it.
         """
         problems = message_catalog.wording_problems(
             import_layers.conventions("wording"), import_layers.sources()
@@ -649,9 +668,7 @@ class TestMaintainability:
     def test_output_only_through_ui(self) -> None:
         """Pprl's own code shows output only through the UI module.
 
-        This way everything shown is logged. There is no print, no writing to
-        sys.stdout or sys.stderr, and no logging, except in the places listed
-        in OUTPUT_ALLOWED.
+        So everything that is shown is logged, except in the places in OUTPUT_ALLOWED.
         """
         problems = output_bypassing_ui()
         assert not problems, "Output that bypasses _ui.py (and the log):\n" + (
@@ -659,11 +676,9 @@ class TestMaintainability:
         )
 
     def test_text_through_helpers(self) -> None:
-        """Every text file pprl and the tests read or write is UTF-8.
+        """Every text file that pprl and the tests read or write is UTF-8.
 
-        This holds whatever the computer's own encoding is (cp1252 on
-        Windows). All text goes through the helpers listed in _TEXT_HELPERS,
-        and a command's output goes through run_text.
+        This is so whatever the computer's own encoding is (cp1252 on Windows).
         """
         problems = text_io_outside_helpers()
         assert not problems, "Text read or written outside the helpers:\n" + (
@@ -683,8 +698,8 @@ class TestMaintainability:
     def test_imports_follow_layers(self) -> None:
         """Every module is in one layer, and imports only what its layer may.
 
-        A new module, or an import that the layers do not allow, fails until
-        the conventions are changed to allow it.
+        A new module, or an import that the layers do not allow, fails until the
+        conventions are changed to allow it.
         """
         problems = import_layers.problems(
             import_layers.conventions("imports"), import_layers.sources()
@@ -695,10 +710,7 @@ class TestMaintainability:
         )
 
     def test_zips_through_paired(self) -> None:
-        """Every list that pprl pairs with another goes through paired.
-
-        There is no zip, which would stop at the shortest list.
-        """
+        """Every list that pprl pairs with another goes through ``paired``."""
         problems = zips_outside_paired()
         assert not problems, "Lists zipped outside paired:\n" + (
             "\n".join(f"  {problem}" for problem in problems)
@@ -707,7 +719,7 @@ class TestMaintainability:
     def test_wheel_check_without_dev_packages(self) -> None:
         """The wheel check imports none of the development packages.
 
-        CI runs it without them, including without pytest.
+        CI runs it without them, and so without pytest.
         """
         result = run_text(
             [
@@ -727,10 +739,10 @@ class TestMaintainability:
         )
 
     def test_walkthrough_runs(self, tmp_path: Path) -> None:
-        """Every step of the walkthrough works as written.
+        """Every step of the walkthrough works as it is written.
 
-        This covers everything from the coordinator's first command to the
-        last workspace being destroyed.
+        This is everything from the coordinator's first command until the last workspace
+        is destroyed.
         """
         root = tmp_path / "walkthrough"  # The walkthrough's build/walkthrough folder
         root.mkdir()
@@ -765,13 +777,13 @@ class TestMaintainability:
         _assert_own_receipts_alone(root)
 
 
-# The libraries that take most of pprl's import time. Only the commands on
-# data and on the project need them.
+# The libraries that take most of pprl's import time. Only the commands on data and on
+# the project need them.
 HEAVY_LIBRARIES = ("pandas", "numpy")
 # The marker before the list of heavy libraries that _STARTUP_SCRIPT prints.
 _LOADED = "LOADED:"
-# Runs pprl's command line, then prints the heavy libraries it loaded, after
-# _LOADED, on the last line of its output.
+# Run pprl's command line, then print the heavy libraries that it loaded, after _LOADED,
+# on the last line of its output.
 _STARTUP_SCRIPT = """
 import sys
 from pprl_kit import cli
@@ -786,9 +798,9 @@ print({marker!r} + ",".join(loaded))
 
 
 def _heavy_loaded(folder: Path, argv: list[str]) -> list[str]:
-    """Run pprl with ``argv`` in a fresh Python process, in ``folder``.
+    """Return the heavy libraries that pprl with ``argv`` loads.
 
-    Return the heavy libraries loaded once it has finished.
+    It runs in a new Python process, in ``folder``.
     """
     script = _STARTUP_SCRIPT.format(heavy=HEAVY_LIBRARIES, marker=_LOADED)
     result = run_text(
@@ -824,7 +836,7 @@ class TestStartup:
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
 def test_pins_match_the_lock() -> None:
-    """The wheel pins every package to exactly the version uv.lock has."""
+    """The wheel pins every package to exactly the version in uv.lock."""
     locked = pins.locked()
     assert pins.pinned() == locked, "Run `uv run --frozen python -m tests.pins`"
     names = {re.split(r"[=<>!~ ;\[]", pin, maxsplit=1)[0].lower() for pin in locked}
@@ -835,15 +847,14 @@ def test_pins_match_the_lock() -> None:
         )
 
 
-# The environment markers that pick the pins of each platform pprl installs
-# on (see _platforms.PLATFORMS).
+# The environment markers that choose the pins of each platform that pprl installs on.
 MARKERS = {
     "Windows on x64": ("win32", "AMD64"),
     "macOS on Apple silicon": ("darwin", "arm64"),
     "Linux on x64": ("linux", "x86_64"),
     "Linux on ARM64": ("linux", "aarch64"),
 }
-# The older names of manylinux tags, by the glibc version they stand for.
+# The older names of manylinux tags, by their glibc version.
 _LEGACY_MANYLINUX = {"manylinux1": "manylinux_2_5", "manylinux2010": "manylinux_2_12"}
 _LEGACY_MANYLINUX["manylinux2014"] = "manylinux_2_17"
 _VERSIONED = re.compile(r"(macosx|manylinux)_(\d+)_(\d+)_(\w+)")
@@ -906,12 +917,11 @@ def _runs_here(wheel: str) -> bool:
 
 
 def test_platforms_have_wheels() -> None:
-    """Every package pprl runs with has a wheel for each platform pprl supports.
+    """Every package that pprl runs with has a wheel for each supported platform.
 
-    On each platform, each pin that its environment markers select must have
-    a wheel in uv.lock that runs on every computer pprl's wheel installs on
-    there (see _platforms). A package with no such wheel would be built from
-    its source there, which fails during installation.
+    On each platform, the environment markers choose the pins. uv.lock must have a wheel
+    for each pin that runs on every computer that pprl's wheel installs on. Without one,
+    the package would be built from its source, and the installation would fail.
     """
     assert set(MARKERS) == set(PLATFORMS), "Give each platform its markers"
     lock = tomllib.loads(read_text(pins.LOCK))
@@ -946,8 +956,8 @@ def test_platforms_have_wheels() -> None:
 def test_package_files_ship() -> None:
     """The wheel ships every file of pprl's package that git tracks.
 
-    pprl's code fingerprint covers only the files the wheel ships, so a file
-    pprl needs but doesn't ship would be missing from both.
+    pprl's code fingerprint covers only the files that the wheel ships. So if a file
+    that pprl needs were not shipped, the fingerprint would not show it.
     """
     package = SOURCE_ROOT / "src" / "pprl_kit"
     prefix = package.relative_to(SOURCE_ROOT).as_posix() + "/"
@@ -959,7 +969,7 @@ def test_package_files_ship() -> None:
 
 @pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
 def test_lock_current() -> None:
-    """uv.lock is up to date with pyproject.toml, checked without network access."""
+    """uv.lock is up to date with pyproject.toml. The check uses no network."""
     result = run_text(
         ["uv", "lock", "--check", "--offline"],
         cwd=SOURCE_ROOT,

@@ -1,7 +1,4 @@
-"""Write text for Typst documents, and compile them to PDF files.
-
-A document is put together from the templates in TEMPLATES, in Typst's markup.
-"""
+"""Write text for Typst documents, and compile them to PDF files."""
 
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,12 +9,12 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 TEMPLATES = Path(__file__).parent / "templates"
-# The PDF standard that every PDF file meets: PDF/A-3b, for archiving.
+# PDF/A-3b, a standard for archiving.
 PDF_STANDARD = "a-3b"
 
 
 def literal(value: object) -> str:
-    r"""Write a value as a Typst string, such as a command for a template to show.
+    r"""Write a value as a Typst string.
 
     >>> print(literal('rm -r "$(uv tool dir)"'))
     "rm -r \"$(uv tool dir)\""
@@ -28,9 +25,8 @@ def literal(value: object) -> str:
 def pdf(source: str, generated: datetime) -> bytes:
     """Compile a Typst document to PDF/A.
 
-    Only the fonts built into Typst are used, and the PDF is dated
-    ``generated``, to the second, so the same document always gives the
-    same bytes.
+    The PDF is dated ``generated``, to the second, and uses only the fonts built into
+    Typst. So the same document always gives the same bytes.
     """
     return typst.compile(
         source.encode(),

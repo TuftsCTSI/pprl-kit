@@ -1,28 +1,14 @@
 """Check `people`, project.yml's list of participants, and say who holds what.
 
-Each entry is one participant: their name, their email address, and what
-they hold. A participant holds a ``role`` (the coordinator, link, merge or
-recipient) or a ``site``, whose participant they are:
+Each entry gives a participant's name and email address, with a ``role``, a
+``site`` or both. ``role`` may be a list.
 
-    people:
-      - {name: Jo Example, email: jo@example.org, role: coordinator}
-      - {name: Ana Example, email: ana@example.org, site: site_a}
-      - {name: Lee Example, email: lee@example.org, role: link}
+A person with more than one role holds a combination. pprl allows only the
+combinations in COMBINATIONS, and only with `waive_role_separation: true`. If a
+combination adds a risk, the coordinator must also accept it.
 
-``role`` may also be a list of roles. A person who holds more than one role,
-or a role and a site, holds a combination. pprl allows only the
-combinations in COMBINATIONS, and only if the coordinator waives role
-separation with `waive_role_separation: true`. Without a combination, it is
-false. A combination that adds a risk is explained, and pprl invite asks
-the coordinator to accept it (see ``risks``): the coordinator who is also a
-site's participant, and one link and merge agent.
-
-Each site is one of those that `sites` lists, and each listed site has
-exactly one participant. The sites are in the order of `sites`, the first
-the one whose values merge prefers, and so are their participants (see
-``in_site_order``). People's names and email addresses go into the guides,
-and nowhere else: a message names a person by what they hold, or else by
-their place in the list.
+People's names and email addresses go into the guides, and nowhere else. A
+message names a person by what they hold, or by their place in the list.
 """
 
 import re
@@ -36,12 +22,12 @@ from ._names import SITE, check_names
 from ._process import OUTPUTS, output_roles
 from ._shared import (
     Role,
-    control_character,
     is_text,
     participant_name,
     present,
     repeated,
 )
+from ._wording import control_character
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,38 +35,33 @@ if TYPE_CHECKING:
     from ._checks import ValidationContext
     from ._wording import Message
 
-# What every entry gives, and what it may hold.
+# The settings that every entry gives, and those of which it gives at least one.
 CONTACT_KEYS = ("name", "email")
 HOLDING_KEYS = ("role", "site")
-# The roles that an entry's `role` can name, in the order that messages list
-# them. A project has those of its output (see _process.output_roles).
+# The roles that `role` can name, in the order that messages list them.
 HELD_ROLES = (Role.COORDINATOR, Role.LINK, Role.MERGE, Role.RECIPIENT)
-# The roles that one person may hold together, each with the risk it adds,
-# or None if it adds none. Any other combination is refused, even with role
-# separation waived.
+# The roles that one person may hold together, each with the risk that it adds,
+# if any.
 COMBINATIONS: dict[frozenset[Role], Message | None] = {
     frozenset({Role.MERGE, Role.RECIPIENT}): None,
     frozenset({Role.COORDINATOR, Role.SITE}): msg.RISK_COORDINATOR_SITE,
     frozenset({Role.LINK, Role.MERGE}): msg.RISK_LINK_MERGE,
 }
-# The fewest and the most sites a project can have. The merged file's header
-# names every site's hash file once for each site, so it grows with the square
-# of their number. With the most sites, and the longest names, it must stay
-# well under the longest header that a pprl file can have.
+# The merged file's header grows with the square of the number of sites. With the
+# most sites and the longest names, it must fit in a pprl file's header.
 FEWEST_SITES = 2
 MOST_SITES = 50
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-# The most characters in a name, the project's included, and in an email
-# address. The guides show each in full, wrapping it across lines if need be.
+# The most characters in a person's or project's name, and in an email address.
 LONGEST_NAME = 100
 LONGEST_EMAIL = 200
 
 
 @dataclass(frozen=True)
 class Person:
-    """A participant: their name and email address, and what they hold.
+    """A participant.
 
-    ``roles`` are the roles other than a site's, in the order of HELD_ROLES.
+    ``roles`` leaves out the site's role, and has the order of HELD_ROLES.
     """
 
     name: str
@@ -90,13 +71,13 @@ class Person:
 
     @property
     def held(self) -> tuple[Role, ...]:
-        """Return every role the person holds, a site's included, in Role's order."""
+        """Return every role that the person holds, with the site's, in Role's order."""
         named = {*self.roles, *((Role.SITE,) if self.site else ())}
         return tuple(role for role in Role if role in named)
 
     @property
     def owner(self) -> str:
-        """Name the person, for their own files (see ``participant_name``).
+        """Return the name that the person's files start with.
 
         >>> Person("Ana Example", "ana@example.org", site="site_a").owner
         'site_a'
@@ -107,7 +88,7 @@ class Person:
 
 
 def _who(entry: object, number: int) -> str:
-    """Name an entry of `people` by what it holds, or by its place in the list.
+    """Name an entry by what it holds, or by its place in the list.
 
     >>> _who({"role": "link"}, 3), _who({"role": ["merge"], "site": "a"}, 4)
     ('the person with `role: link`', 'the person with `site: a`')
@@ -124,7 +105,7 @@ def _who(entry: object, number: int) -> str:
 
 
 def _listed_roles(value: object) -> list:
-    """Return what an entry's `role` gives, as a list: one role, or several.
+    """Return an entry's `role` as a list.
 
     >>> _listed_roles("link"), _listed_roles(["merge", "recipient"])
     (['link'], ['merge', 'recipient'])
@@ -133,7 +114,7 @@ def _listed_roles(value: object) -> list:
 
 
 def _roles(ctx: ValidationContext, who: str, value: object) -> tuple[Role, ...] | None:
-    """Return the roles that an entry's `role` gives, or None if it is not valid."""
+    """Return the roles that an entry's `role` gives."""
     listed = _listed_roles(value)
     roles = [Role(r) for r in listed if isinstance(r, str) and r in HELD_ROLES]
     if not listed or len(roles) < len(listed) or repeated(roles):
@@ -152,10 +133,10 @@ def _roles(ctx: ValidationContext, who: str, value: object) -> tuple[Role, ...] 
 def _check_contact(
     ctx: ValidationContext, who: str, name: object, email: object
 ) -> None:
-    """Check an entry's `name` and `email`, for the person whom ``who`` names.
+    """Check an entry's `name` and `email`.
 
-    A control character in either is reported as such, before any other
-    problem, since it may be what keeps an email address from being one.
+    Report a control character before any other problem, because it can be the
+    reason that an email address is not valid.
     """
     hidden = {
         setting: character
@@ -183,7 +164,7 @@ def _check_contact(
 
 
 def _person(ctx: ValidationContext, entry: object, number: int) -> Person | None:
-    """Check one entry of `people`, and return the person, or None if not valid."""
+    """Check one entry of `people`, and return the person."""
     who = _who(entry, number)
     if not isinstance(entry, dict):
         value = _wording.supplied(_wording.shown(entry))
@@ -214,11 +195,7 @@ def _person(ctx: ValidationContext, entry: object, number: int) -> Person | None
 
 
 def check_sites(ctx: ValidationContext, sites: object) -> list[str] | None:
-    """Check `sites`: a list of usable site names, each once.
-
-    There are from FEWEST_SITES to MOST_SITES of them. Return the sites, or
-    None if they can't be used.
-    """
+    """Check `sites`, and return the names of the sites."""
     if not isinstance(sites, list):
         value = _wording.supplied(_wording.shown(sites))
         ctx.fail(Label.SITES, msg.SITES_NOT_LIST(value=value))
@@ -237,11 +214,10 @@ def check_sites(ctx: ValidationContext, sites: object) -> list[str] | None:
 def _check_holders(
     ctx: ValidationContext, people: list, sites: list[str] | None
 ) -> bool:
-    """Check that each of ``sites`` has one participant in `people`, and no other.
+    """Check that each of ``sites`` has one participant, and that no other site has.
 
-    Each entry that has a `site` gives one, whether or not the rest of the
-    entry is valid. ``sites`` is None if `sites` can't be used, and then only
-    the names in `people` are checked.
+    If ``sites`` is None, check only the names of the sites in ``people``. Return
+    whether every check passed.
     """
     entries = [
         (n, entry)
@@ -264,10 +240,9 @@ def _check_holders(
 def _check_roles(
     ctx: ValidationContext, people: Sequence[Person], output: object
 ) -> None:
-    """Check that each role of the project is held, and by one person only.
+    """Check that one person holds each role of a project with ``output``.
 
-    The project's roles are those of ``output``. If it is not an output,
-    which is reported elsewhere, only repeated roles are checked.
+    If ``output`` is not valid, check only that no role is repeated.
     """
     held = [role for person in people for role in person.roles]
     if output in OUTPUTS:
@@ -282,14 +257,14 @@ def _check_roles(
 
 
 def _who_of(person: Person) -> str:
-    """Name a checked person by what they hold, as ``_who`` names their entry."""
+    """Name a checked person by what they hold."""
     if person.site:
         return msg.PERSON_WITH_SITE(site=person.site)
     return msg.PERSON_WITH_ROLE(role=person.roles[0])
 
 
 def _roles_of(person: Person) -> str:
-    """Name the roles that a checked person holds, a site's included.
+    """Name the roles that a checked person holds.
 
     >>> _roles_of(Person("Ana Example", "ana@example.org", (Role.MERGE,), "site_a"))
     'the roles site and merge'
@@ -300,12 +275,9 @@ def _roles_of(person: Person) -> str:
 def _check_separation(
     ctx: ValidationContext, people: Sequence[Person], waive: object
 ) -> None:
-    """Check each combination of roles in ``people``, and `waive_role_separation`.
+    """Check each combination of roles, and `waive_role_separation`.
 
-    A combination that pprl allows needs ``waive`` to be true, and any other
-    is refused. Without ``waive``, a combination that adds a risk is refused
-    with the risk explained. ``waive`` is true only for a project with a
-    combination.
+    ``waive`` must be true if there is a combination, and false if there is none.
     """
     combined = [person for person in people if len(person.held) > 1]
     for person in combined:
@@ -323,21 +295,13 @@ def _check_separation(
 
 
 def _risk(person: Person) -> str | None:
-    """Explain the risk of the combination that ``person`` holds, or return None.
-
-    The combination is one that pprl allows, or else ``person`` holds none.
-    """
+    """Explain the risk of the combination that ``person`` holds, if any."""
     risk = COMBINATIONS.get(frozenset(person.held))
     return None if risk is None else risk(site=person.site)
 
 
 def risks(people: Sequence[Person]) -> list[tuple[Person, str]]:
-    """List each of ``people`` whose combination adds a risk, with the risk.
-
-    The people are checked, so each combination is one that pprl allows.
-    They are in the order of ``people``. The coordinator accepts each risk at
-    a prompt of its own.
-    """
+    """List each person whose combination adds a risk, with the risk."""
     return [(person, risk) for person in people if (risk := _risk(person)) is not None]
 
 
@@ -348,15 +312,12 @@ def check_people(
     output: object,
     sites: list[str] | None,
 ) -> list[Person] | None:
-    """Check `people`, and `waive_role_separation`, which is ``waive``.
+    """Check `people` and `waive_role_separation`, which is ``waive``.
 
-    The roles must be those of a project with ``output``, if it is one, and
-    the sites those of ``sites``, the checked `sites`, or None if it can't be
-    used.
+    ``sites`` is None if `sites` is not valid.
 
-    Return the people, in site order (see ``in_site_order``), if every entry
-    is valid and the sites can be used, even if the roles are not. ``ctx``
-    records each problem.
+    Return the people, in site order, if every entry and the sites are valid.
+    The people are returned even if there is a problem with who holds each role.
     """
     if not (isinstance(people, list) and people):
         value = _wording.supplied(_wording.shown(people))
@@ -379,8 +340,7 @@ def check_people(
 def in_site_order(people: Sequence[Person], sites: Sequence[str]) -> list[Person]:
     """Put the sites' participants in the order of ``sites``.
 
-    Each takes the place in ``people`` of one of them, so everyone else
-    keeps their place.
+    Everyone else keeps their place.
 
     >>> people = [Person("A", "a@b.c", site="y"), Person("B", "b@b.c", site="x")]
     >>> [person.site for person in in_site_order(people, ["x", "y"])]
@@ -393,7 +353,7 @@ def in_site_order(people: Sequence[Person], sites: Sequence[str]) -> list[Person
 
 
 def sites_of(people: Sequence[Person]) -> list[str]:
-    """List the sites of ``people``, in their order.
+    """List the sites of ``people``.
 
     >>> sites_of([Person("A", "a@b.c", site="site_b"), Person("C", "c@b.c", site="x")])
     ['site_b', 'x']
@@ -402,21 +362,16 @@ def sites_of(people: Sequence[Person]) -> list[str]:
 
 
 def invited(people: Sequence[Person]) -> list[Person]:
-    """List the people whom the coordinator invites: all but the coordinator.
-
-    The sites' participants come first, in the order of `sites`, then the
-    others, by the first of their roles in Role's order.
-    """
+    """List everyone but the coordinator, with the sites' participants first."""
     order = list(Role)
     others = [person for person in people if Role.COORDINATOR not in person.held]
     return sorted(others, key=lambda person: order.index(person.held[0]))
 
 
 def bundled(people: Sequence[Person]) -> list[Person]:
-    """List the people who get a bundle: all who hold a role but the coordinator's.
+    """List everyone who gets a bundle, with the sites' participants first.
 
-    They are in the order of ``invited``. A coordinator who is also a site's
-    participant is among them, in their site's place.
+    This is everyone who holds a role other than the coordinator's.
     """
     order = list(Role)
     found = [p for p in people if any(r != Role.COORDINATOR for r in p.held)]
@@ -424,7 +379,7 @@ def bundled(people: Sequence[Person]) -> list[Person]:
 
 
 def bundled_roles(person: Person) -> tuple[Role, ...]:
-    """Return the roles of ``person`` that their bundle has a part for.
+    """Return the roles that ``person``'s bundle has a part for.
 
     >>> jo = Person("Jo Example", "jo@example.org", (Role.COORDINATOR,), "site_a")
     >>> [str(role) for role in bundled_roles(jo)]
@@ -440,10 +395,9 @@ def holder(people: Sequence[Person], role: str) -> Person:
 
 
 def project_roles(people: Sequence[Person]) -> dict:
-    """Return who holds each role, as a project's protocol takes them.
+    """Return the name of the person who holds each role, and each site.
 
-    Each person is called by the name of their files (see ``Person.owner``).
-    A role that nobody holds is left out.
+    The names are those that their files start with.
     """
     roles: dict = {
         str(role): person.owner for person in people for role in person.roles
@@ -452,7 +406,7 @@ def project_roles(people: Sequence[Person]) -> dict:
 
 
 def read_people(project: dict) -> list[Person]:
-    """Return the people of a project whose settings are checked, in site order."""
+    """Return the people of a checked project, in site order."""
     people = [
         Person(
             entry["name"],

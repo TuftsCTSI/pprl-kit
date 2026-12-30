@@ -1,12 +1,11 @@
 """Work out a project's protocol: its steps, in order, and who does each.
 
-process.yml defines every step, with the roles that take part in it. A
-project's output and the people who hold its roles decide which steps it has,
-and so how they are numbered (see ``protocol``). The guides and the diagrams
-are made from the result, and nothing else decides whether a step applies.
+The process definition gives every step that a project can have. The project's
+output, and who holds its roles, decide which steps it has. Nothing else
+decides whether a step applies.
 
-A person who holds several roles is one participant. They take part in a step
-once, whichever of their roles are in it, and never send themselves anything.
+A person who holds several roles is one participant. They do a step once, even
+if several of their roles are in it, and never send themselves anything.
 """
 
 from dataclasses import dataclass
@@ -23,8 +22,7 @@ if TYPE_CHECKING:
 PROCESS_FILE = Path(__file__).parent / "process.yml"
 KINDS = ("command", "action", "transfer")
 METHODS = ("email", "channel")
-# What a project can produce: the sites' tables, merged, or only the report
-# of how their patients link.
+# What a project can produce: the merged tables, or only a report of the linkage.
 MERGED_DATASET = "merged_dataset"
 LINKAGE_REPORT = "linkage_report"
 OUTPUTS = (MERGED_DATASET, LINKAGE_REPORT)
@@ -32,7 +30,7 @@ OUTPUTS = (MERGED_DATASET, LINKAGE_REPORT)
 
 @dataclass(frozen=True)
 class Participant:
-    """A person who takes part in a project: their roles, and their site if any."""
+    """A person who takes part in a project."""
 
     roles: tuple[Role, ...]
     site: str | None = None
@@ -42,11 +40,12 @@ class Participant:
 class Step:
     """A step of one project's protocol.
 
-    ``people`` gives each participant in the step, with the roles in which
-    they take part. ``roles`` are those who do a command or an action, and
-    ``senders`` and ``receivers`` those of a transfer. ``sends`` pairs each
-    participant who sends with each who receives. The other fields are as
-    process.yml describes them.
+    - ``people`` gives each participant in the step, with their roles in it.
+    - ``roles`` are the roles that do a command or an action.
+    - ``senders`` and ``receivers`` are the roles in a transfer.
+    - ``sends`` pairs each participant who sends with each who receives.
+
+    The process definition describes the other fields.
     """
 
     number: int
@@ -68,14 +67,14 @@ class Step:
 
     @property
     def involved(self) -> tuple[Role, ...]:
-        """Return every role that does the step, sends in it or receives in it."""
+        """Return every role in the step."""
         named = {*self.roles, *self.senders, *self.receivers}
         return tuple(role for role in Role if role in named)
 
 
 @dataclass(frozen=True)
 class Protocol:
-    """A project's participants, by what its ``roles`` call them, and its steps."""
+    """A project's participants, by name, and its steps."""
 
     participants: Mapping[str, Participant]
     steps: tuple[Step, ...]
@@ -95,11 +94,11 @@ class Protocol:
         return found
 
     def receivers(self, name: str) -> list[str]:
-        """List the participants who are sent something in the step ``name``."""
+        """List the participants who receive something in the step ``name``."""
         return list(dict.fromkeys(to for _, to in self.step(name).sends))
 
     def guide(self, person: str) -> dict[str, tuple[int, ...]]:
-        """Return ``person``'s guide steps, in order, with the steps each covers.
+        """Return ``person``'s guide steps, with the protocol steps that each covers.
 
         >>> separate = protocol(MERGED_DATASET, separate_roles(["site_a", "site_b"]))
         >>> separate.guide("recipient")["store"], separate.guide("merge")["merge"]
@@ -115,7 +114,7 @@ class Protocol:
 
 @cache
 def _process() -> dict:
-    """Return what process.yml holds."""
+    """Return the process definition."""
     process = load_yaml(PROCESS_FILE)
     if not isinstance(process, dict):  # Never: process.yml is part of pprl.
         raise TypeError(PROCESS_FILE)
@@ -123,7 +122,7 @@ def _process() -> dict:
 
 
 def definitions() -> list[dict]:
-    """Return every step that process.yml defines, in order, as it is there."""
+    """Return the definition of every step, in order."""
     return _process()["steps"]
 
 
@@ -138,9 +137,9 @@ def output_roles(output: str) -> tuple[Role, ...]:
 
 
 def separate_roles(sites: list[str]) -> dict:
-    """Return the roles of a project in which a different person holds each.
+    """Return the roles of a project in which a different person holds each one.
 
-    Each person is called by their site or role.
+    Each person's name is their site or role.
 
     >>> separate_roles(["site_a"])["sites"], separate_roles(["site_a"])["link"]
     ({'site_a': 'site_a'}, 'link')
@@ -150,10 +149,9 @@ def separate_roles(sites: list[str]) -> dict:
 
 
 def _participants(output: str, roles: Mapping) -> dict[str, Participant]:
-    """Return each person whom ``roles`` names, with all that they hold.
+    """Return each participant in a project with ``output``, by name.
 
-    Only the roles of a project with ``output`` count, and a person who
-    holds none of them is left out.
+    Leave out a person who holds no role that the project has.
     """
     sites = {person: site for site, person in roles["sites"].items()}
     holders = {
@@ -174,11 +172,11 @@ def _participants(output: str, roles: Mapping) -> dict[str, Participant]:
 def _step(
     definition: dict, participants: Mapping[str, Participant], number: int
 ) -> Step | None:
-    """Return a step of process.yml as it is in a project, or None if nobody does it."""
+    """Return a step as it is in one project, or None if nobody does it."""
     also, unless = definition.get("only_if_also"), definition.get("unless_also")
 
     def taking(key: str) -> list[tuple[str, Role]]:
-        """List who takes part under ``key``, each with a role they do it in."""
+        """List who takes part under ``key``, each with one role."""
         return [
             (person, Role(role))
             for role in definition.get(key, ())
@@ -221,11 +219,9 @@ def _step(
 def protocol(output: str, roles: Mapping) -> Protocol:
     """Return the protocol of a project with this output and these roles.
 
-    ``roles`` names the person who holds each role, and under ``sites``,
-    the one for each site. The roles that the output has no steps for are
-    left out. A person named more than once is
-    one participant. A step that nobody is left in is left out, such as a
-    transfer between two roles that one person holds.
+    ``roles`` names the person who holds each role and, under ``sites``, the
+    person for each site. A step that nobody does is left out, such as a transfer
+    between two roles of one person.
 
     >>> roles = separate_roles(["site_a", "site_b"])
     >>> len(protocol(MERGED_DATASET, roles).steps)

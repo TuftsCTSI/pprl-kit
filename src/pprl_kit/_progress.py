@@ -1,16 +1,14 @@
 """Show a command's progress bar, and say when a step may take a while.
 
-Each command has one bar, from its start to its end (see ``progress``). The
-line never changes width, whatever the words and times:
+Each command has one bar, from its start to its end. The line never changes width:
 
     [ 42%] ██████████░░░░░░░░░░░░░░  Hashing records           00:00:36 / 00:01:30
 
-The times are the time spent so far and the total time expected. The total
-is kept steady (see ``_steadied``).
+The times are the time spent so far, and the total time expected.
 
-A finished bar's [DONE] line is logged as it appears, but the frames drawn before
-it are not. Output that is not a terminal shows no bar and no [DONE] line. The
-run's data line has each step's time either way.
+The [DONE] line of a finished bar is logged, but its frames are not. Output that is not
+a terminal shows no bar and no [DONE] line. The data line always has the time of each
+step.
 """
 
 import contextlib
@@ -35,9 +33,9 @@ if TYPE_CHECKING:
 _DONE = "[DONE]"
 _BRIGHT_GREEN = Style.BRIGHT + Fore.GREEN
 _BAR_WIDEST, _BAR_NARROWEST = 24, 4
-_WORDS_WIDTH = 24  # Width of the step-words column; each step's words are padded
+_WORDS_WIDTH = 24
 _TIMES_WIDTH = 19  # 00:00:36 / 00:01:30
-# The width of everything on the line except the bar, including the gaps.
+# The width of everything on the line except the bar, with the gaps.
 _AROUND_BAR = _ui.TEXT_COLUMN + 2 + _WORDS_WIDTH + 2 + _TIMES_WIDTH
 _LONGEST_TIME = 100 * 3600 - 1
 _FRAME_SECONDS = 0.2
@@ -49,9 +47,8 @@ _CLEAR_LINE = "\r\x1b[K"
 class _State:
     """The bars of the run. This changes as a run goes on."""
 
-    bar: _Bar | None = None  # The innermost open bar, if any (see progress)
-    # The steps of finished bars that counted other than their totals (see
-    # _Bar.finish), for the tests to check
+    bar: _Bar | None = None  # The innermost open bar
+    # The steps of finished bars that did not count exactly their totals, for the tests
     miscounted: list[str] = field(default_factory=list)
 
 
@@ -59,9 +56,7 @@ _state = _State()
 
 
 def _clock(seconds: float) -> str:
-    """Write a time, rounded up to the second, in eight columns.
-
-    Times are capped at 99 hours.
+    """Write a time in eight columns, rounded up to the second.
 
     >>> _clock(86), _clock(360000)
     ('00:01:26', '99:59:59')
@@ -72,8 +67,8 @@ def _clock(seconds: float) -> str:
     return f"{hours:02}:{rest // 60:02}:{rest % 60:02}"
 
 
-# (limit, rounding): a time under the limit, in seconds, is rounded to a
-# multiple of this many seconds.
+# (limit, rounding), in seconds. A time under the limit is rounded to a multiple of
+# this.
 _ROUNDING = ((60, 5), (10 * 60, 10), (60 * 60, 60))
 
 
@@ -91,11 +86,9 @@ def _rounded_to(seconds: float) -> int:
 def _steadied(shown: int | None, estimate: float, spent: float) -> int:
     """Choose the total time to show, from the time already shown and a new estimate.
 
-    ``shown`` is the total shown so far, ``estimate`` is the new estimate,
-    and ``spent`` is the seconds spent. The result is rounded up. It stays
-    unchanged until the estimate moves well past the rounding, so an
-    estimate that wavers around a rounded value doesn't make the line
-    flicker. It is never less than the time spent.
+    The result is rounded up, and is never less than the time ``spent``. It changes only
+    when the estimate moves well past the rounding. If not, an estimate near a rounded
+    value would make the line flicker.
 
     >>> _steadied(None, 84, 30), _steadied(90, 81, 31), _steadied(90, 94, 32)
     (90, 90, 90)
@@ -119,12 +112,10 @@ def _frame(
 ) -> str:
     """Draw the bar's line for a terminal ``columns`` wide.
 
-    ``share`` of the command is done, after ``spent`` seconds of the
-    ``whole`` time expected (if that is known yet). Filled cells are rounded
-    down, so the bar is full only when the command is done. In a narrow
-    terminal, only the bar shrinks. The last column stays free so that the
-    line never wraps. If the terminal is narrower than the bar's minimum,
-    the line is cut off.
+    ``share`` of the command is done, after ``spent`` seconds of the ``whole`` time
+    expected, if that is known yet. The bar is full only when the command is done. The
+    last column stays free, so that the line never wraps. In a narrow terminal, the bar
+    shrinks, and then the line is cut off.
 
     >>> from ._log import ANSI
     >>> ANSI.sub("", _frame(0.5, "Hashing records", 30, 60, 80))[:33]
@@ -151,18 +142,18 @@ def _frame(
 
 
 class _Bar:
-    """A command's progress through its steps (word, share), and its drawing.
+    """A command's progress through its steps (words, share), and its drawing.
 
-    The steps run in order. A bar opened inside another bar advances a step
-    of the outer one (see ``progress``), and only the outermost bar is drawn.
+    The steps run in order. A bar that is opened inside another moves the outer bar's
+    step, and only the outermost bar is drawn.
 
-    The main thread of the main process advances the bar, and a background
-    thread draws it. This keeps the timer moving while the bar does not.
-    It also means that anything that freezes writes to the console (such as
-    Windows' QuickEdit) stops only the drawing. Each frame reaches the
-    terminal in a single write, together with clearing the line. If the two
-    were separate writes, the line would be blank between them whenever the
-    main thread kept Python busy, and the timer would flash.
+    The main thread moves the bar, and a background thread draws it. So the timer moves
+    even if the bar does not. If something freezes writes to the console, such as
+    Windows' QuickEdit, only the drawing stops.
+
+    Each frame clears the line and draws it in a single write. With two writes, the line
+    would be blank between them whenever the main thread was busy, and the timer would
+    flash.
     """
 
     command: str
@@ -194,14 +185,14 @@ class _Bar:
         whole = sum(share for _, share in steps)
         self.steps = [(word, share / whole) for word, share in steps]
         self.place, self.before, self.done, self.total = 0, 0.0, 0, 0
-        self.spent = {}  # Seconds per step's words, which may repeat
+        self.spent = {}  # Seconds by a step's words, which can repeat
         self.farthest = 0.0
-        self.whole = None  # The total time shown (see _steadied)
+        self.whole = None  # The total time shown
         self.problems = _ui.screen.problems  # Those shown before this bar
         self.finished = False
-        self.miscounts = []  # Each step that counted other than its total
+        self.miscounts = []  # Each step that did not count exactly its total
         self.lock = threading.Lock()
-        self.stream: TextIO = sys.stdout  # Where the bar is drawn (see show)
+        self.stream: TextIO = sys.stdout
         self.thread: threading.Thread | None = None
         self.stop_drawing = threading.Event()
 
@@ -211,10 +202,9 @@ class _Bar:
         return _ui.screen.problems > self.problems
 
     def plan(self, steps: Sequence[tuple[str, float]]) -> None:
-        """Replace the steps after this one, sharing out the rest of the bar.
+        """Replace the steps after this one, and share out the rest of the bar.
 
-        Use this for steps whose sizes depend on what the first step read.
-        The lock keeps a frame from being drawn halfway through the change.
+        This is for steps whose sizes depend on what the first step read.
         """
         with self.lock:
             share = self.steps[self.place][1]
@@ -223,23 +213,19 @@ class _Bar:
             self.steps[self.place + 1 :] = [(w, s / whole * left) for w, s in steps]
 
     def share(self) -> float:
-        """Return how much of the command is done, never less than before.
-
-        A total that turns out larger must not move the bar backward.
-        """
+        """Return how much of the command is done, but never less than before."""
         step = self.steps[self.place][1]
         part = min(self.done / self.total, 1.0) if self.total else 0.0
         reached = self.before + step * part
         if part == 1.0 and self.place == len(self.steps) - 1:
-            reached = 1.0  # The shares can add up to a little less, when rounded.
+            reached = 1.0  # The rounded shares can add up to a little less.
         self.farthest = max(self.farthest, min(reached, 1.0))
         return self.farthest
 
     def _end_step(self, later: Sequence[tuple[str, float]]) -> None:
         """Record the time spent on this step.
 
-        Record it in the data line too, unless the step's words come up
-        again in ``later``.
+        Record it in the data line only if no step in ``later`` has the same words.
         """
         word = self.steps[self.place][0]
         if not _counted(self.done, self.total):
@@ -253,9 +239,8 @@ class _Bar:
     def step(self, word: str, total: float | None) -> None:
         """Move on to the next step named ``word``, which has ``total`` units.
 
-        The lock keeps a frame from being drawn halfway through the move. Such
-        a frame could count a step twice, and the bar never moves back (see
-        ``share``).
+        Without the lock, a frame could be drawn halfway and count a step twice, and the
+        bar never moves back.
         """
         with self.lock:
             later = self.steps[self.place + 1 :]
@@ -297,7 +282,7 @@ class _Bar:
                 self.draw()
 
     def draw(self) -> None:
-        """Write one frame. Skip it if the output can't take it."""
+        """Write one frame, or skip it if the output cannot take it."""
         words = self.steps[self.place][0]
         spent = time.perf_counter() - self.started
         share = self.share()
@@ -327,10 +312,7 @@ class _Bar:
         self.clear()
 
     def finish(self) -> None:
-        """Log the last step, then show [DONE] (in a terminal only).
-
-        Call this when the command's work is done.
-        """
+        """End the last step, then show [DONE] in a terminal."""
         if self.finished or self.stopped:
             return
         self.finished = True
@@ -352,8 +334,7 @@ class _Bar:
 def _counted(done: float, total: float | None) -> bool:
     """Tell whether a step that ends with ``done`` units counted exactly ``total``.
 
-    A step with no total counts nothing. A sum of fractions of units may be
-    off by a rounding error.
+    A step with no total counts nothing. A sum of fractions can have a rounding error.
 
     >>> _counted(3, 3), _counted(0.1 + 0.2, 0.3), _counted(0, None)
     (True, True, True)
@@ -364,7 +345,7 @@ def _counted(done: float, total: float | None) -> bool:
 
 
 def _draws(stream: object) -> bool:
-    """Tell whether a bar can be drawn on ``stream``, a terminal that can redraw."""
+    """Tell whether ``stream`` is a terminal that can redraw a line."""
     return _ui.is_terminal(stream) and os.environ.get("TERM") != "dumb"
 
 
@@ -374,18 +355,15 @@ def progress(
 ) -> Generator[None]:
     """Show the command's bar while the block runs.
 
-    ``name`` is what the finished bar shows, if not "pprl" and the command.
-    The bar starts at the first of ``steps``, each given as (words, share of
-    the bar). It ends with [DONE] when the block ends or when
-    ``finish_progress`` is called, whichever comes first.
+    Each of ``steps`` is (words, share of the bar). ``name`` is what the finished bar
+    shows, if not "pprl" and the command. The bar ends with [DONE] when the block ends,
+    or earlier if ``finish_progress`` is called.
 
-    Showing a problem (a [STOP] line, or a table of problems) erases the bar
-    for good, and so does any exception. A line shown while the bar is up
-    appears above it. When output is silenced or not a terminal, nothing is
-    drawn, but each step's time is still logged.
+    If a problem is shown, or an exception is raised, the bar is erased and does not
+    return. A line that is shown while the bar is up appears above it.
 
-    A bar opened inside another (as when one command runs another) advances
-    the outer bar's current step, which should be started for it.
+    If a bar is already open, this one moves the current step of that bar, which must be
+    started for it.
     """
     parent = _state.bar
     if parent is None and is_silenced():
@@ -405,9 +383,9 @@ def progress(
 
 
 def step(words: str, total: int = 0) -> None:
-    """Move on to the next step of the bar, the one named ``words``.
+    """Move on to the next step of the bar that is named ``words``.
 
-    ``total`` is how many units ``advance`` will count, in whatever unit fits.
+    ``total`` is how many units ``advance`` will count, in any unit.
     """
     if _state.bar is not None:
         _state.bar.step(words, total)
@@ -426,7 +404,7 @@ def add_work(count: float) -> None:
 
 
 def plan_steps(steps: Sequence[tuple[str, float]]) -> None:
-    """Replace the steps after the current one (see _Bar.plan)."""
+    """Replace the steps after the current one."""
     if _state.bar is not None:
         _state.bar.plan(steps)
 
@@ -434,17 +412,14 @@ def plan_steps(steps: Sequence[tuple[str, float]]) -> None:
 def finish_progress() -> None:
     """End the command's bar with [DONE].
 
-    Call this before the lines that report what the command did. A bar
-    inside another bar simply ends.
+    Call this before the lines that report what the command did.
     """
     if _state.bar is not None:
         _state.bar.finish()
 
 
-# For each step, the amount of work (in the unit given in the comment) at
-# which the step takes about half a minute or more on a laptop with 4 cores
-# (measured with the benchmarks). At this size, the user is told how to cancel it
-# (see stoppable).
+# For each step, the size from which it takes about half a minute or more on a laptop
+# with 4 cores, as measured with the benchmarks.
 STOPPABLE_FROM = {
     "tables": 80 * 1024**2,  # Bytes of the site's tables, which pprl hash reads
     "patients": 200_000,  # Patients that pprl hash hashes
@@ -455,10 +430,9 @@ STOPPABLE_FROM = {
 
 
 def stoppable(step: str, size: int) -> bool:
-    """Tell the user how to cancel ``step`` if it may take a while.
+    """Tell the user how to cancel ``step`` if it can take a while.
 
-    The step may take a while if its ``size`` reaches STOPPABLE_FROM. Return
-    whether the user was told.
+    Return whether the user was told.
     """
     if size < STOPPABLE_FROM[step]:
         return False

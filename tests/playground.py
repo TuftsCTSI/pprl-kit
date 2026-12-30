@@ -1,4 +1,4 @@
-"""Try pprl by hand, in a workspace, as a user would (see --help).
+"""Try pprl by hand, in a workspace, as a user would.
 
     uv run python -m tests.playground list                every usability case
     uv run python -m tests.playground try hash/12         set up one case, then run it
@@ -8,14 +8,10 @@
     uv run python -m tests.playground demo --messy        ... correcting messy exports
     uv run python -m tests.playground reset               empty the playground
 
-Each command really runs pprl, in your terminal, so you see what a user sees:
-progress bars, colors, and the messages for every problem.
+Each command really runs pprl in your terminal, so you see what a user sees.
 
-The playground lives in build/playground/. It holds one workspace for each
-participant (coordinator, site_a, site_b, link, merge and recipient), all in
-one project.
-The playground deletes that folder only if it made the folder itself, so it
-never deletes anything else.
+The playground is build/playground/. It has a workspace for each participant, all in one
+project. This tool deletes that folder only if it made the folder itself.
 """
 
 import argparse
@@ -40,16 +36,16 @@ from tests.usability_cases import CASES
 from tests.usability_runner import COMMANDS, Case, build_inputs, prepare_case, role_of
 
 PLAYGROUND = SOURCE_ROOT / "build" / "playground"
-OURS = PLAYGROUND / ".playground"  # Marks the folder as made by the playground
-# The project that the playground's workspaces belong to.
+OURS = PLAYGROUND / ".playground"  # Shows that this tool made the folder.
+# The project of the playground's workspaces.
 PROJECT = "00000000-0000-4000-8000-00000000abcd"
 INPUTS = SOURCE_ROOT / "tests" / "tmp" / "playground-inputs"
-# pprl's exit codes
+# pprl's exit codes.
 DONE = 0
 REFUSED = 1
-INTERRUPTED = 130  # Stopped with Ctrl+C
+INTERRUPTED = 130
 
-# Individuals per demo size: (at both sites, at only one site, for each site).
+# For each size, how many individuals are at both sites, and at only one, for each site.
 SIZES = {
     "small": (800, 200),  # 1,000 records per site: every step is instant
     "medium": (20_000, 5_000),  # 25,000: synth takes about 30 seconds
@@ -75,11 +71,7 @@ def _ours(folder: Path) -> bool:
 
 
 def reset() -> None:
-    """Empty the playground.
-
-    The demo creates each role's workspace with pprl init, as people will. A
-    usability case creates the workspace it runs in (see _run_case).
-    """
+    """Empty the playground."""
     if PLAYGROUND.exists() and not (OURS.exists() or _ours(PLAYGROUND)):
         sys.exit(
             f"{_shown(PLAYGROUND)}/ was not made by the playground. Move it "
@@ -93,11 +85,10 @@ def reset() -> None:
 def _run(
     folder: Path, *argv: str, answers: str | None = None, expected: int | None = None
 ) -> str:
-    """Run pprl with ``argv`` in ``folder``, as a user would.
+    """Run pprl, or a developer tool, in ``folder``, and return the command as shown.
 
-    Type ``answers`` if pprl asks. If pprl's exit code isn't the ``expected``
-    one, stop the playground, once pprl has said why; None allows any. Return
-    the command as shown.
+    Type ``answers`` if pprl asks. If the exit code is not ``expected``, stop the
+    playground. None allows any.
     """
     if argv and argv[0] in TOOLS:
         return _run_tool(folder, *argv, expected=expected)
@@ -111,7 +102,7 @@ def _run(
 
 
 def _run_tool(folder: Path, tool: str, *argv: str, expected: int | None) -> str:
-    """Run a developer tool on a file in ``folder``, from the clone (see _run)."""
+    """Run a developer tool on files in ``folder``, from the repository's folder."""
     files = [Path(os.path.relpath(folder / a, SOURCE_ROOT)).as_posix() for a in argv]
     typed = " ".join(["make", tool, *(f"FILE={file}" for file in files)])
     command = [sys.executable, "-m", f"tools.{tool}", *files]
@@ -127,11 +118,11 @@ def _start(
     answers: str | None = None,
     expected: int | None,
 ) -> None:
-    """Run ``command`` in ``folder``, shown as ``typed`` (see _run)."""
+    """Run ``command``, shown as ``typed``, and stop at an unexpected exit code."""
     print(f"\n\033[1m{_shown(folder)}$ {typed}\033[0m", flush=True)
-    # Leave Ctrl+C to pprl while it runs, as a shell does: pprl reports it, and
-    # then the playground stops. Install a handler that does nothing, rather
-    # than ignoring the signal, because pprl would inherit an ignored signal.
+    # Leave Ctrl+C to pprl while it runs, as a shell does. pprl reports it, and then the
+    # playground stops. This handler does nothing. Do not ignore the signal instead,
+    # because pprl would then ignore it too.
     previous = signal.signal(signal.SIGINT, lambda _signum, _frame: None)
     try:
         result = run_text(
@@ -141,7 +132,7 @@ def _start(
         )
     finally:
         signal.signal(signal.SIGINT, previous)
-    if result.returncode in (INTERRUPTED, -signal.SIGINT):  # Stopped either way
+    if result.returncode in (INTERRUPTED, -signal.SIGINT):
         sys.exit(INTERRUPTED)
     if expected is not None and result.returncode != expected:
         sys.exit(
@@ -156,7 +147,7 @@ def _start(
 
 
 def _case_ids() -> dict[str, Case]:
-    """Map each case id to its command and its position among that command's cases."""
+    """Return each case by its id: its command, and its number among that command's."""
     ids, counts = {}, {}
     for case in CASES:
         counts[case.command] = counts.get(case.command, 0) + 1
@@ -165,7 +156,7 @@ def _case_ids() -> dict[str, Case]:
 
 
 def list_cases(command: str | None = None) -> None:
-    """List the usability cases, only for ``command`` if given."""
+    """List the usability cases, or only those of ``command``."""
     for case_id, case in _case_ids().items():
         if command in (None, case.command):
             print(f"{case_id:<14} {case.outcome:<10} {case.did}")
@@ -174,8 +165,7 @@ def list_cases(command: str | None = None) -> None:
 def _build_inputs() -> None:
     """Build the files that the cases start from.
 
-    They are built for each run of the playground, because pprl refuses files
-    that another build made.
+    Do this on each run, because pprl refuses files that another build made.
     """
     shutil.rmtree(INPUTS, ignore_errors=True)
     with silenced():
@@ -183,10 +173,10 @@ def _build_inputs() -> None:
 
 
 def _run_case(case: Case, answers: str | None = None) -> tuple[Path, str]:
-    """Empty the playground, set it up for ``case``, and run the case.
+    """Run ``case`` in an empty playground.
 
-    Type ``answers`` if pprl asks, or leave that to the user if None. Return
-    the case's folder, and the command as shown.
+    If ``answers`` is None, the user types them. Return the case's folder, and the
+    command as shown.
     """
     reset()
     role = case.role or role_of(case.command)
@@ -203,7 +193,7 @@ def _run_case(case: Case, answers: str | None = None) -> tuple[Path, str]:
 
 
 def try_case(case_id: str) -> None:
-    """Set up the playground for one usability case, then run it."""
+    """Run one usability case, and leave its files there to change."""
     cases = _case_ids()
     if case_id not in cases:
         sys.exit(
@@ -222,11 +212,9 @@ def try_case(case_id: str) -> None:
 
 
 def show_errors(command: str | None = None) -> None:
-    """Run every rejected usability case in turn, only for ``command`` if given.
+    """Run every rejected usability case in turn, or only those of ``command``.
 
-    Each shows its message as the terminal does, under the case's id and what
-    the user did. Any question is answered as the case says, so the run never
-    waits for the user.
+    Each question is answered as the case says, so this never waits for the user.
     """
     rejected = {
         case_id: case
@@ -246,12 +234,9 @@ def show_errors(command: str | None = None) -> None:
 
 
 def _messy(path: Path, seed: int, *, windows_text: bool) -> None:
-    """Rewrite a patient file to look like a raw export.
+    """Rewrite a patient file as a messy raw export, which pprl hash refuses.
 
-    Add values that raw exports often have (spaces, ZIP+4 codes, lowercase
-    states, times after dates, US dates, 4-digit ZIP codes, states in full,
-    repeated person_ids, rows with no identifying value), which pprl hash
-    refuses. With ``windows_text``, save the file as Windows text.
+    With ``windows_text``, save it in a Windows encoding.
     """
     rng = random.Random(seed)
     df = read_csv_frame(path)
@@ -280,7 +265,7 @@ def _messy(path: Path, seed: int, *, windows_text: bool) -> None:
 
 
 def _scenario(size: str, sites: list[str]) -> dict:
-    """Return the test data to make for the demo, of ``size``."""
+    """Return the scenario of the demo's test data."""
     shared, only_one = SIZES[size]
     return {
         "seed": f"playground-{size}",
@@ -298,31 +283,27 @@ def _scenario(size: str, sites: list[str]) -> dict:
 
 
 def _demo_run(folder: Path, argv: list[str], answers: str) -> str:
-    """Run one step of the demo, and stop the demo if it fails."""
+    """Run one command of the demo, and stop the demo if it fails."""
     return _run(folder, *argv, answers=answers or None, expected=DONE)
 
 
 def _copy(_sender: str, path: Path, receiver: str, save: bool) -> None:  # noqa: FBT001 (as Flow calls it)
-    """Send a file to ``receiver``, by copying it to their workspace if they save it."""
+    """Send a file by copying it to the receiver's workspace, if they save it."""
     if save:
         shutil.copy(path, PLAYGROUND / receiver)
 
 
 def _say(text: str) -> None:
-    """Show the heading of a step of the demo."""
+    """Show the heading of a step."""
     print(f"\n== {text}")
 
 
 def demo(size: str, *, messy: bool, keep: bool = False) -> None:
-    """Run a project, with each participant in their own workspace.
+    """Run a whole project, with two sites and a different person in each role.
 
-    Every step of the project's protocol runs in turn, from pprl invite to
-    the coordinator's pprl destroy, with two sites and every role held by a
-    different person. With ``keep``, the demo stops before the first
-    workspace is destroyed. With ``messy``, each site first hashes a messy
-    raw export, which pprl refuses, and then corrects it.
-
-    If a step fails, or pprl accepts a messy export, the demo stops there.
+    With ``messy``, each site first hashes a messy raw export, which pprl refuses, and
+    then corrects it. With ``keep``, stop before any workspace is destroyed. If a step
+    fails, or pprl accepts a messy export, stop there.
     """
     reset()
     settings = PROJECT_SETTINGS | {"name": f"Playground ({size})"}
@@ -348,7 +329,7 @@ def demo(size: str, *, messy: bool, keep: bool = False) -> None:
 
 
 def _demo_messy(flow: Flow) -> None:
-    """Have each site hash a messy raw export, which pprl refuses, then correct it."""
+    """Have each site hash a messy raw export, and then correct it."""
     _say("Each site's export is messy at first, so pprl hash refuses it")
     for i, site in enumerate(flow.sites):
         workspace = flow.workspace(flow.site_participant(site))
@@ -396,11 +377,11 @@ def main(argv: list[str] | None = None) -> None:
 
 
 if __name__ == "__main__":
-    # Importing pprl installs a handler that stops pprl quietly on Ctrl+C
-    # while it starts. The playground handles Ctrl+C itself instead.
+    # Importing pprl installs a handler that makes Ctrl+C stop pprl quietly while it
+    # starts. The playground handles Ctrl+C itself.
     signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         main()
-    except KeyboardInterrupt:  # Pressed between pprl's runs
+    except KeyboardInterrupt:  # Pressed between pprl's runs.
         print("\nThe playground was stopped (Ctrl+C).", file=sys.stderr)
         sys.exit(INTERRUPTED)

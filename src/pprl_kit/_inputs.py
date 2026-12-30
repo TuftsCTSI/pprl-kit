@@ -1,9 +1,6 @@
-"""Check a command's inputs, recording each problem as a row of a table.
+"""Check a command's inputs, and record each problem as a row of a table.
 
-Every command checks all of its inputs before it writes anything. The
-inputs are files and their names, file contents, and settings. Each check
-returns what it checked (a path, a DataFrame or a value), or None if the
-check failed. The wording comes from the message catalog.
+Each check returns what it checked: a path, a DataFrame or a value.
 """
 
 from dataclasses import dataclass, field
@@ -48,11 +45,7 @@ def _checked_path(
     find: Callable[[], Path],
     problems: tuple[type[Exception], ...],
 ) -> Path | None:
-    """Return the path that ``find()`` returns, or record its problem and return None.
-
-    If ``find()`` raises one of ``problems``, the recorded row holds that
-    error's message.
-    """
+    """Return the path that ``find()`` returns, or record one of ``problems``."""
     with ctx.attempt(label, problems):
         return find()
     return None
@@ -68,10 +61,9 @@ def check_input(
     folder: Path | str,
     supplied: bool,
 ) -> Path | None:
-    """Check that the input file ``name`` (from setting ``key``) exists.
+    """Check that the input file ``name``, from the setting ``key``, exists.
 
-    ``supplied`` means the user named the file, so every message marks the
-    name that way, so that the log withholds it.
+    If the user ``supplied`` the name, the log withholds it.
     """
     return _checked_path(
         ctx,
@@ -88,9 +80,9 @@ def check_output(
     name: str | None,
     folder: Path | str,
 ) -> Path | None:
-    """Check that the output ``name`` (from setting ``key``) does not exist yet.
+    """Check that the output ``name``, from the setting ``key``, does not exist yet.
 
-    The output may be a file or a folder. It must be inside the workspace.
+    The output can be a file or a folder. It must be inside the workspace.
     """
     return _checked_path(
         ctx,
@@ -100,14 +92,12 @@ def check_output(
     )
 
 
-# How many bytes at the start of a file are examined to see how it was saved.
+# How many bytes at the start of a file show how it was saved.
 _SAMPLED = 64 * 1024
 
 
 def _endings(data: bytes) -> str:
-    r"""Name the line endings used at the start of a file.
-
-    The result is Windows, Unix, classic Mac, mixed or none.
+    r"""Return the line ending that ``data`` uses, or "mixed" or "none".
 
     >>> _endings(b"a,b\r\n1,2\r\n"), _endings(b"a\nb\r\n"), _endings(b"a,b")
     ('\r\n', 'mixed', 'none')
@@ -122,8 +112,8 @@ def _endings(data: bytes) -> str:
 def log_csv(path: Path, rows: int, columns: int, *, supplied: bool) -> None:
     """Log how a CSV file that a command read was saved, and its shape.
 
-    Never log its contents or its column names, which the user supplied.
-    Also leave out its name if the user ``supplied`` it.
+    Never log its contents or its column names, which the user supplied. If the user
+    ``supplied`` its name, the log withholds that too.
     """
     with Path(path).open("rb") as handle:
         start = handle.read(_SAMPLED)  # pragma: no mutate, a sample is enough to tell
@@ -141,11 +131,9 @@ def log_csv(path: Path, rows: int, columns: int, *, supplied: bool) -> None:
 
 
 def log_pprl_file(path: Path, pprl_file: PprlFile) -> None:
-    """Log a pprl file that a command read.
+    """Log what the header of a pprl file says.
 
-    Log the header's kind, build and random ids, its members, and the files
-    it was made from. The header gives the shape of a table that is not
-    locked, so only such a member's rows and columns are logged.
+    The header has no rows and columns for a locked table, so the log has none either.
     """
     header = pprl_file.header
     members = _wording.listed(
@@ -186,15 +174,14 @@ def check_csv(
     supplied: bool,
     needed: Collection[str] | None = None,
 ) -> tuple[pd.DataFrame | None, bool]:
-    """Read the CSV file at ``path`` (from check_input), recording problems in ctx.
+    """Read the CSV file at ``path``, and record its problems.
 
-    Return its rows, and whether the whole file was read without a problem.
-    If not, the rows are those that could be read, or None, and are fit only
-    for checking (see csv_chunks).
+    Return its rows, and whether the whole file was read without a problem. If not, the
+    rows are those that could be read, or None, and are only for checking.
 
-    With ``need_rows``, a file with a header but no rows fails. ``supplied``
-    means the user named the file (see check_input). ``needed`` gives the
-    columns that the caller will use, if not all of them (see csv_chunks).
+    - ``need_rows`` says that a file without rows is a problem.
+    - If the user ``supplied`` the file's name, the log withholds it.
+    - ``needed`` gives the columns that the caller will use, or None for all of them.
     """
     if path is None:
         return None, False
@@ -226,8 +213,7 @@ def check_input_csv(
 ) -> tuple[Path | None, pd.DataFrame | None]:
     """Run check_input, then check_csv. ``labels`` are for the file and its contents.
 
-    Return the path, and the rows that could be read, or None if there are none
-    because of a problem.
+    Return the path, and the rows that could be read, or None if a problem left none.
     """
     file_label, content_label = labels
     path = check_input(
@@ -248,10 +234,9 @@ def check_sites(
     not_list: _wording.Message,
     at_least: int = 1,
 ) -> None:
-    """Check `sites`.
+    """Check that `sites` is a list of at least ``at_least`` names of sites.
 
-    `sites` must be a list of at least ``at_least`` names that can be a
-    site's; ``not_list`` is the message if it is not.
+    ``not_list`` is the message if it is no such list.
     """
     if not (isinstance(sites, list) and len(sites) >= at_least):
         ctx.fail(Label.SITES, not_list(value=_wording.shown(sites)))
@@ -266,10 +251,7 @@ def check_columns(
     required: Iterable[str],
     path: Path | str | None,
 ) -> bool:
-    """Check that every required column exists in df.
-
-    Return True if all are present, and False otherwise.
-    """
+    """Check that ``df`` has every ``required`` column, and return whether it does."""
     missing = [c for c in required if c not in df.columns]
     if missing:
         ctx.fail(label, _missing_columns(df, missing, path))
@@ -278,17 +260,14 @@ def check_columns(
 
 
 def ignored_columns(found: Iterable[str], used: Collection[str]) -> list[str]:
-    """List the columns of a site's export that the project does not use.
-
-    ``found`` gives the export's columns, and ``used`` those the project uses.
-    """
+    """List the columns ``found`` in a site's export that the project does not use."""
     return [column for column in found if column not in used]
 
 
 def note_ignored_columns(path: Path | str, columns: list[str]) -> None:
     """Name the ``columns`` of the export at ``path`` that were ignored, if any.
 
-    Their names are text the user supplied, which the log withholds.
+    The user supplied their names, so the log withholds them.
     """
     if columns:
         note_user(
@@ -299,7 +278,7 @@ def note_ignored_columns(path: Path | str, columns: list[str]) -> None:
 
 
 def _file_name(path: Path | str | None) -> str:
-    """Return the name of the file whose rows are checked (see display_name)."""
+    """Return the name of the file whose rows are checked."""
     if path is None:  # Never: a file's rows always come with its name.
         raise AssertionError
     return display_name(path)
@@ -308,7 +287,7 @@ def _file_name(path: Path | str | None) -> str:
 def _missing_columns(
     df: pd.DataFrame, missing: Iterable[str], path: Path | str | None
 ) -> str:
-    """Return the message for missing columns. It also lists the file's columns."""
+    """Return the message for missing columns, which also lists the file's columns."""
     return msg.MISSING_COLUMNS(
         name=_file_name(path),
         columns=[_wording.supplied(column) for column in missing],
@@ -319,7 +298,7 @@ def _missing_columns(
 def badly_written(ids: pd.Series) -> pd.Series:
     """Find the ids that are blank or have spaces around them.
 
-    pprl compares ids exactly as they are written and never repairs one.
+    pprl compares ids exactly as they are written, and never repairs one.
 
     >>> list(badly_written(pd.Series(["1", "", " ", "2 ", "A 3"])))
     [False, True, True, True, False]
@@ -342,10 +321,10 @@ def check_formats(
 ) -> None:
     """Check every date, zip and state field against its format, as written.
 
-    Spaces around a value, or a lowercase state, count as errors. An empty
-    value passes. A field that ``df`` has no column for is skipped.
+    So spaces around a value, or a lowercase state, are errors. An empty value passes. A
+    field that ``df`` has no column for is skipped.
 
-    ``message`` lists rows by their row number, never by a value or id.
+    ``message`` lists the rows by number, and never gives a value or an id.
     """
     for column, field_type in types.items():
         if field_type not in FORMATS or column not in df.columns:
@@ -368,7 +347,7 @@ def check_formats(
 
 
 def prepared_fields(df: pd.DataFrame, types: dict) -> pd.DataFrame:
-    """Prepare each field of ``df`` for hashing, as its type in ``types`` says."""
+    """Prepare each field of ``df`` for hashing, as its type says."""
     return pd.DataFrame(
         {column: df[column].map(PREPARERS[kind]) for column, kind in types.items()},
         index=df.index,  # pragma: no mutate, each field's column carries it
@@ -379,13 +358,12 @@ def prepared_fields(df: pd.DataFrame, types: dict) -> pd.DataFrame:
 class Unhashed:
     """The rows of a patient file that are not hashed, and why.
 
-    A value counts as empty if it is empty once prepared for hashing, such as
+    A value counts as empty if nothing is left once it is prepared for hashing, such as
     a value of only spaces or punctuation.
 
-    - ``no_identifiers`` marks the rows with every field empty. Hashed, such
-      rows would all match each other.
-    - ``no_value`` marks, for each field that the project requires, the other
-      rows where it is empty.
+    - ``no_identifiers`` marks the rows with every field empty. If they were hashed,
+      they would all match each other.
+    - ``no_value`` marks, for each required field, the other rows where it is empty.
     """
 
     no_identifiers: pd.Series
@@ -393,7 +371,7 @@ class Unhashed:
 
     @property
     def missing_required(self) -> pd.Series:
-        """Mark the rows with a value, but with none in some required field."""
+        """Mark the rows that have a value, but not in every required field."""
         found = pd.Series(data=False, index=self.no_identifiers.index)
         for rows in self.no_value.values():
             found |= rows
@@ -448,13 +426,11 @@ def check_pprl_input(
     site: str | None = None,
     lazy: bool = False,
 ) -> PprlFile | None:
-    """Check the pprl file ``name`` in ``folder``.
+    """Check the pprl file ``name`` in ``folder``, and return it.
 
-    Check that the file exists, is complete, and is a file of ``kind`` for
-    this build of pprl. With ``provenance`` (a dict of the workspace's ``project``
-    and ``bundle_set``), also check that the file belongs to this project
-    and bundle set, and to ``site`` if given. Return the PprlFile, or None.
-    With ``lazy``, only the JSON members are loaded.
+    It must be a complete file of ``kind`` from this build of pprl. If ``provenance`` is
+    given, it must also belong to that ``project`` and ``bundle_set``, and to ``site``
+    if given. If ``lazy``, load only the JSON members.
     """
     provenance = provenance or {}
     problems = (FileNotFoundError, TypeError, ValueError, _pprl_file.PprlFileError)
@@ -486,11 +462,9 @@ def checked_key_file(
     check: Callable[[PprlFile], None],
     provenance: dict,
 ) -> PprlFile | None:
-    """Check the pprl file ``name`` in ``folder``, and the key it holds.
+    """Check the pprl file ``name`` as check_pprl_input does, then the key in it.
 
-    Check the file as check_pprl_input does, then its key with ``check``, one
-    of _locking's checks, which raises PprlFileError if the key is not
-    usable. Return the PprlFile, or None.
+    ``check`` raises PprlFileError if the key cannot be used.
     """
     key_file = check_pprl_input(ctx, label, name, folder, kind, provenance=provenance)
     if key_file is None:
@@ -510,16 +484,12 @@ def opened_bundle(
     role: str,
     check: Callable[[PprlFile], object],
 ) -> PprlFile | None:
-    """Open ``role``'s part of ``bundle`` in ``folder`` with its ``private_file``.
+    """Check a bundle, and open ``role``'s part of it with its ``private_file``.
 
-    Check the bundle as check_pprl_input does, open the part, then check the
-    keys it holds with ``check``, which raises PprlFileError if a key the
-    command needs is not usable. Return the opened part (see
-    _locking.open_bundle), or None if any of this fails or ``private_file``
-    is None; ``ctx`` records the problem.
+    ``check`` raises PprlFileError if a key that the command needs cannot be used.
 
-    Before any command runs, the workspace checks that its bundle is for its
-    own project, role and site, so the site needs no check here.
+    This does not check the site, because the workspace checks that its bundle is for
+    its own project, role and site before any command runs.
     """
     bundle_file = check_pprl_input(
         ctx,
@@ -548,14 +518,12 @@ def unlocked_secret(
 ) -> tuple[str | None, PprlFile | None, PprlFile | None]:
     """Open the site's ``bundle`` with the site's private key, for its secret.
 
-    Return the secret, the opened bundle, which also holds the agents'
-    public keys, and the private key file. The public key of ``agent``, the
-    role that the command's output is locked to, must be usable. Each is
-    None if it fails; ``ctx`` records the problem.
+    Return the secret, the opened bundle and the private key file, each None if it
+    fails. The opened bundle must also hold a usable public key for ``agent``, the role
+    that the command's output is locked to.
 
-    Before any command runs, the workspace checks that its private key is
-    for its own project and site, and opens its bundle, so neither needs a
-    check here.
+    This does not check the project or the site, because the workspace checks its
+    private key and its bundle before any command runs.
     """
     private = check_pprl_input(
         ctx, Label.PRIVATE_KEY, private_key, folder, "private_key"
@@ -580,11 +548,9 @@ def unlocked_secret(
 
 @dataclass
 class HashFile:
-    """A hash file that has been checked (see check_hash_files).
+    """A hash file that has been checked, with its rows, and their hashes as bitarrays.
 
-    It holds the file, its site, its rows, and their hashes as bitarrays.
-    The file is None for hashes that were made in memory, as a sweep
-    makes them.
+    ``file`` is None for hashes that were made in memory, as a sweep makes them.
     """
 
     file: _pprl_file.PprlFile | None
@@ -602,19 +568,14 @@ def check_hash_files(
     *,
     private_key: PprlFile | None,
 ) -> list[HashFile | None]:
-    """Check the hash files for link, recording results in ctx.
+    """Check the hash files for link, and return a HashFile or None for each, in order.
 
-    Check that there are at least 2 files, and that each is a complete hash
-    file with rows (see check_pprl_input), the i-th from the i-th of
-    ``sites``. Check that every hash, in every file, has the same length, as
-    pprl hash writes them.
+    There must be at least two files, the first from the first of ``sites``, and so on.
+    Each must be locked and have rows, and every hash in every file must have the same
+    length.
 
-    Each file must be locked, as pprl hash locks it, and is unlocked with the
-    link agent's ``private_key`` file. If that is None, since it failed its
-    own checks, the files are not unlocked.
-
-    Return a HashFile for each file, in order, with None for a file that
-    failed.
+    ``private_key`` is the link agent's file, or None if it failed its own checks. The
+    files are then not unlocked.
     """
     names: list = []
     if isinstance(hashes, list) and len(hashes) > 1:
@@ -655,17 +616,12 @@ def _hashes_of(
     label: str,
     private_key: PprlFile | None,
 ) -> pd.DataFrame | None:
-    """Unlock the hash file ``pprl_file``, and return its rows.
-
-    The file must be locked, and is unlocked with the link agent's
-    ``private_key`` file, if that passed its own checks. Return None if it
-    fails; ``ctx`` records the problem under ``label``.
-    """
+    """Unlock the hash file ``pprl_file``, and return its rows."""
     name = display_name(pprl_file.path)
     if not pprl_file.locked:
         ctx.fail(label, msg.HASHES_NOT_LOCKED(name=name, site=pprl_file.header["site"]))
         return None
-    if private_key is None:  # Its own check failed, and ctx has the problem.
+    if private_key is None:  # Its own check failed.
         return None
     with ctx.attempt(label, _pprl_file.PprlFileError):
         return _locking.unlock_hashes(pprl_file, private_key)
@@ -673,10 +629,7 @@ def _hashes_of(
 
 
 def checked_hash_files(found: list[HashFile | None]) -> list[HashFile]:
-    """Return the hash files that check_hash_files found, all of them usable.
-
-    Call this only after the checks have concluded without a failure.
-    """
+    """Return the hash files, after the checks have concluded without a failure."""
     usable = [hash_file for hash_file in found if hash_file is not None]
     if len(usable) != len(found):  # Never: a failure would have stopped the run.
         raise AssertionError
@@ -688,8 +641,7 @@ def _check_hashes(
 ) -> None:
     """Read each file's hashes, and check that they all have the same length.
 
-    ``found`` comes from check_hash_files. A file whose hashes can't be read,
-    or differ in length, is recorded as failed and set to None.
+    In ``found``, set a file that fails to None.
     """
     bit_lengths = []
     for i, record in enumerate(found):
@@ -719,11 +671,10 @@ def _check_hashes(
 
 
 def delete_spent(files: Sequence[Path], folders: Sequence[Path] = ()) -> None:
-    """Delete ``files``, which no later command can need.
+    """Delete ``files``, which no later command can need, then each empty folder.
 
-    Then delete each of ``folders`` that is left empty. Log every file that
-    was deleted, and warn of every one that could not be. The command has
-    done its work, so it succeeds either way.
+    Log every file that was deleted, and warn of every one that could not be. The
+    command has done its work, so it succeeds either way.
     """
     deleted, left = [], []
     for path in files:

@@ -1,10 +1,6 @@
-"""Run the usability cases: one input given to one command, through the CLI.
+"""Run the usability cases: one input given to one command, through the command line.
 
-A Case says what the user did, and what pprl does with it: whether it
-accepts the input, and what it shows. ``run_case`` runs one in a fresh
-workspace for its command's role, with a copy of the inputs that
-``build_inputs`` makes. ``uv run python -m tests.playground try`` runs a case
-by hand in the playground, and ``errors`` runs every rejected one.
+Each case runs in a new workspace, with a copy of the same valid inputs.
 """
 
 import contextlib
@@ -44,7 +40,7 @@ from tests.helpers.files import (
     write_packed,
     write_prepared,
 )
-from tests.helpers.keys import merge_key, recipient_key_pair, write_agent_key_pair
+from tests.helpers.keys import merge_key, recipient_key_pair, write_owner_key_pair
 from tests.helpers.output import strip_ansi
 from tests.helpers.project import (
     HASHING,
@@ -67,8 +63,7 @@ if TYPE_CHECKING:
     from pprl_kit._wording import Message
     from tests.helpers.output import Said
 
-# The commands that the cases run: pprl on its own, and each command that
-# takes input from its user
+# The commands that the cases run: pprl on its own, and each one that takes input.
 COMMANDS = (
     "pprl",
     "invite",
@@ -80,17 +75,14 @@ COMMANDS = (
     "merge",
     "inspect",
 )
-# The commands whose settings come from the workspace's bundle
+# The commands whose settings come from the workspace's bundle.
 BUNDLED = ("hash", "pack", "unpack", "link", "merge", "inspect")
 
-# The recipient's private key, which unlocks the merged dataset file in the
-# inputs (see build_inputs). The recipient's workspace has a key pair of its
-# own, which this replaces for unpack.
+# The private key that the merged dataset file in the inputs is locked to. For unpack,
+# it replaces the one in the recipient's workspace.
 RECIPIENT_KEY = "recipient_key.pprl"
 
-# The role whose workspace each pprl command runs in. Also the inputs it reads
-# there, by their fixed names, copied from the inputs (see build_inputs), and
-# the inputs left out because the command would write them.
+# The role whose workspace a command runs in, if not a site's.
 ROLES = {
     "link": "link",
     "merge": "merge",
@@ -98,24 +90,20 @@ ROLES = {
     "invite": "coordinator",
     "bundles": "coordinator",
 }
+# The files that a command reads by a fixed name, and the input that each is a copy of.
 FIXED_INPUTS = {
     "hash": {"patients.csv": "patients_a.csv"},
-    # The hash file as the site keeps it once sent, which its linkage file
-    # was linked from.
+    # The hash file that the site sent, which its linkage file was linked from.
     "pack": {"outbox/link/site_a.hashes.pprl": file_name("hashes", "site_a")},
-    # The private key that the merged dataset file is locked to.
     "unpack": {file_name("private_key", "recipient"): RECIPIENT_KEY},
 }
-LEFT_OUT: dict[str, tuple[str, ...]] = {}
 
-
-# The commands whose cases run in a folder that is not yet a workspace, as
-# the command needs it.
+# The commands that make the workspace themselves, so their cases run in a new folder.
 STARTING = ("invite",)
 
 
 def role_of(command: str) -> str:
-    """Return the role of the workspace a command's cases run in."""
+    """Return the role whose workspace ``command`` runs in."""
     return ROLES.get(command, "site")
 
 
@@ -129,100 +117,83 @@ class _Drop:
         return "DROP"
 
 
-DROP = _Drop()  # In Case.config or Case.files: remove this key or file
+DROP = _Drop()  # Removes a setting or a file.
 
 
 @dataclass(frozen=True)
 class Case:
     """One input given to one command, and what pprl does with it.
 
-    The command runs through pprl's command line, in a fresh workspace for
-    its role (see ``role_of``), or in a fresh folder for a command that
-    makes the workspace (see STARTING). The workspace holds a copy of the inputs
-    (see ``build_inputs``), with the ones the command reads under their
-    fixed names (see FIXED_INPUTS).
+    The workspace has the valid inputs, and either the role's bundle or a project.yml.
+    A case changes these:
 
-    A pprl command's settings come from the workspace's bundle. The bundle
-    holds the role's test settings, updated with
-    ``bundle``, unless ``bundle_text`` gives the whole file (DROP means no
-    bundle). A command on the project reads a config instead. The config is
-    DEFAULT_CONFIGS[command] updated with ``config``, written to the name
-    the command reads when given none (see CONFIG_NAMES), unless
-    ``config_text`` gives the whole file (DROP means no file).
+    - ``bundle`` replaces some of the bundle's settings, and ``bundle_text`` the whole
+      file.
+    - ``config`` replaces some of project.yml's settings, and ``config_text`` the whole
+      file.
+    - ``files`` writes other files.
 
-    ``files`` first writes files in the workspace, or removes them with
-    DROP. A file's text can also be bytes, or a function of the workspace's
-    path (see ``edited``). "{workspace}" in ``argv`` or in a config value
-    stands for the absolute path of the workspace.
+    DROP removes a file, or a setting of ``config``. The contents of ``bundle_text`` and
+    ``files`` can also be a function, of the bundle's path or of the workspace.
+    "{workspace}" in ``argv`` or ``config`` stands for the workspace's path.
 
-    ``answers`` is what the user types, if the command asks; with none, the
-    command finds no more input.
+    ``answers`` is what the user types, if the command asks. After it, there is no more
+    input.
 
-    The outcome is ``accepted`` (exit code 0), rejected (exit code 1), or
-    ``crashes`` (an uncaught exception of that type). In every case, the
-    output (or the exception's message), or else the [INFO] lines that the
-    run logged, must contain ``says``. That is a
-    text, a Message from the catalog (with any details in its
-    placeholders), a Message with the details that ``said`` gives, or a
-    tuple of these, which must all be shown.
+    The command is ``accepted`` (exit code 0), or rejected (exit code 1), or ``crashes``
+    with an uncaught exception of that type. Its output, or the exception's message, or
+    else the [INFO] lines in the log, must show all of ``says``.
     """
 
     command: str
-    did: str  # What the user did, in a few words
+    did: str  # What the user did, in a few words.
     says: str | Message | Said | tuple
     config: dict = field(default_factory=dict)
     config_text: str | _Drop | None = None
     bundle: dict = field(default_factory=dict)
     bundle_text: str | bytes | Callable[[Path], str | bytes] | _Drop | None = None
-    role: str | None = None  # The workspace's role, if not the command's
+    role: str | None = None  # The workspace's role, if not the command's.
     files: dict = field(default_factory=dict)
     argv: tuple | None = None
     answers: str = ""
     accepted: bool = False
     crashes: str | None = None
-    creates: str | None = None  # A file that must exist afterward
+    creates: str | None = None  # A file that must exist afterward.
 
     @property
     def outcome(self) -> str:
-        """Return the case's outcome, as the grid marks it."""
+        """Return the outcome in words."""
         if self.crashes:
             return f"crashes ({self.crashes})"
         return "accepted" if self.accepted else "rejected"
 
     @property
     def says_all(self) -> tuple:
-        """Return the messages and texts that the output must show."""
+        """Return each message or text that must be shown."""
         return self.says if isinstance(self.says, tuple) else (self.says,)
 
 
-# The config file each command reads by default, and its valid contents.
+# The config file that each command reads by default, and its valid contents.
 CONFIG_NAMES = dict.fromkeys(("invite", "bundles"), "project.yml")
 
 DEFAULT_CONFIGS = dict.fromkeys(("invite", "bundles"), PROJECT_SETTINGS)
 
 
 def build_inputs(folder: Path) -> None:
-    """Fill ``folder`` with the valid files every case starts from.
+    """Write in ``folder`` the valid files that every case starts from.
 
-    patients_a.csv, patients_b.csv  two sites sharing 8 individuals, as
-                                    synth writes them, keyed by person_id
-    tables/scores.csv               site_a's table, by person_id
-    site_a.prepared.pprl, site_b... each site's table, every row kept, with
-                                    person_ids as study_ids, as pprl hash
-                                    writes it
-    site_a.records.csv, site_b...   each site's patients to hash, keyed by
-                                    those study_ids (see write_records)
-    site_a.hashes.pprl, site_b...   their hashes, made from the prepared
-                                    file
+    patients_a.csv, patients_b.csv  two sites' patients, 8 of them at both
+    tables/scores.csv               site_a's table
+    site_a.prepared.pprl, site_b... each site's table, as pprl hash writes it, but
+                                    with person_ids as study_ids
+    site_a.records.csv, site_b...   each site's records, with those study_ids
+    site_a.hashes.pprl, site_b...   their hashes
     512.hashes.pprl                 site_b's hashes with 512 bits, not 1024
     other_secret.hashes.pprl        site_b's hashes, made with another secret
-    site_a.linkage.pprl, site_b...  each site's linkage file, the two sites
-                                    linked
-    site_a.tables.pprl, site_b...   each site's table as pack writes it,
-                                    locked to the merge agent's public key
-    merged.pprl                     the merged dataset, as merge writes it
-    recipient_key.pprl              the recipient's private key, which
-                                    unlocks it
+    site_a.linkage.pprl, site_b...  the linkage files of the two sites
+    site_a.tables.pprl, site_b...   each site's table, as pprl pack writes it
+    merged.pprl                     the merged dataset, as pprl merge writes it
+    recipient_key.pprl              the recipient's private key, which unlocks it
     """
     folder = Path(folder)
     staging = folder.parent / f"{folder.name}_staging"
@@ -259,7 +230,7 @@ def build_inputs(folder: Path) -> None:
             folder=folder,
         )
         assert rc == 0, f"Could not hash {output}"
-    # Hashes of another length, which pprl itself no longer writes.
+    # pprl itself does not write hashes of this length.
     hashes = read_hashes(folder / file_name("hashes", "site_b"))
     write_locked_hashes(
         folder / "512.hashes.pprl",
@@ -283,10 +254,9 @@ def build_inputs(folder: Path) -> None:
     write_bundle_file(
         folder / merge_bundle, "merge", merge_key(recipient_key_pair(staging / "keys"))
     )
-    # The merge agent's private key unlocks the tables files for this merge
-    # only. The merge workspace has the same key pair of its own.
+    # This private key is only for the merge here. A merge workspace has its own copy.
     merge_private = file_name("private_key", "merge")
-    write_agent_key_pair(staging / "merge", "merge")
+    write_owner_key_pair(staging / "merge", "merge")
     shutil.copy(staging / "merge" / merge_private, folder / merge_private)
     rc = _merge.merge(
         sites=["site_a", "site_b"],
@@ -311,10 +281,7 @@ def build_inputs(folder: Path) -> None:
 def edited(
     name: str, change: Callable[[pd.DataFrame], pd.DataFrame]
 ) -> Callable[[Path], str]:
-    """Make file text from the workspace's CSV file ``name``, changed.
-
-    The file is read as a DataFrame and passed through ``change``.
-    """
+    """Make file text: the workspace's CSV file ``name``, with ``change`` applied."""
 
     def text(folder: Path) -> str:
         df = change(read_csv_frame(Path(folder) / name))
@@ -329,14 +296,11 @@ def repacked(
     member: str | None = None,
     **header: object,
 ) -> Callable[[Path], bytes]:
-    """Make file bytes by rewriting the workspace's pprl file ``name`` with changes.
+    """Make file bytes: the workspace's pprl file ``name``, with ``change`` applied.
 
-    Its ``member`` (by default its only CSV member) is passed through
-    ``change``. A tables file's tables, a linkage file's rows and a hash
-    file's hashes are locked, so they are unlocked, changed and locked
-    again, as pprl pack, pprl link and pprl hash lock them. ``header`` replaces
-    any of the header's project, set, site, kind or build. Only a
-    deliberate edit could produce such a file.
+    The change is to ``member``, or else to the only CSV member. A file that is locked
+    is locked again in the same way. ``header`` replaces settings in the header. Only a
+    deliberate edit could make such a file.
     """
 
     def data(folder: Path) -> bytes:
@@ -345,46 +309,37 @@ def repacked(
         staged = Path(folder) / ".repacked.pprl"
         kept = ("kind", "project", "bundle_set", "site", "inputs")
         written = {k: original.header[k] for k in kept} | header
+        inputs = original.header["inputs"]
         if change is not None and original.header["kind"] == "tables":
             tables = packed_tables(path)
             key = member or next(iter(tables))
             tables[key] = change(tables[key])
-            write_locked_tables(
-                staged, tables, provenance=written, inputs=original.header["inputs"]
-            )
-            result = staged.read_bytes()
-            staged.unlink()
-            return result
-        if original.header["kind"] == "linkage":
+            write_locked_tables(staged, tables, provenance=written, inputs=inputs)
+        elif original.header["kind"] == "linkage":
             rows = linkage_rows(original)
             write_locked_linkage(
                 staged,
                 rows if change is None else change(rows),
                 provenance=written,
-                inputs=original.header["inputs"],
+                inputs=inputs,
             )
-            result = staged.read_bytes()
-            staged.unlink()
-            return result
-        if original.locked and written["kind"] == "hashes":
+        elif original.locked and written["kind"] == "hashes":
             rows = hash_rows(original)
             write_locked_hashes(
                 staged,
                 rows if change is None else change(rows),
                 provenance=written,
-                inputs=original.header["inputs"],
+                inputs=inputs,
             )
             reheader(staged, _pprl_file.read_header(staged) | header)
-            result = staged.read_bytes()
-            staged.unlink()
-            return result
-        members = dict(original.members)
-        if change is not None:
-            key = member or next(
-                n for n, m in members.items() if not isinstance(m, dict)
-            )
-            members[key] = change(members[key])
-        write_again(staged, members, written)
+        else:
+            members = dict(original.members)
+            if change is not None:
+                key = member or next(
+                    n for n, m in members.items() if not isinstance(m, dict)
+                )
+                members[key] = change(members[key])
+            write_again(staged, members, written)
         result = staged.read_bytes()
         staged.unlink()
         return result
@@ -401,7 +356,7 @@ def _fill(value: dict, folder: Path) -> dict: ...
 @overload
 def _fill(value: object, folder: Path) -> object: ...
 def _fill(value: object, folder: Path) -> object:
-    """Return ``value`` with "{workspace}" in its strings replaced by the path."""
+    """Replace "{workspace}" with the path in every string in ``value``."""
     if isinstance(value, str):
         return value.replace("{workspace}", str(folder))
     if isinstance(value, list):
@@ -412,12 +367,9 @@ def _fill(value: object, folder: Path) -> object:
 
 
 def prepare_case(case: Case, inputs: Path, folder: Path) -> list[str]:
-    """Make the workspace ``folder`` for ``case``, and return the command line to run.
+    """Make the workspace for ``case``, and return the command line to run.
 
-    For a command that makes the workspace itself (see STARTING), the folder
-    is not yet one. It gets a copy of ``inputs``, with the command's inputs
-    under their fixed names, its bundle or config, and the case's files. The
-    command line leaves out the program's name.
+    The command line leaves out the program's name.
     """
     folder = Path(folder)
     if case.command in STARTING:
@@ -432,27 +384,21 @@ def prepare_case(case: Case, inputs: Path, folder: Path) -> list[str]:
     _write_case_files(case, folder)
     _write_case_config(case, folder)
     if case.argv is None:
-        return [case.command]  # The command reads its default config file.
+        return [case.command]
     return _fill(list(case.argv), folder)
 
 
 def _copy_inputs(case: Case, inputs: Path, folder: Path) -> None:
-    """Copy ``inputs`` to ``folder``, with the command's inputs under fixed names.
-
-    Inputs that the case leaves out are not copied.
-    """
+    """Copy ``inputs`` to ``folder``, and add the command's fixed names."""
     shutil.copytree(inputs, folder, dirs_exist_ok=True)
     for name, source in FIXED_INPUTS.get(case.command, {}).items():
         if name != source:
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(folder / source, folder / name)
-    for name in LEFT_OUT.get(case.command, ()):
-        path = folder / name
-        shutil.rmtree(path) if path.is_dir() else path.unlink()
 
 
 def _write_case_bundle(case: Case, folder: Path) -> None:
-    """Write the bundle for ``case``, then replace or drop it as the case says."""
+    """Write the bundle for ``case``, or drop it."""
     write_bundle(folder, **case.bundle)
     marker = read_workspace(folder)
     assert marker.bundle_name is not None  # The case's role has a bundle.
@@ -468,7 +414,7 @@ def _write_case_bundle(case: Case, folder: Path) -> None:
 
 
 def _write_case_files(case: Case, folder: Path) -> None:
-    """Write or drop each of the case's own files."""
+    """Write or drop each of the case's files."""
     for name, text in case.files.items():
         path = folder / name
         if text is DROP:
@@ -483,7 +429,7 @@ def _write_case_files(case: Case, folder: Path) -> None:
 
 
 def _write_case_config(case: Case, folder: Path) -> None:
-    """Write the config file that the command reads, as the case gives it."""
+    """Write the config file for ``case``, or drop it."""
     config_name = CONFIG_NAMES.get(case.command)
     if case.config_text is DROP:
         if config_name:
@@ -499,9 +445,9 @@ def _write_case_config(case: Case, folder: Path) -> None:
 
 
 def run_case(case: Case, inputs: Path, folder: Path) -> tuple[object, str]:
-    """Run ``case`` in a workspace at ``folder``/workspace holding a copy of ``inputs``.
+    """Run ``case`` in ``folder``/workspace.
 
-    Return (exit code or exception, everything printed).
+    Return the exit code or the exception, and everything shown.
     """
     workspace = Path(folder) / "workspace"
     argv = prepare_case(case, inputs, workspace)

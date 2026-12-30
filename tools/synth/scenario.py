@@ -1,10 +1,8 @@
-"""Define what a scenario contains, and read it from YAML. All parsing happens here.
+"""Define what a scenario contains, and read it from YAML.
 
-A scenario is the simulated world that one YAML config describes: the
-sites, the individuals who live in it, and what each site records about
-them. Each top-level key is either one of the synth keys below or a shared
-OMOP table (``omop_cdm`` explains how tables and columns are named). Any
-other key is an error.
+A scenario is the simulated world that one YAML config describes: the sites, the
+individuals who live in it, and what each site records about them. Each top-level key is
+one of the keys below, or a shared OMOP table. Any other key is an error.
 """
 
 import math
@@ -76,8 +74,8 @@ SCENARIO_KEYS = (
     "site_coverage",
 )
 
-# `shared`: an individual's person_id is the same at every site.
-# `per_site`: each site scrambles it into its own person_id.
+# `shared`: an individual has the same person_id at every site.
+# `per_site`: an individual has a different, scrambled person_id at each site.
 PERSON_ID_MODES = ("shared", "per_site")
 
 # How many of the sites that can record a generated event do record it.
@@ -88,16 +86,15 @@ RELATIVE_KEYS = ("twin", "family", "junior")
 # `omop` writes every CDM table; `patients` writes the pprl patient file.
 OUTPUTS = ("omop", "patients")
 
-# An individual's identifying information, as written in the patient file
-# (where `name` is "first_name last_name"). These are synth keys, not OMOP
+# An individual's identifying information, for the patient file. These are not OMOP
 # columns.
 PII_KEYS = ("first_name", "last_name", "city", "state", "zip")
 ADDRESS_KEYS = ("city", "state", "zip")
 
 INDIVIDUAL_KEYS = ("description", "expected", "sites", "at_sites", *PII_KEYS)
 
-# Person columns that identify an individual or give their date of birth,
-# so they cannot vary between sites.
+# Person columns that cannot vary between sites, because they identify an individual or
+# give their date of birth.
 FIXED_PERSON_COLUMNS = (
     "person_id",
     "person_source_value",
@@ -107,11 +104,10 @@ FIXED_PERSON_COLUMNS = (
     "birth_datetime",
 )
 
-# Event columns set from the individual and the visit the event belongs to.
+# Event columns that synth sets, from the event's individual and visit.
 LINKING_EVENT_COLUMNS = ("person_id", "visit_occurrence_id")
 
-# Concept 9202, Outpatient Visit. This is the visit concept used when no event
-# on that date gives one.
+# The concept of a visit whose events give none: an outpatient visit.
 DEFAULT_VISIT_CONCEPT = 9202
 
 
@@ -124,20 +120,20 @@ class ClinicalEvent:
 
     table: str
     columns: OmopRow
-    # Columns of the visit the event belongs to (tables linked to visits).
+    # Columns of the visit that the event belongs to.
     visit: OmopRow = field(default_factory=dict)
     # The sites that record the event, or None for every site of the individual.
     sites: list | None = None
 
     @property
     def start_date(self) -> date:
-        """Return the event's start date, from its table's start date column."""
+        """Return the date in the table's start date column."""
         return self.columns[omop_table(self.table).start_date_column]
 
 
 @dataclass
 class SiteDifferences:
-    """What one site records differently, exactly as stated under ``at_sites``."""
+    """What one site records differently, exactly as ``at_sites`` gives it."""
 
     person_columns: OmopRow = field(default_factory=dict)
     pii: dict = field(default_factory=dict)
@@ -147,9 +143,8 @@ class SiteDifferences:
 class Individual:
     """One simulated person, as they really are.
 
-    Each of the individual's ``sites`` keeps its own record of them, which
-    may differ from the truth. ``individual_id`` identifies them in the
-    scenario. Each site knows them by a person_id.
+    Each of their ``sites`` has its own record of them, which may differ. The
+    ``individual_id`` is theirs in the scenario, and a person_id at each site.
     """
 
     individual_id: int
@@ -158,7 +153,7 @@ class Individual:
     description: str = ""
     expected: dict = field(default_factory=dict)
     person_columns: OmopRow = field(default_factory=dict)
-    # PII stated in the YAML (first_name, city, ...), used as written.
+    # PII that the YAML gives, used as written.
     pii: dict = field(default_factory=dict)
     at_sites: dict = field(default_factory=dict)  # site -> SiteDifferences
     events: list = field(default_factory=list)
@@ -176,7 +171,7 @@ class ModuleUse:
 
 @dataclass
 class GeneratedGroup:
-    """A number of generated individuals who all have records at the same sites."""
+    """Generated individuals who all have records at the same sites."""
 
     sites: list
     count: int
@@ -230,8 +225,7 @@ class EventSharing:
     rates: list = field(default_factory=lambda: [0.0, 0.0, 1.0])
     # Chance that a site records a redrawn copy in the same month.
     same_month: float = 0.0
-    # Maps a site to the modules it records. A site not listed records every
-    # module.
+    # The modules that each site records. A site that is not listed records them all.
     coverage: dict = field(default_factory=dict)
 
     def covers(self, site: str, module: str) -> bool:
@@ -241,7 +235,7 @@ class EventSharing:
 
 @dataclass
 class Scenario:
-    """A scenario, read and checked. It holds everything synth needs to write data."""
+    """A scenario, read and checked."""
 
     name: str
     seed: int | str
@@ -253,9 +247,8 @@ class Scenario:
     shared_rows: dict
     attribute_pools: list
     pii_variation: PiiVariation
-    # Maps table name to {position in shared_rows: the sites that write the
-    # row}, for rows that list their `sites`. Any other row is written by every
-    # site.
+    # For each table, {position in shared_rows: the sites that write the row}. Every
+    # site writes a row that is not listed.
     shared_row_sites: dict = field(default_factory=dict)
     person_ids: str = "shared"
     # Whether each site writes a location row for each person's address.
@@ -267,7 +260,7 @@ class Scenario:
     generated: list = field(default_factory=list)  # The generated individuals
 
     def shared_table_rows(self, table_name: str, site: str | None = None) -> list:
-        """Return a shared table's rows: all of them, or those that ``site`` writes."""
+        """Return a shared table's rows, or only those that ``site`` writes."""
         rows = self.shared_rows.get(table_name, [])
         if site is None:
             return rows
@@ -291,8 +284,8 @@ def scenario_name(path: Path) -> str:
 def output_folder_name(path: Path) -> str:
     """Name the folder, next to the scenario, that its dataset is written to.
 
-    A file scenario ``linkage.yml`` writes ``linkage/``. A directory scenario
-    ``boston/`` can't write into itself, so it writes ``boston_output/``.
+    The file ``linkage.yml`` writes ``linkage/``. The directory ``boston/`` cannot write
+    into itself, so it writes ``boston_output/``.
     """
     name = scenario_name(path)
     return f"{name}_output" if Path(path).is_dir() else name
@@ -372,7 +365,7 @@ def load_scenario(path: Path) -> Scenario:
 
 
 def check_top_level_keys(scenario_yaml: ScenarioYaml) -> None:
-    """Check that each top-level key is a scenario key or a shared table's name."""
+    """Check that each top-level key is a scenario key or a shared table."""
     for key in scenario_yaml.values:
         with within(key):
             if key in SCENARIO_KEYS:
@@ -385,7 +378,7 @@ def check_top_level_keys(scenario_yaml: ScenarioYaml) -> None:
 
 
 def unknown_table_error(key: str) -> NoReturn:
-    """Report a full CDM table name, with the name to write instead."""
+    """Raise an error for an unknown table. For a full CDM name, say what to write."""
     table = table_with_cdm_name(key)
     if table is None:
         unknown_key_error()
@@ -393,7 +386,7 @@ def unknown_table_error(key: str) -> NoReturn:
 
 
 def read_seed(value: object) -> int | str:
-    """Read the scenario's seed, which is a whole number or text."""
+    """Read the seed, which is a whole number or text."""
     if isinstance(value, bool) or not isinstance(value, (int, str)) or value == "":
         scenario_problem(msg.SCENARIO_BAD_SEED(value=_wording.shown(value)))
     return value
@@ -410,7 +403,7 @@ def read_sites(items: object) -> list:
 
 
 def site_names(items: object, known_sites: list[str]) -> list:
-    """Read a list of sites, each of which must be one of ``known_sites``."""
+    """Read a list of sites, all of them among ``known_sites``."""
     sites = [str(site) for site in as_list(items)]
     for site in sites:
         if site not in known_sites:
@@ -421,7 +414,7 @@ def site_names(items: object, known_sites: list[str]) -> list:
 
 
 def read_outputs(items: object) -> list:
-    """Read the outputs to write, each of which must be one of OUTPUTS."""
+    """Read the outputs to write."""
     outputs = [str(output) for output in as_list(items)]
     if not outputs:
         scenario_problem(msg.SCENARIO_NO_OUTPUTS())
@@ -432,7 +425,7 @@ def read_outputs(items: object) -> list:
 
 
 def read_row(table: OmopTable, mapping: dict, row_names: RowNames) -> OmopRow:
-    """Read a row of ``table`` from its YAML ``mapping``."""
+    """Read a row of ``table`` from its YAML mapping."""
     row = OmopRow()
     foreach_entry(
         lambda key, value: set_yaml_column(row, table, key, value, row_names), mapping
@@ -444,12 +437,12 @@ def read_row(table: OmopTable, mapping: dict, row_names: RowNames) -> OmopRow:
 
 
 def shared_table_keys(scenario_yaml: ScenarioYaml) -> list:
-    """List the scenario's keys that name shared tables, sorted."""
+    """List the scenario's keys that are shared tables, sorted."""
     return sorted(key for key in scenario_yaml.values if key not in SCENARIO_KEYS)
 
 
 def shared_row_id(table: OmopTable, mapping: dict, position: int) -> int | None:
-    """Return a shared row's id: the one in the YAML, or its position in the list."""
+    """Return a shared row's id from the YAML, or else its position in the list."""
     key = table.primary_key
     if key is None or table.column(key).type is not int:
         return None
@@ -458,13 +451,10 @@ def shared_row_id(table: OmopTable, mapping: dict, position: int) -> int | None:
 
 
 def read_row_names(scenario_yaml: ScenarioYaml) -> RowNames:
-    """Collect every shared row's name before any row is read.
-
-    Rows refer to each other by name (see ``OmopTable.name_column``).
-    """
+    """Collect every shared row's name, before any row that refers to it is read."""
     row_names = RowNames()
     for key in shared_table_keys(scenario_yaml):
-        table = known_table(key)  # Checked by check_top_level_keys
+        table = known_table(key)
         if table.name_column is None:
             continue
         name_key = table.column(table.name_column).yaml_name
@@ -492,14 +482,14 @@ def read_row_names(scenario_yaml: ScenarioYaml) -> RowNames:
 def read_shared_tables(
     scenario_yaml: ScenarioYaml, row_names: RowNames, sites: list[str]
 ) -> tuple[dict, dict]:
-    """Read every shared table's rows, and the sites of rows that list ``sites``.
+    """Read every shared table's rows, and which sites write them.
 
-    Return ``(rows_by_table, sites_by_table)`` (see ``Scenario.shared_row_sites``).
+    Return both by table, as ``Scenario`` has them.
     """
     rows_by_table = {}
     sites_by_table = {}
     for key in shared_table_keys(scenario_yaml):
-        table = known_table(key)  # Checked by check_top_level_keys
+        table = known_table(key)
         read = map_list_items(
             lambda item, position, table=table: read_shared_row(
                 table, item, position, row_names, sites
@@ -524,10 +514,9 @@ def read_shared_tables(
 def read_shared_row(
     table: OmopTable, item: object, position: int, row_names: RowNames, sites: list[str]
 ) -> tuple[OmopRow, list[str] | None]:
-    """Read one shared row, and the sites that write it (None for every site).
+    """Read one shared row, and the sites that write it, or None for every site.
 
-    ``concept_ancestor`` rows give only direct ancestor-descendant pairs. The
-    full hierarchy is built from them.
+    A ``concept_ancestor`` row gives only a direct pair, without its levels.
     """
     if table.name == "concept_ancestor":
         item = check_keys(item, ("ancestor_concept_id", "descendant_concept_id"))
@@ -551,17 +540,16 @@ def read_shared_row(
 
 
 def next_individual_id(individuals: list) -> int:
-    """Return the next individual's id, after every one so far."""
+    """Return the id after the highest one so far."""
     return max((i.individual_id for i in individuals), default=0) + 1
 
 
 def read_individuals(
     scenario_yaml: ScenarioYaml, sites: list[str], row_names: RowNames
 ) -> list:
-    """Read the described individuals, numbering those without an ``id``.
+    """Read the individuals that the scenario describes.
 
-    Each individual without an ``id`` gets the next number after the highest
-    id so far.
+    One without an ``id`` gets the number after the highest id so far.
     """
     individuals = []
 
@@ -587,11 +575,8 @@ def read_individual(
 ) -> Individual:
     """Read one described individual.
 
-    An individual's keys are person columns (``source_value``,
-    ``gender_concept_id``, ...), person-level tables listing that
-    individual's events (``condition``, ``measurement``, ...), PII keys
-    (``first_name``, ``city``, ...), or ``description``, ``expected``,
-    ``sites`` and ``at_sites``.
+    Each key is one of INDIVIDUAL_KEYS, a person column, or a person-level table with
+    the individual's events.
     """
     entry = as_mapping(entry)
     required_value(entry, "source_value")
@@ -645,10 +630,7 @@ def read_individual(
 
 
 def read_pii_value(key: str, value: object) -> str | None:
-    """Read a PII value stated in the YAML.
-
-    ``null`` means the field is left empty.
-    """
+    """Read a PII value. YAML ``null`` leaves the field empty."""
     if value is None:
         return None
     if key == "zip" and not isinstance(value, str):
@@ -662,11 +644,7 @@ def read_at_sites(
     all_sites: list[str],
     row_names: RowNames,
 ) -> dict:
-    """Read ``at_sites``: for each site, the exact values that site records.
-
-    Each key is a PII key or a person column. Columns that identify the
-    individual or give their date of birth can't differ between sites.
-    """
+    """Read ``at_sites``: the exact PII and person columns that each site records."""
     differences_by_site = {}
 
     def read_site(site: str, entries: object) -> None:
@@ -684,7 +662,7 @@ def read_at_sites(
                 return
             column = PERSON_TABLE.column_for_yaml_name(key)
             if column is None and PERSON_TABLE.has_column(key):
-                yaml_column(PERSON_TABLE, key)  # Raises with the name to use instead
+                yaml_column(PERSON_TABLE, key)  # Raises, and says what to write
             if column is None:
                 scenario_problem(
                     msg.SCENARIO_NOT_PII_OR_PERSON(pii_keys=_wording.listed(PII_KEYS))
@@ -714,11 +692,10 @@ def check_event_table(table: OmopTable) -> None:
 
 
 def read_event(table: OmopTable, entry: object, row_names: RowNames) -> ClinicalEvent:
-    """Read one event, with the columns of the visit it belongs to.
+    """Read one event.
 
-    An event's keys are columns of its own table. For tables linked to
-    visits, there is also ``visit``, which holds columns of the event's
-    visit (``concept_id``, ``care_site_id``, ...).
+    Each key is a column of its table, or ``visit``, which has columns of the visit that
+    the event belongs to.
     """
     columns = OmopRow()
     visit_columns = OmopRow()
@@ -747,7 +724,7 @@ def _is_date(value: object) -> bool:
 
 
 def read_visit_columns(mapping: object, row_names: RowNames) -> OmopRow:
-    """Read the columns given for an event's visit, except those synth sets itself."""
+    """Read the columns given for an event's visit."""
     visit_columns = OmopRow()
 
     def read_entry(key: str, value: object) -> None:
@@ -760,18 +737,16 @@ def read_visit_columns(mapping: object, row_names: RowNames) -> OmopRow:
 
 
 def checked_visits(events: list) -> list:
-    """Check that events on the same date agree on their visit, and return them."""
+    """Check that events on one date agree on their visit, and return them all."""
     plan_visits(events)
     return events
 
 
 def plan_visits(events: list[ClinicalEvent]) -> list:
-    """Group visit-linked events into one visit per date.
+    """Make one visit for each date, from the events that belong to a visit.
 
-    The visit's columns come from the ``visit`` entries of those events,
-    which must agree. A visit whose events give no ``concept_id`` is an
-    outpatient visit (concept 9202). Return ``[(date, visit columns)]`` in
-    date order.
+    The ``visit`` entries of its events must agree. Return ``[(date, visit columns)]``
+    in date order.
     """
     visit_on = {}
     for event in events:
@@ -815,13 +790,7 @@ def check_unique_source_values(individuals: list) -> None:
 
 
 def read_generated_groups(items: object, sites: list[str], scale: int) -> list:
-    """Read the generated groups. Each entry is one group.
-
-    A group is ``count`` individuals with records at ``sites``, and the
-    clinical ``modules`` that draw their events.
-
-    Every count is multiplied by ``scale``.
-    """
+    """Read the generated groups, and multiply each one's ``count`` by ``scale``."""
 
     def read_group(entry: object) -> GeneratedGroup:
         entry = check_keys(entry, ("sites", "count", "modules"))
@@ -837,7 +806,7 @@ def read_generated_groups(items: object, sites: list[str], scale: int) -> list:
 
 
 def read_module_uses(mapping: object) -> list:
-    """Read ``modules``: each key is a module, with its ``prevalence`` (default 1)."""
+    """Read ``modules``: each key is a module. Its ``prevalence`` is 1 by default."""
     uses = []
 
     def read_use(name: str, settings: object) -> None:
@@ -856,7 +825,7 @@ def read_module_uses(mapping: object) -> list:
 
 
 def generate_individuals(groups: list, first_individual_id: int) -> list:
-    """Generate individuals, numbered consecutively and named ``P0000042``."""
+    """Make each group's individuals, numbered in order."""
     individuals = []
     for group in groups:
         for _ in range(group.count):
@@ -873,12 +842,11 @@ def generate_individuals(groups: list, first_individual_id: int) -> list:
 
 
 def add_module_vocabulary(shared_rows: dict, row_names: RowNames) -> None:
-    """Add the concepts that clinical modules use (``MODULE_CONCEPTS``).
+    """Add the concepts that clinical modules use, and their ancestor pairs.
 
-    A concept the scenario already names must have the module's id. If the
-    scenario gives a module concept's id a different name, the concept is
-    known by both names, without a second ``concept`` row. Ancestor pairs
-    are added unless the scenario already lists them.
+    If the scenario already has a concept of the same name, its id must be the same. If
+    it has one of the same id, but another name, that concept gets both names, and no
+    second row.
     """
     concept_ids = row_names.setdefault("concept", {})
     concept_rows = shared_rows.setdefault("concept", [])
@@ -919,7 +887,7 @@ def read_person_ids(value: object) -> str:
 
 
 def check_scrambled_ids(individuals: list) -> None:
-    """Check that every individual's id can be scrambled."""
+    """Check that every individual's id is in the range that can be scrambled."""
     for individual in individuals:
         if not 1 <= individual.individual_id <= SCRAMBLED_ID_LIMIT:
             where = "person_ids"
@@ -935,7 +903,7 @@ def check_scrambled_ids(individuals: list) -> None:
 
 
 def read_year_span(value: object) -> tuple | None:
-    """Read ``[first, last]``: two years, with the first no later than the last."""
+    """Read ``[first, last]``: two years, in order."""
     if value is None:
         return None
     years = [yaml_to(int, year) for year in as_list(value)]
@@ -946,10 +914,9 @@ def read_year_span(value: object) -> tuple | None:
 
 
 def read_event_sharing(mapping: object) -> list:
-    """Read the chances for ``one_site``, ``several_sites`` and ``all_sites``.
+    """Read the chances in EVENT_SHARING_KEYS, in order, which must add up to 1.
 
-    The chances must add up to 1. Without the section, every event is
-    recorded at all of its sites.
+    Without the section, every event is recorded at all of its sites.
     """
     if mapping is None:
         return EventSharing().rates
@@ -961,11 +928,7 @@ def read_event_sharing(mapping: object) -> list:
 
 
 def read_relatives(mapping: object) -> dict:
-    """Read ``relatives``: the chance of each kind of relative.
-
-    For each kind, this is the chance that a generated individual is that
-    kind of relative of an earlier one.
-    """
+    """Read the chance that a generated individual is each kind of relative."""
     if mapping is None:
         return {}
     mapping = check_keys(mapping, RELATIVE_KEYS)
@@ -976,7 +939,7 @@ def read_relatives(mapping: object) -> dict:
 
 
 def read_site_coverage(mapping: object, sites: list[str]) -> dict:
-    """Read the site coverage: each key is a site, with the modules it records."""
+    """Read ``site_coverage``: each key is a site, with the modules that it records."""
     coverage = {}
 
     def read_site(site: str, modules: object) -> None:
@@ -1005,7 +968,7 @@ def read_site_coverage(mapping: object, sites: list[str]) -> dict:
 
 
 def read_attribute_pools(columns: object, row_names: RowNames) -> list:
-    """Read ``person_attributes``: each key is a person column with a weighted pool."""
+    """Read ``person_attributes``: each key is a person column, with a weighted pool."""
     pools = []
 
     def read_pool(key: str, spec: object) -> None:
@@ -1041,7 +1004,7 @@ def read_attribute_pools(columns: object, row_names: RowNames) -> list:
 def read_weighted_choice(
     choice: object, column: str, row_names: RowNames
 ) -> tuple[object, int]:
-    """Read one possible value for a person column, and its weight."""
+    """Read one value of a pool, and its weight."""
     choice = check_keys(choice, ("value", "weight"))
     value = required_value(choice, "value")
     with within("value"):
@@ -1054,7 +1017,7 @@ def read_weighted_choice(
 
 
 def read_pii_variation(pii: object) -> PiiVariation:
-    """Read the ``pii`` section: how sites' copies of names and addresses differ."""
+    """Read ``pii``: how sites' copies of names and addresses differ."""
     pii = check_keys(pii, ("name", "address", "shuffle_rows"))
     name = read_section(
         lambda mapping: read_text_variation(
@@ -1089,7 +1052,7 @@ def read_text_variation(mapping: object, allowed_keys: Iterable[str]) -> TextVar
 
 
 def read_typos(typos: object) -> Typos:
-    """Read ``typos``. If it is missing or an empty mapping, there are no typos."""
+    """Read ``typos``. Without it, there are none."""
     typos = check_keys(typos, ("rate", "max_edits"))
     max_edits = read_value(int, typos, "max_edits", default=1)
     if max_edits < 1:

@@ -1,66 +1,20 @@
-"""Read and write invitations and bundles, which the coordinator sends each participant.
+"""Read and write invitations and bundles, which the coordinator sends.
 
-The coordinator sends each participant two files, one after the other.
-First an invitation, which ``pprl invite`` writes: it says whose it is and,
-for a site's participant, holds the settings that check the site's exports
-(``CHECK_KEYS``). Each participant's ``pprl init`` makes a workspace from
-it, with a key pair for each of their roles, and the participant sends the
-public keys back, in one file. Once every key is in, ``pprl bundles`` writes
-the bundles. Each bundle gives one role exactly the settings it needs, and
-the keys it needs, and nothing that belongs to another role.
+Each participant gets an invitation first, and makes a workspace and keys from
+it. They send their public keys back, and then get a bundle.
 
-An invitation is a pprl file of kind ``invitation``, named for its
-participant (see ``_shared.participant_name``): site_a.invitation.pprl,
-link.invitation.pprl and so on. Its header gives the project and, for a
-site's participant, the site, and no bundle set. Its one member,
-``settings``, holds the project's name and output, every role of the
-participant, in Role's order, and the coordinator's public signing key,
-which ``pprl init`` keeps to check the bundle with:
+An invitation says whose it is, and holds the coordinator's public signing
+key, which checks the bundle later. A site's invitation also holds the
+settings that check the site's exports. It holds no share and no hashing
+setting, so it says nothing about how the site hashes.
 
-    {"name": "Study 2026", "output": "merged_dataset",
-     "roles": ["merge", "recipient"], "signing": "..."}
+A bundle has a part for each role of its participant. Each part holds only the
+settings and the keys that its role needs. It is locked to the role's public
+key. The coordinator signs the bundle as a whole, so nobody else can make a
+bundle, or add or drop a part.
 
-A site participant's also holds the site's checking settings, as its bundle
-holds them, but with only each field's type and whether it is required for
-hashing. It holds no share and no hashing setting, so it says nothing of how
-the site hashes. A linkage report project has no tables:
-
-    {"name": "Study 2026", "output": "merged_dataset", "roles": ["site"],
-     "signing": "...", "patient_id": "person_id",
-     "fields": {"dob": {"type": "date", "required_for_hashing": false}, ...},
-     "tables": {...}}
-
-A bundle is a pprl file of kind ``bundle``, named for its participant like
-the invitation: site_a.bundle.pprl, link.bundle.pprl, merge.bundle.pprl,
-recipient.bundle.pprl. Its header gives the project, the bundle set (a new
-id each time ``pprl bundles`` writes the bundles), the build of pprl that
-wrote it, and for a site participant's bundle, the site.
-
-A bundle has a part for each role of its participant. Each part is locked
-to its role's public key, so only that role's private key opens it, and the
-coordinator signs the bundle as a whole, so nobody else can make one, or
-drop or add a part (see _locking). Its one member on disk, ``key``, holds
-the parts' seals and the signature. Each part, opened, holds two members.
-``settings`` holds the project's name and output, the role, and the role's
-settings, which in a linkage report project leave out the tables:
-
-    {"name": "Study 2026", "output": "merged_dataset", "role": "site",
-     "patient_id": "person_id",
-     "fields": {"dob": {"type": "date", "share": 0.3,
-                        "required_for_hashing": false}, ...},
-     "hashing": {...}, "tables": {...}}
-
-``key`` holds the keys the role needs (see ``key_members``): a site's, the
-project's secret and both agents' public keys; the link agent's, each
-site's public key; the merge agent's, the recipient's public key; the
-recipient's, the merge agent's public signing key. In a linkage report
-project, with no merge agent and no linkage files, a site's holds the secret
-and the link agent's key alone, and the link agent's holds none.
-
-zlib's own checksum catches a damaged bundle or invitation, and the signature
-a bundle that was changed. Every file a
-command writes belongs to the bundle set of the bundle it ran with, so a
-file from an earlier set is refused once a later bundle replaces it.
+On disk, a bundle has one member, ``key``, with the locked parts and the
+signature. An opened part has two members, ``settings`` and ``key``.
 """
 
 import json
@@ -86,7 +40,7 @@ if TYPE_CHECKING:
 
     from ._pprl_file import PprlFile
 
-# The settings that each role's bundle holds, beyond those every bundle holds.
+# The settings in each role's part of a bundle, except those in every part.
 ROLE_KEYS = {
     Role.SITE: (
         "site",
@@ -101,18 +55,14 @@ ROLE_KEYS = {
 }
 # The settings in a site's bundle that control hashing. No log may hold them.
 HASHING_KEYS = ("fields", "hashing")
-# The settings in a site's invitation that check its exports. Its fields
-# keep only CHECKED_FIELD_KEYS. A linkage report project has no tables.
+# The settings in a site's invitation, which check its exports.
 CHECK_KEYS = ("patient_id", "fields", "tables")
-# The settings of a merged dataset project that a linkage report project lacks
+# The settings that a linkage report project does not have.
 _MERGE_ONLY = ("tables",)
 
 
 class BundleError(UserFacingError):
-    """Raised for a bundle or invitation that pprl cannot use.
-
-    str() gives the reason.
-    """
+    """Raised for a bundle or invitation that pprl cannot use."""
 
 
 def bundle_name(name: str) -> str:
@@ -143,14 +93,13 @@ def is_bundle_name(name: str) -> bool:
     return bool(owner) and rest == _pprl_file.file_name("bundle")
 
 
-# The settings each role's bundle stores. A site's name is in the header.
+# The settings in each part on disk. The header gives the site's name.
 _STORED = {
     role: tuple(key for key in keys if key != "site")
     for role, keys in ROLE_KEYS.items()
 }
-# What the ``key`` member of each role's opened bundle holds in a merged
-# dataset project (see _locking). The link agent's holds each site's public
-# key, under the site's name.
+# The keys in each role's part, in a merged dataset project. The link agent's
+# part is not here, because it holds a key for each site.
 KEY_MEMBERS = {
     Role.SITE: ("secret", Role.LINK, Role.MERGE),
     Role.MERGE: ("public",),
@@ -159,7 +108,7 @@ KEY_MEMBERS = {
 
 
 def stored_keys(role: str, output: str) -> tuple[str, ...]:
-    """Return the settings that ``role``'s bundle stores in a project with ``output``.
+    """Return the settings in ``role``'s part on disk, in a project with ``output``.
 
     >>> stored_keys("site", "linkage_report")
     ('patient_id', 'fields', 'hashing')
@@ -182,10 +131,10 @@ def check_keys(output: str) -> tuple[str, ...]:
 
 
 def key_members(role: str, output: str, sites: Iterable[str]) -> set[str]:
-    """Return what the ``key`` member of ``role``'s opened bundle holds.
+    """Return the names of the keys in ``role``'s part of a bundle.
 
-    ``sites`` are the project's. In a linkage report project, nothing is
-    locked for the merge agent or for a site.
+    In a linkage report project, nothing is locked for the merge agent or for a
+    site.
 
     >>> sorted(key_members("site", "linkage_report", ["site_a"]))
     ['link', 'secret']
@@ -197,17 +146,15 @@ def key_members(role: str, output: str, sites: Iterable[str]) -> set[str]:
     return set(map(str, KEY_MEMBERS[Role(role)]))
 
 
-# What the ``key`` member of a bundle holds on disk. A bundle without its
-# signature still counts as a bundle, so that it is refused as not signed.
+# What the ``key`` member of a bundle holds on disk.
 _SEAL_MEMBERS = {"locked", "signature"}
 
 
 def write_invitation(path: Path, contents: dict) -> None:
     """Write an invitation to ``path``.
 
-    ``contents`` has the form ``read_invitation`` returns. A site
-    participant's may give each field's share too, as a bundle does, which
-    is left out.
+    ``contents`` has the form that ``read_invitation`` returns. If it gives the
+    fields' shares, leave them out.
     """
     checks = {}
     output = contents["project"]["output"]
@@ -237,14 +184,13 @@ def write_invitation(path: Path, contents: dict) -> None:
     )
 
 
-# The most that a bundle's ``key`` member holds besides its parts' settings, in
-# bytes: the keys in each part, what locking adds to it, and the signature. The
-# link agent's keys take the most, about 5 KB for each site.
+# The space, in bytes, for everything in a bundle except its settings. The link
+# agent's keys take the most, about 5 KB for each site.
 _ROOM_FOR_KEYS = 512 << 10
 
 
 def _settings(contents: dict) -> dict:
-    """Return the ``settings`` member of the part of a bundle with ``contents``."""
+    """Return the ``settings`` member of a part, from its ``contents``."""
     role, output = contents["role"], contents["project"]["output"]
     return {
         "name": contents["project"]["name"],
@@ -255,18 +201,15 @@ def _settings(contents: dict) -> dict:
 
 
 def settings_size(contents: dict) -> int:
-    """Return how many bytes the settings in ``contents`` take in a bundle.
+    """Return how many bytes the settings of one part take in a bundle.
 
-    ``contents`` is one part's, as ``Part`` holds it. A locked part is
-    written in hexadecimal, which doubles its size.
+    A locked part is written in hexadecimal, which doubles its size.
     """
     return 2 * len(json.dumps(_settings(contents)).encode("utf-8"))
 
 
 def fits(size: int) -> bool:
-    """Tell whether a bundle can hold parts whose settings take ``size`` bytes.
-
-    ``size`` is the sum of each part's ``settings_size``.
+    """Tell whether a bundle can hold settings of ``size`` bytes in all.
 
     >>> room = _pprl_file.MAX_JSON - _ROOM_FOR_KEYS
     >>> fits(room), fits(room + 1)
@@ -277,11 +220,10 @@ def fits(size: int) -> bool:
 
 @dataclass(frozen=True)
 class Part:
-    """One role's part of a bundle, as ``write`` takes it.
+    """One role's part of a bundle, to write.
 
-    ``contents`` has the form ``read`` returns, ``key`` is the opened part's
-    ``key`` member (see KEY_MEMBERS), and ``owner_key`` the public key file
-    of the role, which the part is locked to.
+    ``contents`` has the form that ``read`` returns. ``key`` holds the keys that
+    the role needs. The part is locked to the public key in ``owner_key``.
     """
 
     contents: dict
@@ -296,15 +238,12 @@ def write(
     signing_file: PprlFile,
     inputs: Iterable[PprlFile] = (),
 ) -> None:
-    """Write a signed bundle to ``path``, with each of ``parts``.
+    """Write a bundle with ``parts`` to ``path``, signed with ``signing_file``.
 
-    Every part is for the same project and bundle set, and each for a role
-    of its own. Each part is locked to its role's public key. A part for a
-    site names it, and the bundle's header names it too. ``signing_file`` is
-    the coordinator's private key file, which signs the whole bundle, and
-    ``inputs`` are the public key files it was made from, besides those it is
-    locked to. Raise PprlFileError if an owner's key file holds no usable
-    public key, or ``signing_file`` no usable signing key.
+    Each part is for a different role, in the same project and bundle set.
+    ``inputs`` are the public key files that the bundle was made from, except
+    those that its parts are locked to. Raise PprlFileError if a key cannot be
+    used.
     """
     parts = list(parts)
     locked = {}
@@ -332,11 +271,10 @@ def write(
 
 
 def _role(header: dict, settings: object) -> Role | None:
-    """Return the role that a bundle's ``settings``, with ``header``, are for.
+    """Return the role that a part's ``settings`` are for.
 
-    Return None if the settings are not those of a valid bundle for the role:
-    its name and output, the role, and what the role's bundle stores in a
-    project with that output. A site's bundle must name a site in its header.
+    Return None if the settings are not exactly those of the role's part, or if
+    a site's part has no site in the ``header``.
     """
     if not (
         isinstance(settings, dict)
@@ -356,11 +294,7 @@ def _role(header: dict, settings: object) -> Role | None:
 
 
 def _has_key_member(role: Role, members: dict) -> bool:
-    """Tell whether an opened bundle's ``members`` hold the ``key`` its role needs.
-
-    Each value is text. The link agent's holds a key for each of its sites,
-    if the project's output needs any (see ``key_members``).
-    """
+    """Tell whether an opened part's ``members`` hold the keys that its role needs."""
     key = members.get(Member.KEY)
     if not isinstance(key, dict) or not all(is_text(v) for v in key.values()):
         return False
@@ -372,10 +306,7 @@ def _has_key_member(role: Role, members: dict) -> bool:
 
 
 def _contents(header: dict, members: dict) -> dict | None:
-    """Build a bundle's contents from its header and members.
-
-    Return None if they do not form a valid bundle for the role.
-    """
+    """Return the contents of an opened part, or None if it is not valid."""
     settings = members.get(Member.SETTINGS)
     role = _role(header, settings)
     if role is None or not _has_key_member(role, members):
@@ -397,15 +328,14 @@ def _contents(header: dict, members: dict) -> dict | None:
     }
 
 
-# Why a file read as a bundle or an invitation is not one, by its kind.
 _NOT_OF_KIND = {"bundle": "not a bundle", "invitation": "not an invitation"}
 
 
 def _read_kind(path: Path, kind: str) -> tuple[dict, dict]:
-    """Read the pprl file of ``kind`` at ``path``, from any build.
+    """Read the pprl file of ``kind`` at ``path``, and return its header and members.
 
-    Return its header and its members. Raise BundleError if it is not a
-    complete pprl file of ``kind``, and FileNotFoundError if there is none.
+    Any build may have written it. Raise BundleError if it is not a complete
+    pprl file of ``kind``, and FileNotFoundError if there is no file.
     """
     reason = msg.BUNDLE_REASONS[_NOT_OF_KIND[kind]]
     try:
@@ -432,20 +362,17 @@ def _check_invitation_build(header: dict) -> None:
 
 
 def read(path: Path, private_key: PprlFile, role: str) -> dict:
-    """Read the bundle at ``path``, and open and check its part for ``role``.
+    """Open the bundle at ``path``, and return the contents of its part for ``role``.
 
-    The file must be a complete bundle from this build of pprl, signed by
-    the coordinator whose key ``private_key``, the role's private key file,
-    keeps, with a part for the role locked to that file's public key. Return
-    the project (its id, name and output), the bundle set, the release, the role
-    and the role's settings.
+    ``private_key`` is the role's private key file. It also keeps the
+    coordinator's public signing key, which checks the signature. The contents
+    are the project (its id, name and output), the bundle set, the release, the
+    role and the role's settings. The keys are left out, and the values of the
+    settings are not checked.
 
-    Raise BundleError if the bundle is not valid, PprlFileError if another
-    build wrote it, it was not signed by the coordinator, the part was locked
-    to another key, or ``private_key`` is unusable, and FileNotFoundError if
-    there is no file. The commands that use the settings check the settings themselves,
-    and those that use the keys open the part again (see
-    _locking.open_bundle).
+    Raise BundleError if the bundle is not valid, and FileNotFoundError if there
+    is no file. Raise PprlFileError if another build wrote the bundle, or if
+    ``private_key`` does not open it.
     """
     header, members = _read_kind(path, "bundle")
     sealed = members.get(Member.KEY)
@@ -471,9 +398,9 @@ def read(path: Path, private_key: PprlFile, role: str) -> dict:
 def _invited_roles(header: dict, settings: dict) -> tuple[Role, ...] | None:
     """Return the roles that an invitation's ``settings`` are for.
 
-    Return None if they are not a list of roles, each once, in Role's order,
-    with a site in the ``header`` if and only if a site's role is among
-    them.
+    Return None if the roles are not valid, or are not in order. Also return
+    None if there is a site in the ``header`` and no site's role, or the
+    reverse.
     """
     roles = settings.get("roles")
     if not (
@@ -489,16 +416,14 @@ def _invited_roles(header: dict, settings: dict) -> tuple[Role, ...] | None:
 
 
 def read_invitation(path: Path) -> dict:
-    """Read and check the invitation at ``path``.
+    """Read the invitation at ``path``, and return its contents.
 
-    The file must be a complete invitation from this build of pprl. Return
-    the project (its id, name and output), the participant's roles, the
-    coordinator's public signing key, the site, which is None unless a site
-    is among the roles, and a site's checking settings (see ``check_keys``).
-    The commands that use those check them.
+    The contents are the project (its id, name and output), the roles, the
+    coordinator's public signing key, the site or None, and the settings that
+    check a site's exports. The values of those settings are not checked.
 
-    Raise BundleError if the invitation is not valid, and FileNotFoundError
-    if there is no file.
+    Raise BundleError if the invitation is not valid or another build wrote it,
+    and FileNotFoundError if there is no file.
     """
     header, members = _read_kind(path, "invitation")
     settings = members.get(Member.SETTINGS)

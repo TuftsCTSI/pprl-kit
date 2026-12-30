@@ -1,4 +1,10 @@
-"""Make up patients and tables for the sites, and hash and link them."""
+"""Make up patients and tables for the sites, and hash and link them.
+
+A site's records file, such as site_a.records.csv, is the patient file that synth
+writes, with its person_ids as study_ids. pprl hash would draw study_ids at random. But
+synth gives an individual the same person_id at every site, so these study_ids keep the
+ground truth.
+"""
 
 import shutil
 from pathlib import Path
@@ -33,9 +39,9 @@ if TYPE_CHECKING:
 
 
 def run_scenario(folder: Path, scenario: dict, name: str = "scenario") -> int:
-    """Write a scenario dict to <folder>/<name>.yml and run synth on it.
+    """Write a scenario to <folder>/<name>.yml, and its dataset to <folder>/<name>/.
 
-    The dataset is written to <folder>/<name>/. Returns the exit code.
+    Return synth's exit code.
     """
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -44,10 +50,7 @@ def run_scenario(folder: Path, scenario: dict, name: str = "scenario") -> int:
 
 
 def records_name(site: str) -> str:
-    """Return the name of ``site``'s synthetic records file (see ``write_records``).
-
-    It is <site>.records.csv.
-    """
+    """Return the name of ``site``'s records file."""
     return f"{site}.records.csv"
 
 
@@ -62,13 +65,10 @@ def synthesize_patients(
     pii: dict | None = None,
     records: bool = True,
 ) -> int:
-    """Write one site's synthetic patients to tmp_path/output.
+    """Write ``n`` synthetic patients of one site to tmp_path/output.
 
-    Run a one-site scenario with n generated individuals. By default, the
-    file is a records file (site_a.records.csv), ready for ``hash_records``
-    (see ``write_records``). With ``records=False``, it is the patient file
-    that synth writes, keyed by person_id (patients.csv by default). Return
-    the exit code.
+    This is a records file, or with ``records=False``, the patient file as synth writes
+    it. Each of ``extra_columns`` repeats its values. Return the exit code.
     """
     if output is None:
         output = records_name(site) if records else "patients.csv"
@@ -97,11 +97,9 @@ def synthesize_patients(
 def synthesize_exports(
     folder: Path, *, n: int = 100, site: str = "site_a", pii: dict | None = None
 ) -> int:
-    """Write a site workspace's exports that pprl hash reads, synthetic.
+    """Write the synthetic exports that pprl hash reads, in a site's workspace.
 
-    patients.csv holds ``n`` of ``site``'s patients (see
-    ``synthesize_patients``), and tables/scores.csv gives each of them a
-    score of 1. Return the exit code.
+    Each patient has a score of 1 in tables/scores.csv. Return the exit code.
     """
     rc = synthesize_patients(folder, n=n, site=site, pii=pii, records=False)
     if rc != 0:
@@ -113,22 +111,12 @@ def synthesize_exports(
 
 
 def as_records(df: pd.DataFrame) -> pd.DataFrame:
-    """Return a synthetic patient file's rows keyed by study_id, ready to hash.
-
-    This is for tests that hash the rows directly. The person_ids become the
-    study_ids. pprl hash would draw study_ids at random, but keeping synth's
-    person_ids keeps the ground truth, because the same individual has the
-    same person_id at every site (``person_ids: shared``).
-    """
+    """Return a synthetic patient file's rows as records, ready to hash."""
     return df.rename(columns={SYNTH_ID: STUDY_ID})
 
 
 def write_records(df: pd.DataFrame, path: Path) -> None:
-    """Write the synthetic patient file ``df`` as a records file at ``path``.
-
-    The records are ``df``'s rows keyed by study_id (see ``as_records``),
-    as CSV. ``df`` has the form synth writes.
-    """
+    """Write a synthetic patient file's rows as a records file at ``path``."""
     write_csv_frame(as_records(df), path)
 
 
@@ -141,7 +129,7 @@ def two_site_scenario(
 ) -> dict:
     """Make a scenario with ``shared`` individuals at both site_a and site_b.
 
-    ``only_a`` and ``only_b`` add individuals with a record at only one site.
+    ``only_a`` and ``only_b`` more have records at only one site.
     """
     groups = [{"sites": ["site_a", "site_b"], "count": shared}]
     if only_a:
@@ -165,12 +153,7 @@ def synthesize_sites(
     sites: Sequence[str] = ("site_a", "site_b"),
     name: str = "sites",
 ) -> None:
-    """Run a multi-site scenario, and write each site's records file.
-
-    Each site in ``sites`` gets its records file in tmp_path
-    (site_a.records.csv and so on; see ``write_records``). Matching records
-    share a study_id.
-    """
+    """Run a scenario, and write each site's records file in tmp_path."""
     rc = run_scenario(tmp_path, scenario, name)
     assert rc == 0, f"synth failed with exit code {rc}"
     for site in sites:
@@ -191,11 +174,8 @@ def hash_records(
 ) -> int:
     """Hash the records file ``patients`` as pprl hash hashes a site's patients.
 
-    The records file is in ``folder`` (see ``write_records``), where the
-    hash file ``output`` is written, made from ``inputs``, such as a prepared
-    file. The hash file is locked to the test link agent's public key (see
-    agent_keys). Return the exit code: 1 if the records or settings are
-    refused, as the table of problems shows.
+    The hash file ``output`` is locked to the test link agent's public key. Return the
+    exit code: 1 if the records or settings are refused.
     """
     ctx = ValidationContext()
     out_path = check_output(ctx, Label.OUTPUT_FILE, "output", output, folder)
@@ -224,11 +204,7 @@ def hash_records(
 def hash_both_sites(
     tmp_path: Path, fields: dict | None = None, secret: str | None = None
 ) -> list[int]:
-    """Hash site_a's and site_b's records files, and return the two exit codes.
-
-    The inputs are site_a.records.csv and site_b.records.csv, and the outputs
-    are site_a.hashes.pprl and site_b.hashes.pprl.
-    """
+    """Hash site_a's and site_b's records files, and return the two exit codes."""
     results = []
     for site in ("site_a", "site_b"):
         rc = hash_records(
@@ -256,12 +232,10 @@ def link_sites(
 ) -> int:
     """Link ``sites``' hash files in ``folder`` as pprl link does.
 
-    Return the exit code. The hash files and the linkage files have pprl's
-    names, unless ``hashes`` and ``outputs`` name them. The link agent's
-    private key and bundle are written first (see write_link_keys).
+    Write the link agent's private key and bundle first. Return the exit code.
 
-    Link deletes the hash files. To keep them, name a new folder in
-    ``folder`` as ``copied_to``: link then runs there, on copies of them.
+    Link deletes the hash files. To keep them, name a new folder in ``folder`` as
+    ``copied_to``. Link then runs there, on copies of them.
     """
     folder = Path(folder)
     if hashes is None:

@@ -1,8 +1,6 @@
 """Test synth's building blocks: random draws, typos and concept hierarchies.
 
-The reliability tests compare the datasets synth writes with stored copies.
-These tests check guarantees of the building blocks that a stored copy
-cannot show.
+Stored copies of its datasets cannot show what these tests check.
 """
 
 import random
@@ -32,7 +30,7 @@ WORDS = ("Last-Name", "O'Example", "Zoë Surname", "12 Elm St", "MA", "x")
 
 
 class TestSynth:
-    """Synthetic data generated from a scenario."""
+    """The building blocks that make data from a scenario."""
 
     def test_streams_are_independent(self) -> None:
         """A random stream depends only on its seed and labels."""
@@ -46,7 +44,7 @@ class TestSynth:
         assert first[0] not in others, "Another seed or label gives other draws"
 
     def test_typos(self) -> None:
-        """Each typo is one edit, at a letter or digit, keeping its kind."""
+        """Each typo is one edit, at a letter or digit, and keeps its kind."""
         rng = random.Random(2026)
         for word in WORDS:
             for edits in (1, 2, 3):
@@ -69,7 +67,7 @@ class TestSynth:
         assert add_typos(rng, "- -", 2) == "- -", "Nothing to change, no change"
 
     def test_text_variation(self) -> None:
-        """Each kind of variation happens exactly as often as configured."""
+        """Each kind of variation happens exactly as often as the scenario says."""
         rng = random.Random(2026)
         for word in WORDS:
             assert vary_text(rng, word, TextVariation()) == word, (
@@ -87,7 +85,7 @@ class TestSynth:
         assert vary_text(rng, "Zoë", TextVariation(transliteration=1.0)) == "Zoe"
 
     def test_rates(self) -> None:
-        """Choices are drawn with the configured chances."""
+        """Choices are drawn with the chances that the scenario gives."""
         rng = random.Random(2026)
         n = 20_000
         rates = [0.5, 0.3, 0.2]
@@ -132,7 +130,7 @@ class TestSynth:
         assert levels_of_separation({1: []}, 1) == {}
 
     def test_relatives(self) -> None:
-        """A relative shares the fields of their kind with an earlier individual.
+        """A relative has the same fields of their kind as an earlier individual.
 
         A scenario without relatives has none.
         """

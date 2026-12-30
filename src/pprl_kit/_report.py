@@ -1,39 +1,29 @@
 """Write the final report with ``pprl report``, from the receipts the coordinator saved.
 
-At the end of a project, every participant but the coordinator destroys
-their workspace and sends their one receipt to the coordinator, whatever
-roles they hold. The coordinator saves each in the coordinator's workspace,
-under the name it came with (such as site_a.receipt.txt or
-merge.receipt.txt). ``pprl report`` then reads the data line of each run in
-those receipts and in the coordinator's own log (see _facts), and only those
-lines, and writes the final report, report.pdf: a PDF/A file of counts and
-times, for readers inside and outside the organization. It is sent to no
-one: the coordinator moves it to the project's records. The coordinator's
-``pprl destroy`` keeps it.
+At the end of a project, every other participant sends the coordinator their one
+receipt. ``pprl report`` reads the data line of each run in those receipts and in the
+coordinator's own log, and nothing else in them. The report holds counts and times, for
+readers inside and outside the organization. It holds no identifier, hash or supplied
+text: its names come from pprl, project.yml and the data lines, which hold none.
 
-A participant's counts are those of every role they hold, so the report
-finds each role's counts under the participant who holds it. For a
-coordinator who is also a site's participant, those are in the coordinator's
-own log, which is read as a receipt is. Its tables
-list participants, labelled as the process diagram labels their lanes.
+A participant's one receipt has the counts of every role that they hold. If the
+coordinator is also a site's participant, those counts are in the coordinator's log.
 
-Every count is exact, however small, as in the logs and receipts it comes from.
-The report says so, since the rules for some data limit who may see a small
-count.
+Every count is exact, however small. The report says so, because the rules for some data
+limit who can see a small count.
 
-A receipt that was not received never stops the report. Each section that
-needs it says so. Where another participant logged the same count (link logs
-each site's records; merge logs the patients that each site packed rows for),
-the report shows that count, marked ‡. A receipt is not used, and the report
-lists it, if it is from another project, from another build of pprl, from a
-workspace whose bundle is not of the set that the coordinator's last ``pprl
-bundles`` wrote, or from a workspace in which any role's key is not the one
-in the public key file that the coordinator saved for its participant. A
-failed run of another build doesn't count against a receipt: pprl refuses to
-work in a workspace that another build made, and logs that it did.
+A missing receipt never stops the report. Each section that needs it says so. If another
+participant logged the same count, the report shows that count, marked ‡.
 
-The report holds no identifier, hash or supplied text: its names come from
-pprl, project.yml and the data lines, which hold none.
+The report lists a receipt, and does not use it, if it comes from any of these:
+
+- another project
+- another build of pprl
+- a workspace whose bundle is not from the coordinator's last ``pprl bundles``
+- a workspace with a key that is not in the public key file that the coordinator saved
+
+A failed run of another build does not count, because pprl refuses to work in a
+workspace that another build made, and logs that it refused.
 """
 
 import contextlib
@@ -77,13 +67,12 @@ if TYPE_CHECKING:
 
     from ._workspace import Marker
 
-# The name that the report's own totals are filed under, in place of a
-# participant's. No participant can have it, since a name has no parentheses.
+# This takes a participant's place in the names of the report's own totals. No
+# participant can have it, because a name has no parentheses.
 _OWN = "(report)"
 # The keys of pprl destroy's data line that name the workspace it destroyed.
 _RECORD = ("project", "bundle_set", "key_fingerprints")
-# The most seconds that a run can plausibly take: a year. A data line that
-# gives more is damaged, and its run time is not shown.
+# A year, in seconds. A data line that gives more is damaged.
 _LONGEST_RUN = 365 * 24 * 60 * 60
 
 
@@ -91,18 +80,18 @@ _LONGEST_RUN = 365 * 24 * 60 * 60
 class _Runs:
     """What one participant's receipts, or the coordinator's log, hold.
 
-    ``ran`` holds the data line of the last successful run of each command,
-    by command, ``took`` how many seconds that run took, and ``finished`` when
-    it ended, by the clock of the participant's computer. Each time is None
-    if the data line does not give a possible one. ``owners`` holds the
-    participant named in each data line.
-    ``records`` holds what each data line of pprl destroy says of the
-    workspace's project and bundle set, and ``fingerprints`` the fingerprint
-    of each role's key, by role, as any data line gives it, leaving out what
-    it could not tell. A key that a command deleted before pprl destroy is
-    given by that command's data line. ``other_builds`` holds the build of
-    each successful run of another build of pprl. Nothing else is read from
-    another build's runs.
+    ``ran``, ``took`` and ``finished`` are for the last successful run of each command.
+    They hold its data line, how many seconds it took, and when it ended, by the clock
+    of the participant's computer. A time is None if the data line does not give a
+    possible one.
+
+    ``owners`` holds the participant that each data line names. ``records`` holds the
+    projects and bundle sets that the data lines of pprl destroy name. ``fingerprints``
+    holds the fingerprints of each role's key from any data line, because a command can
+    delete a key before pprl destroy.
+
+    ``other_builds`` holds the build of each successful run of another build of pprl.
+    Nothing else is read from another build's runs.
     """
 
     ran: dict[str, dict] = field(default_factory=dict)
@@ -116,7 +105,7 @@ class _Runs:
 
 
 def _moment(value: object) -> datetime | None:
-    """Read when a run started, as its data line gives it, or return None."""
+    """Read when a run started, or return None if that is not possible."""
     try:
         moment = datetime.fromisoformat(value) if isinstance(value, str) else None
     except ValueError:
@@ -127,19 +116,16 @@ def _moment(value: object) -> datetime | None:
 def _after(moment: datetime, seconds: float) -> datetime | None:
     """Return the local time ``seconds`` after ``moment``.
 
-    Return None if that is not a date that this computer can show.
+    Return None if this computer cannot show that date.
     """
     try:
         return (moment + timedelta(seconds=seconds)).astimezone()
-    except OverflowError, ValueError, OSError:  # which one depends on the system
+    except OverflowError, ValueError, OSError:  # Which one depends on the system
         return None
 
 
 def _duration(value: object) -> float | None:
-    """Read how many seconds a run took, as its data line gives it.
-
-    Return None if it is not a number, or not a plausible one.
-    """
+    """Read how many seconds a run took, or return None if that is not possible."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return value if 0 <= value <= _LONGEST_RUN else None  # NaN is neither
@@ -165,8 +151,8 @@ def _read_runs(texts: Iterable[str]) -> _Runs:
 def _build_of(facts: dict) -> Build:
     """Return the build that a run's data line ``facts`` names.
 
-    It has no packages if the line gives none in the form that pprl writes,
-    since the report shows them.
+    The report shows the packages, so there are none if the line does not give them in
+    the form that pprl writes.
     """
     packages = facts.get("packages")
     return Build(
@@ -179,7 +165,6 @@ def _build_of(facts: dict) -> Build:
 def _other_build(owner: str, builds: list[Build]) -> str:
     """Say that other ``builds`` wrote ``owner``'s receipt, and with which packages."""
     compared = [_builds.other_packages(build) for build in builds if build.packages]
-    # Each once, in order, however many runs or builds had it.
     theirs = dict.fromkeys(
         msg.versions({n: v}) for t, _ in compared for n, v in t.items()
     )
@@ -220,7 +205,7 @@ def _read_run(runs: _Runs, facts: dict) -> None:
 
 @dataclass
 class _Received:
-    """The participants whose receipts the report uses, and those it doesn't."""
+    """The participants whose receipts the report uses, and those it does not."""
 
     used: dict[str, _Runs]
     not_received: list[str]
@@ -230,9 +215,8 @@ class _Received:
 def _other_keys(runs: _Runs, saved: dict[str, str | None]) -> bool:
     """Tell whether a receipt's keys are not those saved for its participant.
 
-    ``saved`` gives the fingerprint of each of the participant's roles' keys,
-    by role, or None for one that could not be read. A key of a role that
-    the participant doesn't hold is never theirs.
+    ``saved`` gives the fingerprint of the key of each role that the participant holds,
+    or None if it could not be read. A key of another role is never theirs.
     """
     return any(
         held not in saved or (saved[held] is not None and found != {saved[held]})
@@ -245,10 +229,7 @@ def _receipts(
 ) -> _Received:
     """Read the receipts saved in ``folder``, for the participants in ``owners``.
 
-    A receipt is used if every successful run in it is of the running build,
-    every data line read names its participant, and the workspace it records
-    belongs to the project ``project``, has a bundle of the ``saved`` bundle
-    set, and has the keys saved for the participant, as far as each is known.
+    A bundle set or a key that is not known does not set a receipt aside.
     """
     texts: dict[str, list[str]] = {}
     for path in sorted(folder.iterdir()):
@@ -276,7 +257,7 @@ def _receipts(
 
 
 def _known(participants: dict[str, _Runs]) -> dict[str, dict]:
-    """Merge each participant's data lines into one dict, for _facts.counts."""
+    """Merge each participant's data lines into one dict."""
     return {
         owner: {
             key: value for facts in runs.ran.values() for key, value in facts.items()
@@ -299,7 +280,7 @@ def _filled(counts: dict, known: dict[str, dict], missing: list[str]) -> set:
 
 
 def _code(text: str) -> str:
-    """Write text as code: a name from pprl or project.yml."""
+    """Write a name from pprl or project.yml as code."""
     return f"code({literal(text)})"
 
 
@@ -308,7 +289,7 @@ def _number(value: int) -> str:
 
 
 class _Cells:
-    """Write each count as a table's cell."""
+    """Write each count as a cell. ``via`` names those from another receipt."""
 
     _counts: dict[tuple, int]
     _via: set[tuple]
@@ -337,10 +318,7 @@ class _Cells:
         return f"via({cell})" if name in self._via else cell
 
     def _ratio(self, part: tuple, whole: tuple) -> float | None:
-        """Return ``part`` as a share of ``whole``.
-
-        Return None if either was not received, or if ``whole`` is 0.
-        """
+        """Return ``part`` as a share of ``whole``, or None if there is none."""
         value, total = self.value(part), self.value(whole)
         return value / total if value is not None and total else None
 
@@ -350,13 +328,13 @@ class _Cells:
         return '""' if ratio is None else literal(f"{ratio:.1%}")
 
     def above(self, part: tuple, limit: float, whole: tuple) -> bool:
-        """Whether ``part`` is above ``limit`` as a share of ``whole``."""
+        """Tell whether ``part`` is above ``limit`` as a share of ``whole``."""
         ratio = self._ratio(part, whole)
         return ratio is not None and ratio > limit
 
 
 def _table(columns: str, header: list[str], rows: list[list[str]], **extra: str) -> str:
-    """Write a Typst table of cells, each already written as Typst code."""
+    """Write a Typst table of cells that are already written as Typst code."""
     lines = ["#table(", f"  columns: {columns},"]
     lines += [f"  {key}: {value}," for key, value in extra.items()]
     lines.append(f"  table.header({', '.join(header)}),")
@@ -366,7 +344,7 @@ def _table(columns: str, header: list[str], rows: list[list[str]], **extra: str)
 
 
 def _heading(name: str) -> str:
-    """Write the heading ``name`` of a table's column (see msg.REPORT_HEADINGS)."""
+    """Write the heading ``name`` of a table's column."""
     return f"[{msg.REPORT_HEADINGS[name]}]"
 
 
@@ -388,9 +366,8 @@ def _text(text: str) -> str:
 class _Data:
     """What the report is made from.
 
-    ``people`` are the project's participants, and ``known`` and
-    ``received`` are by participant, each named as their files are (see
-    Person.owner). ``coordinator`` is what the coordinator's log holds.
+    ``known`` holds each participant's data lines, merged into one dict. ``coordinator``
+    is what the coordinator's log holds.
     """
 
     project: dict
@@ -401,7 +378,7 @@ class _Data:
 
     @property
     def sites(self) -> list[str]:
-        """List the sites, in the order of `sites`."""
+        """List the sites, in the order of project.yml."""
         return sites_of(self.people)
 
     @property
@@ -428,7 +405,7 @@ class _Data:
         return [p.owner for p in invited(self.people)]
 
     def ran_by(self) -> dict[str, _Runs]:
-        """Return what is known of each participant's runs, the coordinator's first."""
+        """Return each participant's runs that are known, the coordinator's first."""
         return {self.holder(Role.COORDINATOR): self.coordinator, **self.received.used}
 
 
@@ -674,7 +651,7 @@ def _pack(data: _Data, cells: _Cells) -> str:
 
 
 def _decided(decided: list) -> str:
-    """Write what decided a column's conflicts, as code."""
+    """Write what decided a column's conflicts."""
     return ", ".join(
         f"{strategy}: {column}" if column else str(strategy)
         for strategy, column, _ in decided
@@ -810,9 +787,8 @@ def _at(moment: datetime | None) -> str:
 def _zone(data: _Data, generated: datetime) -> str:
     """List the offsets from UTC of the timeline's times, in local time.
 
-    Each time has the offset in force when it happened, so a timeline that
-    spans a change of daylight saving time lists both. A timeline with no
-    times lists the offset of ``generated``.
+    If daylight saving time starts or ends during the project, there are two. If the
+    timeline has no times, use ``generated``.
     """
     participants = list(data.ran_by().values())
     moments = [m for runs in participants for m in runs.finished.values() if m]
@@ -866,10 +842,8 @@ def _timeline(data: _Data) -> str:
     )
 
 
-# The report's sections that hold counts, in order, each with the command
-# that counts what it shows, and how it is written from its data and cells.
-# Their titles are in msg.REPORT_SECTIONS. A linkage report project has only
-# those of LINKAGE_SECTIONS.
+# Each section that holds counts, with the command that counts them, and how to write
+# it. A linkage report project has only those of LINKAGE_SECTIONS.
 _SECTIONS = {
     "kept": ("pprl hash", _kept),
     "patients": ("pprl hash", _patients),
@@ -883,7 +857,7 @@ LINKAGE_SECTIONS = ("patients", "hash", "link")
 
 
 def _counted(name: str) -> str:
-    """Write what the overview's row ``name`` counts (see msg.REPORT_OVERVIEW)."""
+    """Write what the overview's row ``name`` counts."""
     return f"[{msg.REPORT_OVERVIEW[name]}]"
 
 
@@ -947,10 +921,7 @@ def _merged_overview(data: _Data, cells: _Cells) -> list[list[str]]:
 
 
 def _write_sections(data: _Data, cells: _Cells) -> dict[str, str]:
-    """Write the overview, and each of the project's other sections that hold counts.
-
-    Each is Typst markup, by its key in _SECTIONS, without its heading.
-    """
+    """Write the overview and the project's other sections, without headings."""
     written = {"overview": _overview(data, cells)}
     for key, (_command, section) in _SECTIONS.items():
         if data.merging or key in LINKAGE_SECTIONS:
@@ -990,11 +961,9 @@ def _summary(data: _Data) -> dict[str, str]:
 class _Saved:
     """What the coordinator's workspace tells of the project's workspaces.
 
-    ``bundle_set`` is the set of bundles that the coordinator's last
-    successful ``pprl bundles`` wrote, or None if its log tells none.
-    ``fingerprints`` gives the fingerprint (see _locking.fingerprint) of
-    each of a participant's roles' keys, by participant, then by role. It is
-    None for a key that could not be read.
+    ``bundle_set`` is from the coordinator's last successful ``pprl bundles``, or None
+    if the log does not give it. ``fingerprints`` gives the fingerprint of each key, by
+    participant and then by role, or None for a key that could not be read.
     """
 
     bundle_set: str | None
@@ -1002,11 +971,7 @@ class _Saved:
 
 
 def _saved_keys(folder: Path, people: Iterable[Person], coordinator: _Runs) -> _Saved:
-    """Read what ``folder``, the coordinator's workspace, tells (see _Saved).
-
-    It reads the public key file saved there for each of ``people``, and the
-    bundle set from ``coordinator``, what the coordinator's log holds.
-    """
+    """Read what ``folder``, the coordinator's workspace, tells of ``people``."""
     from ._locking import fingerprint, role_key  # noqa: PLC0415 (loads cryptography)
 
     fingerprints: dict[str, dict[str, str | None]] = {}
@@ -1033,9 +998,7 @@ def build(
 ) -> str:
     """Write the final report as a complete Typst document.
 
-    ``folder`` is the coordinator's workspace, whose marker is ``marker``,
-    with its settings ``project``. ``generated`` is when the report is
-    written, in the coordinator's local time, which it shows.
+    ``folder`` is the coordinator's workspace. ``generated`` is in local time.
     """
     people = read_people(project)
     coordinator = _read_runs(
@@ -1071,9 +1034,7 @@ def build(
 def write_report(marker: Marker, folder: Path) -> int:
     """Run ``pprl report``: write the final report, and return the exit code.
 
-    It reads project.yml, unchanged since pprl invite (see
-    ``fixed_project``), the coordinator's log and the receipts saved in the
-    coordinator's workspace ``folder``, whose marker is ``marker``.
+    project.yml must not have changed since pprl invite.
     """
     project = fixed_project(marker)
     if isinstance(project, int):

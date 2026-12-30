@@ -1,18 +1,11 @@
-"""Test linkage quality.
+"""Test linkage quality against a known ground truth.
 
-These tests measure linkage quality against known ground truth in two ways:
+- Precision and recall reach a minimum with realistic errors in the data.
+- A higher threshold gives higher precision and lower recall. So the results are
+  predictable when the threshold changes.
 
-- ABSOLUTE: Precision and recall meet minimum levels under realistic data
-  degradation (typos, transpositions).
-
-- MONOTONIC: Stricter thresholds increase precision and decrease recall.
-  This confirms that the system behaves predictably as the operator tunes
-  sensitivity.
-
-Patient files come from synth scenarios, where both sites vary their copy
-of each individual independently. The ground truth comes from the scenario:
-records at different sites with the same study_id are the same person. (The
-study_ids are synth's person_ids.)
+The patients come from synth, which varies each site's copy of an individual
+independently. Records at different sites with the same study_id are the same person.
 """
 
 import dataclasses
@@ -51,7 +44,7 @@ HASH_FILES = ["site_a.hashes.pprl", "site_b.hashes.pprl"]
 
 
 def _typos(rate: float) -> dict:
-    """Give each name and address field at each site one typo with this chance."""
+    """Give each name and address field at each site one typo, with chance ``rate``."""
     typos = {"typos": {"rate": rate, "max_edits": 1}}
     return {"name": typos, "address": typos}
 
@@ -62,12 +55,8 @@ class TestQuality:
     n_patients_per_dataset = 1000
     n_expected_matches = 100
 
-    # =========================================================================
-    # Absolute precision and recall
-    # =========================================================================
-
     def test_realistic_data(self, tmp_path: Path) -> None:
-        """High recall and 0 false positives when ~10% of fields differ."""
+        """With typos in about 10% of fields, recall is high, and no match is false."""
         metrics = self._measure_linkage_accuracy(
             tmp_path, seed="realistic", typo_rate=0.05, threshold=0.95
         )
@@ -79,7 +68,7 @@ class TestQuality:
         )
 
     def test_very_poor_data(self, tmp_path: Path) -> None:
-        """Decent recall and 0 false positives when ~25% of fields differ."""
+        """With typos in about 25% of fields, recall is fair, and no match is false."""
         metrics = self._measure_linkage_accuracy(
             tmp_path, seed="poor", typo_rate=0.13, threshold=0.95
         )
@@ -102,7 +91,7 @@ class TestQuality:
     def test_word_order_gives_the_same_hash(self, other: str) -> None:
         """Values that differ only in word order, punctuation or case hash the same.
 
-        The hashes are exactly the same, not just similar.
+        The hashes are exactly the same, and not only similar.
         """
         prepare = PREPARERS["text"]
         rows = pd.DataFrame(
@@ -118,8 +107,8 @@ class TestQuality:
     def test_apostrophes_give_the_same_hash(self) -> None:
         """A name hashes the same with any kind of apostrophe, or with none.
 
-        This includes the apostrophes that come from writing other scripts in
-        ASCII. A space in place of one gives another hash.
+        This includes the apostrophes that come from writing other scripts in ASCII. A
+        space in place of one gives another hash.
         """
         prepare = PREPARERS["text"]
         # Curly (two), modifier, acute, okina and full-width.
@@ -137,10 +126,10 @@ class TestQuality:
 
     @pytest.mark.parametrize("xor_folds", [1, 2, 3])
     def test_folding_folds(self, xor_folds: int) -> None:
-        """xor_folds folds the bits that a record is hashed into.
+        """Xor_folds folds the bits that a record is hashed into.
 
-        With 2 ** xor_folds times the bits, and the fill that writes as many
-        positions, hashing then folds them in half that many times.
+        With 2 ** xor_folds times the bits, and the fill that writes as many positions,
+        hashing then folds them in half that many times.
         """
         rows = pd.DataFrame(
             {
@@ -173,8 +162,7 @@ class TestQuality:
     def test_record_salt_separates_records(self) -> None:
         """Records hash alike only if their record salts agree.
 
-        Each record uses its own row's salt, and the salted field is cut to
-        its length.
+        Each record uses its own row's salt, and the salted field is cut to its length.
         """
         prepare = PREPARERS["text"]
         fields = {"name": hashed_field(0.5), "zip": hashed_field(0.5, "zip")}
@@ -230,12 +218,8 @@ class TestQuality:
         first, second = hash_all(rows, SYNTH_SECRET, settled)
         assert first != second
 
-    # =========================================================================
-    # Monotonic threshold behavior
-    # =========================================================================
-
     def test_threshold_sweep(self, tmp_path: Path) -> None:
-        """Precision increases and recall decreases with threshold."""
+        """A higher threshold gives higher precision and lower recall."""
         synthesize_sites(
             tmp_path,
             two_site_scenario(shared=100, seed="sweep", pii=_typos(0.05)),
@@ -280,10 +264,6 @@ class TestQuality:
             "Expected precision=1.0 at threshold=0.99, "
             f"got {results[-1]['precision']:.3f}"
         )
-
-    # =========================================================================
-    # Helpers
-    # =========================================================================
 
     def _true_pairs(self, tmp_path: Path) -> int:
         return count_true_pairs(

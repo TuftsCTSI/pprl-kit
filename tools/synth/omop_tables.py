@@ -1,10 +1,9 @@
 """Build every OMOP CDM table for one site.
 
-The scenario states most values. This module adds what the scenario leaves
-out: ids, visit and observation period rows, person records, the concept
-hierarchy, and defaults for required columns. The synth guide lists each
-addition under "What synth fills in". Tables with no rows are still
-written, empty, with their full header.
+The scenario gives most values. This adds the rest: ids, visit and observation period
+rows, person records, the concept hierarchy, and defaults for required columns. The
+synth guide lists each one under "What synth fills in". A table with no rows is still
+written, with its header.
 """
 
 from datetime import date, datetime, time
@@ -24,7 +23,7 @@ OMOP_CDM_5_4_CONCEPT = 756265
 
 
 class SiteTables:
-    """Build one site's tables. Ids of person-level rows restart at 1 at each site."""
+    """One site's tables. The ids of person-level rows start at 1 at each site."""
 
     def __init__(self, scenario: Scenario, records: list, site: str) -> None:
         self.scenario = scenario
@@ -39,12 +38,12 @@ class SiteTables:
             self._add_person_locations()
 
     def next_id(self, table_name: str) -> int:
-        """Return the next row id of ``table_name``, counting it."""
+        """Return a new row id for ``table_name``."""
         self.last_ids[table_name] = self.last_ids.get(table_name, 0) + 1
         return self.last_ids[table_name]
 
     def tables(self) -> list:
-        """Return ``(table, rows)`` pairs for every CDM table, in CDM order."""
+        """Return ``(table, rows)`` for every CDM table, in CDM order."""
         return [
             (table, [fill_unset_columns(table, row) for row in self.rows(table)])
             for table in OMOP_TABLES
@@ -74,10 +73,10 @@ class SiteTables:
     # ---- Person-level tables -------------------------------------------------
 
     def _number_visits(self) -> None:
-        """Create one visit, with an id, per date of the site's visit-linked events.
+        """Make one visit for each date of a person's events that belong to a visit.
 
-        A visit at one of the scenario's care sites that this site doesn't
-        have took place elsewhere, so the site records it without a care site.
+        If the visit was at a care site that this site does not have, it took place
+        elsewhere. So the site records it without a care site.
         """
         elsewhere = {
             row["care_site_id"] for row in self.scenario.shared_table_rows("care_site")
@@ -98,11 +97,10 @@ class SiteTables:
                 self.visits.append(visit)
 
     def _add_person_locations(self) -> None:
-        """Add a location row for each person's address as this site records it.
+        """Add a location row for each person's address, as this site records it.
 
-        The rows are numbered after the scenario's own locations, in
-        person_id order. A person gets no row if the scenario states their
-        location, or if their address is empty at this site.
+        Their ids come after those of the scenario's own locations. A person gets no row
+        if the scenario gives their location, or if their address is empty at this site.
         """
         last_id = max(
             (row["location_id"] for row in self.scenario.shared_table_rows("location")),
@@ -123,7 +121,7 @@ class SiteTables:
             }
 
     def person_rows(self) -> list:
-        """Return each individual's person record at this site (see ``person_row``)."""
+        """Return each individual's person row at this site."""
         rows = []
         for record in self.records:
             row = person_row(
@@ -141,12 +139,10 @@ class SiteTables:
         return rows
 
     def observation_period_rows(self) -> list:
-        """Return one observation period per individual.
+        """Return one observation period for each individual.
 
-        The period runs from the earliest to the latest date on any of their
-        events at this site, counting both start and end dates but not visit
-        dates. An individual with no events gets a one-day period on their
-        date of birth.
+        It runs from the first to the last date in their events at this site, not
+        counting visits. If there are no events, it is the day they were born.
         """
         rows = []
         for record in self.records:
@@ -162,7 +158,7 @@ class SiteTables:
         return rows
 
     def event_rows(self, table: OmopTable) -> list:
-        """Return the rows of an event table, each linked to its person and visit."""
+        """Return the rows of an event table, linked to their persons and visits."""
         key = table.primary_key
         rows = []
         for record in self.records:
@@ -182,7 +178,7 @@ class SiteTables:
 
 
 def event_dates(events: list) -> list:
-    """List every date among the columns of ``events``."""
+    """List every date in the columns of ``events``."""
     return [
         value
         for event in events
@@ -195,7 +191,7 @@ def event_dates(events: list) -> list:
 
 
 def concept_rows(scenario: Scenario, site: str | None = None) -> list:
-    """List the scenario's concepts in concept_id order, with placeholder details."""
+    """List the scenario's concepts in order of id, with placeholder details."""
     rows = [dict(row) for row in scenario.shared_table_rows("concept", site)]
     for row in rows:
         row.setdefault("domain_id", "Unknown")
@@ -209,12 +205,11 @@ def concept_rows(scenario: Scenario, site: str | None = None) -> list:
 
 
 def concept_ancestor_rows(scenario: Scenario, site: str | None = None) -> list:
-    """Build the full concept hierarchy implied by the scenario's direct pairs.
+    """Build the full concept hierarchy from the scenario's direct pairs.
 
-    Every concept is its own ancestor at level 0. Beyond that, each concept
-    is an ancestor of everything reachable through the ``concept_ancestor``
-    pairs, with the shortest and longest path between them as the min and
-    max levels of separation.
+    Every concept is its own ancestor at level 0. It is also an ancestor of every
+    concept that the pairs lead to. The levels of separation are the lengths of the
+    shortest and the longest path.
     """
     children = {}
     concept_ids = {
@@ -252,7 +247,7 @@ def _concept_ancestor_row(
 def levels_of_separation(children: dict, ancestor: int) -> dict:
     """Find the (shortest, longest) path from ``ancestor`` to each descendant.
 
-    Every path that doesn't revisit a concept is followed.
+    A path never comes back to a concept.
 
     >>> levels_of_separation({1: [2, 3], 2: [3]}, 1)
     {2: (1, 1), 3: (1, 2)}
@@ -272,9 +267,10 @@ def levels_of_separation(children: dict, ancestor: int) -> dict:
 
 
 def cdm_source_row(scenario: Scenario, site: str | None = None) -> OmopRow:
-    """Return the cdm_source row. Its release dates are today's date.
+    """Return the cdm_source row.
 
-    The release dates are the only output that the scenario doesn't fix.
+    Its release dates are today's date. They are the only output that the scenario does
+    not fix.
     """
     given = scenario.shared_table_rows("cdm_source", site)
     row = dict(given[0]) if given else {}
@@ -295,7 +291,7 @@ def fill_unset_columns(table: OmopTable, row: OmopRow) -> OmopRow:
     """Fill in the columns that the scenario leaves unset.
 
     - A ``*_datetime`` is midnight on its ``*_date``.
-    - A required date is the row's start date (e.g. ``drug_exposure_end_date``).
+    - A required date is the row's start date, as for ``drug_exposure_end_date``.
     - A required ``*_type_concept_id`` is EHR (32817).
     - Any other required concept is unmapped (0).
     """

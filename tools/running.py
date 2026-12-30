@@ -1,8 +1,7 @@
 """Run a developer tool on one settings file.
 
-A tool needs no workspace, and keeps no log. It works in the folder that
-holds its settings file: it finds the files named there in that folder, and
-writes its output there.
+A tool needs no workspace, and keeps no log. It finds the files that its settings name,
+and writes its output, in the folder of the settings file.
 """
 
 import contextlib
@@ -30,8 +29,8 @@ def run_tool(
 ) -> int:
     """Run ``tool`` on the file that ``argv`` names, and return the exit code.
 
-    ``body`` gets the file's name, and runs in the file's folder. It may
-    change files only there. ``steps`` are the steps of the tool's bar.
+    ``body`` gets the file's name, and runs in the file's folder. It may change files
+    only there. ``steps`` are the steps of the progress bar.
     """
     prepare_terminal()
     if len(argv) != 1 or argv[0].startswith("-"):
@@ -41,7 +40,7 @@ def run_tool(
         return fail(msg.INPUT_NOT_FOUND(name=argv[0]))
 
     def run() -> int:
-        # A problem with the settings comes with the fix for who writes them.
+        # Whoever runs a tool also writes its settings, so messages say how to fix them.
         with _wording.for_settings_writer(), progress(tool, steps, name=tool):
             return run_command(lambda: body(path.name), {})
 

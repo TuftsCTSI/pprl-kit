@@ -1,11 +1,7 @@
 """Check the form of settings: of a block, a number, or a list of a column's values.
 
-Every setting is written, even one that a project does not use, so a block
-that leaves one out is refused, and so is one with a setting that pprl does
-not read. The settings' values are checked where they are used.
-
-Some settings list values that a column may have. Every value in the data is
-text, so each listed value is used as text too (see ``value_text``).
+Every value in the data is text, so each value that a setting lists is used as
+text too.
 """
 
 from datetime import date, datetime
@@ -32,10 +28,9 @@ def form_problems(
 ) -> list[str]:
     """List what is wrong with the form of ``block``, as messages.
 
-    ``place`` says which block it is, at the start of a message. The block
-    must have each of the settings ``needed``, and no setting outside
-    ``allowed``, which by default is the same. The log withholds the values
-    and the names that pprl does not read.
+    ``place`` names the block, at the start of a message. The block must have every
+    setting in ``needed``, and no setting outside ``allowed``, which is ``needed``
+    by default. The log withholds the values, and the names that pprl does not read.
 
     >>> form_problems("`linkage`", {"threshold": 0.9}, ["threshold"])
     []
@@ -78,17 +73,17 @@ def check_number_in_range(
     *,
     hi: float = 1.0,
 ) -> None:
-    """Check that value is a number within [lo, hi], or fail with ``message``."""
+    """Check that ``value`` is a number from ``lo`` to ``hi``."""
     if not is_number(value) or not (lo <= value <= hi):
         ctx.fail(label, message(value=_wording.shown(value)))
 
 
 def value_text(value: object) -> str | None:
-    """Return a listed value as text, or None if it can't be used.
+    """Return a listed value as text, or None if it cannot be used.
 
-    YAML reads a value such as 1 or 2024-01-01, written without quotes, as a
-    number or a date. Those two have the same form as text. Any other value
-    may not: 1.50 would become 1.5, and an empty value None.
+    Without quotes, YAML reads 1 as a number and 2024-01-01 as a date. Both keep
+    their form as text. Other values may not: 1.50 would become 1.5, and an empty
+    value would become None.
 
     >>> [value_text(v) for v in ("a", 1, date(2024, 1, 1))]
     ['a', '1', '2024-01-01']
@@ -104,7 +99,7 @@ def value_text(value: object) -> str | None:
 def value_texts(values: Iterable) -> list:
     """Return listed ``values`` as text.
 
-    A value that can't be used stays as it is, for ``values_problem`` to find.
+    A value that cannot be used stays as it is, for ``values_problem`` to find.
 
     >>> value_texts(["a", 1, 1.5])
     ['a', '1', 1.5]
@@ -118,10 +113,7 @@ def values_problem(
 ) -> str | None:
     """Find what is wrong with listed ``values``, or return None if nothing is.
 
-    There may be at most ``most`` of them. Each must be text, a whole number
-    or a date, of at most LONGEST_VALUE characters, and be listed once. An
-    empty value is listed only if ``empty_allowed``. ``place`` says where they
-    are listed, at the start of the message.
+    ``place`` says where they are listed, at the start of the message.
 
     >>> values_problem("`scale`", ["a", 1], 2, empty_allowed=False)
     >>> for values in (["1", 1], ["a", "b", "c"], ["a", ""]):

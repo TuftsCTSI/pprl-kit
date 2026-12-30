@@ -1,9 +1,8 @@
-"""Test creating a workspace with pprl init.
+"""Test how pprl init makes a workspace.
 
-pprl init runs in a new folder that holds the invitation. It checks the
-invitation, makes the folder the workspace, makes the key pair, and reports
-each file it created. It asks no questions. Running pprl init in an
-existing workspace lists the same files.
+pprl init runs in a new folder with the invitation. It checks the invitation, makes the
+folder the workspace, makes the key pair, and reports each file that it made. It asks no
+questions. In a workspace that exists, it lists the same files.
 """
 
 import re
@@ -47,7 +46,7 @@ INVITATION = "site_a.invitation.pprl"
 
 @pytest.fixture
 def downloads(tmp_path: Path) -> Path:
-    """Make a new folder for the workspace, holding site_a's invitation."""
+    """Make a new folder for the workspace, with site_a's invitation."""
     coordinator = invitations_workspace(tmp_path / "coordinator")
     folder = tmp_path / "study"
     folder.mkdir()
@@ -61,13 +60,13 @@ def _init(folder: Path, argv: Sequence[str] = ()) -> tuple[int, str]:
 
 
 class TestCreating:
-    """Pprl init creating a workspace."""
+    """How pprl init makes a workspace."""
 
     def test_creates(self, downloads: Path) -> None:
-        """Init makes the folder a workspace, and reports what it created.
+        """Init makes the folder a workspace, and reports what it made.
 
-        It keeps the invitation, makes a site's keys, and asks nothing. The
-        log's first section holds everything that was shown.
+        It keeps the invitation, makes a site's keys, and asks nothing. The log's first
+        section has everything that was shown.
         """
         rc, output = _init(downloads)
         assert rc == 0, output
@@ -96,10 +95,10 @@ class TestCreating:
         assert footer == "----- exit code 0 -----"
 
     def test_other_pprl_files(self, downloads: Path) -> None:
-        """Init finds the invitation among other pprl files, and leaves them be.
+        """Init finds the invitation among other pprl files, and does not change them.
 
-        The link agent, for example, may receive hash files before it
-        makes its workspace.
+        For example, the link agent may receive hash files before they make their
+        workspace.
         """
         invitation = _pprl_file.read_header(downloads / INVITATION)
         other = downloads / "site_b.hashes.pprl"
@@ -120,9 +119,9 @@ class TestCreating:
         assert other.read_bytes() == before, "The other pprl file stays as it was"
 
     def test_renamed(self, downloads: Path) -> None:
-        """An invitation saved under another name is renamed to its proper name.
+        """An invitation that was saved under another name gets its proper name.
 
-        A browser does this, for example, with a second download.
+        For example, a browser gives a second download another name.
         """
         (downloads / INVITATION).rename(downloads / "site_a.invitation (1).pprl")
         rc, output = _init(downloads)
@@ -135,10 +134,10 @@ class TestCreating:
     def test_all_or_nothing(
         self, downloads: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """When the last step fails, init leaves the folder as it was.
+        """If the last step fails, init leaves the folder as it was.
 
-        The keys it wrote are removed, and the invitation gets back the name
-        it was saved under. Then pprl init runs again and makes the workspace.
+        It removes the keys that it wrote, and the invitation gets back the name that it
+        was saved under. If pprl init runs again, it makes the workspace.
         """
         saved = downloads / "site_a.invitation (1).pprl"
         (downloads / INVITATION).rename(saved)
@@ -159,10 +158,7 @@ class TestCreating:
         assert _workspace.is_workspace(downloads), output
 
     def test_log_withholds_user_text(self, tmp_path: Path) -> None:
-        """An invitation's name that the user chose is shown, but withheld from the log.
-
-        The name belongs to the user.
-        """
+        """An invitation's name that the user chose is shown, but not logged."""
         canary = "Canary_Q7"
         coordinator = invitations_workspace(tmp_path / "coordinator")
         folder = tmp_path / "study"
@@ -188,8 +184,8 @@ class TestCreating:
     def test_each_role(self, tmp_path: Path, role: str, file: str) -> None:
         """Init makes each role's workspace, and says whose it is.
 
-        Running pprl on its own there then lists every command, though the
-        bundle has not arrived yet.
+        There, pprl on its own then lists every command, even though the bundle has not
+        arrived yet.
         """
         coordinator = invitations_workspace(tmp_path / "coordinator")
         folder = tmp_path / "w"
@@ -204,10 +200,9 @@ class TestCreating:
         assert shows(msg.HELP_GROUPS[-1][0], output), output
 
     def test_other_files(self, downloads: Path) -> None:
-        """Init ignores the folder's other files, such as files the system adds.
+        """Init ignores the folder's other files, such as files that the system adds.
 
-        Its warning that every file in the folder is deleted at the end is
-        enough.
+        Its warning that every file in the folder is deleted at the end is enough.
         """
         write_text(downloads / "desktop.ini", "[.ShellClassInfo]\n")
         rc, output = _init(downloads)
@@ -216,7 +211,7 @@ class TestCreating:
 
 
 class TestSeveralRoles:
-    """Pprl init for a participant who holds several roles."""
+    """Pprl init for a participant with several roles."""
 
     @pytest.mark.parametrize(
         ("roles", "name"),
@@ -225,10 +220,10 @@ class TestSeveralRoles:
     def test_creates(self, tmp_path: Path, roles: tuple[str, ...], name: str) -> None:
         """Init makes one workspace, with a key pair for each role.
 
-        Each role's private key is named for the role, and the one public
-        key file, named for the participant, holds each role's public key.
-        Only the merge agent's has a signing key. The marker lists every
-        role, and init says whose workspace it is, and which key is whose.
+        Each role's private key has the role's name. The one public key file has the
+        participant's name, and each role's public key. Only the merge agent's has a
+        signing key. The marker lists every role, and init says whose workspace it is,
+        and which key is whose.
         """
         folder = invited_folder(tmp_path / "w", roles, name)
         rc, output = _init(folder)
@@ -283,7 +278,7 @@ class TestSeveralRoles:
 
 
 def _file_line(name: str, status: str) -> re.Pattern[str]:
-    """Match the start of init's line about the file ``name``."""
+    """Return a pattern for the start of init's line about the file ``name``."""
     return re.compile(rf"{re.escape(name)} +{re.escape(status)}: ")
 
 
@@ -306,7 +301,7 @@ class TestRefusing:
         self._nothing_created(downloads, kept=None)
 
     def test_bundle_first(self, tmp_path: Path) -> None:
-        """Init made from a bundle alone stops, and asks for the invitation."""
+        """With only a bundle, init stops, and asks for the invitation."""
         coordinator_workspace(tmp_path / "coordinator")
         folder = tmp_path / "study"
         folder.mkdir()
@@ -330,11 +325,10 @@ class TestRefusing:
         self._nothing_created(downloads)
 
     def test_invitation_problems(self, downloads: Path) -> None:
-        """A bad invitation stops init before anything is created.
+        """A bad invitation stops init before anything is made.
 
-        A bad invitation is one that is not an invitation, is damaged, has no
-        usable signing key, or is from another build, which the message
-        names with how it was installed.
+        It is not an invitation, is damaged, has no usable signing key, or is from
+        another build. The message names that build, and how it was installed.
         """
         path = downloads / INVITATION
         valid = path.read_bytes()
@@ -348,9 +342,9 @@ class TestRefusing:
             others.append(path.read_bytes())
             path.write_bytes(valid)
         invitation = _pprl_file.read(path)
-        # Its signing key, or its roles: none, one not in a list, one twice,
-        # the coordinator's, which nobody is invited to, or an agent's with
-        # the site's settings.
+        # Its signing key, or its roles: none, one that is not in a list, one twice, the
+        # coordinator's, which nobody is invited to, or an agent's with the site's
+        # settings.
         unusable = []
         for signing in ("00", None):
             settings = invitation.members[Member.SETTINGS] | {"signing": signing}
@@ -403,10 +397,10 @@ class TestRefusing:
 
 
 class TestAfterwards:
-    """A workspace after it has been made."""
+    """A workspace after it was made."""
 
     def test_again(self, downloads: Path) -> None:
-        """Run again, init lists the same files, each marked as already there."""
+        """If init runs again, it lists the same files, each marked as already there."""
         rc, output = _init(downloads)
         assert rc == 0, output
         rc, output = _init(downloads)
@@ -416,7 +410,7 @@ class TestAfterwards:
             assert _file_line(name, "already here").search(output), output
 
     def test_moved(self, downloads: Path) -> None:
-        """A workspace moved or copied elsewhere works there as before."""
+        """A workspace that is moved or copied works there as before."""
         rc, output = _init(downloads)
         assert rc == 0, output
         moved = downloads.parent / "moved"
@@ -425,9 +419,9 @@ class TestAfterwards:
         assert rc == 0, output
 
     def test_before_the_bundle(self, downloads: Path) -> None:
-        """Until its bundle arrives, a site's role commands stop and say so.
+        """Until its bundle arrives, a site's role commands stop, and say so.
 
-        pprl hash alone runs, to check the exports, and asks for those.
+        Only pprl hash runs, to check the exports, and asks for those.
         """
         rc, output = _init(downloads)
         assert rc == 0, output

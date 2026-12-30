@@ -1,18 +1,17 @@
 """Generate an individual's history, and decide which sites record each part.
 
-Each clinical module the individual has draws groups of events. Each event
-group is then recorded at some of the sites that can record it, which are
-the individual's sites whose ``site_coverage`` includes the module. The
-``event_sharing`` chances decide whether that is one site, several, or all
-of them. One of those sites gets the event group as drawn. Each other site
-records an identical copy, or, with chance ``same_month``, a redrawn copy
-with new values on a day in the same month. Routine exams are never
-redrawn, so each one stays a single visit on its own date.
+Each clinical module that the individual has draws groups of events. A site can record a
+group if it is one of the individual's sites, and its ``site_coverage`` includes the
+module. The ``event_sharing`` chances decide whether one of those sites records the
+group, or several, or all of them. One site gets the group as drawn. Each other site
+records an identical copy, or, with chance ``same_month``, a redrawn copy with new
+values on a day in the same month. A routine exam is never redrawn, so each one stays a
+single visit on its own date.
 
-Each module has two random streams per individual. One draws the history
-(after a first draw that decides whether the individual has the module at
-all). The other decides which sites record it. So changing one module, or
-how events are shared, never changes what another module draws.
+Each module has two random streams per individual. One first decides whether the
+individual has the module, and then draws the history. The other decides which sites
+record it. So a change to one module, or to how events are shared, never changes what
+another module draws.
 """
 
 from typing import TYPE_CHECKING
@@ -24,7 +23,7 @@ from .clinical_modules import (
     day_in_same_month,
 )
 from .omop_cdm import known_table
-from .scenario import Individual, Scenario, read_event
+from .scenario import EVENT_SHARING_KEYS, Individual, Scenario, read_event
 from .seeded_random import (
     draw_between,
     first_of_rates,
@@ -38,9 +37,9 @@ if TYPE_CHECKING:
 
 
 def generated_events(scenario: Scenario, individual: Individual, person: dict) -> list:
-    """Generate the events of each clinical module the individual has, with sites.
+    """Generate the events of each clinical module the individual has, with their sites.
 
-    Each module sees the individual's true OMOP person row, ``person``.
+    ``person`` is the individual's true OMOP person row.
     """
     events = []
     for use in individual.modules:
@@ -75,20 +74,19 @@ def recorded_copies(
 ) -> list:
     """Decide which sites record ``group``, and what each one records.
 
-    Return ``[(sites, rows, visit)]``. The first entry is the group as drawn,
-    at one or more sites. Then there is one entry per site that records a
-    redrawn copy.
+    Return ``[(sites, rows, visit)]``: first the group as drawn, and then each redrawn
+    copy, with its one site.
 
-    The draws are, in order: how many sites record the group, the order of
-    the sites (a shuffle), and then, for each site after the first, whether
-    its copy is redrawn, the copy's day, and its values. Every draw is made
-    whether or not it is used, so the stream stays in step.
+    The draws are, in order: how many sites record the group, the order of the sites,
+    and then, for each site after the first, whether its copy is redrawn, the copy's
+    day, and its values. Make every draw, whether or not it is used, so that the stream
+    stays in step.
     """
     sharing = scenario.event_sharing
     can_record = [
         site for site in individual.sites if sharing.covers(site, group.module)
     ]
-    how_many = first_of_rates(rng, sharing.rates)
+    how_many = EVENT_SHARING_KEYS[first_of_rates(rng, sharing.rates)]
     recipients = shuffled(rng, can_record)[: _site_count(rng, how_many, can_record)]
     if not recipients:
         return []
@@ -106,19 +104,16 @@ def recorded_copies(
     return [(in_site_order, group.events, group.visit), *redrawn]
 
 
-# "Several" sites (from 2 to all but one) needs at least this many sites.
+# "Several" means from 2 sites to all but one, so it needs at least this many.
 _FEWEST_FOR_SEVERAL = 3
 
 
-def _site_count(rng: random.Random, how_many: int, sites: list) -> int:
-    """Draw how many sites record a group: one, several, or all.
-
-    "Several" means from 2 to all but one, and needs at least 3 sites.
-    """
+def _site_count(rng: random.Random, sharing: str, sites: list) -> int:
+    """Draw how many sites record a group. With too few for several, all of them do."""
     several = draw_between(rng, 2, max(len(sites) - 1, 2))
-    if how_many == 0:
+    if sharing == "one_site":
         return 1
-    if how_many == 1 and len(sites) >= _FEWEST_FOR_SEVERAL:
+    if sharing == "several_sites" and len(sites) >= _FEWEST_FOR_SEVERAL:
         return several
     return len(sites)
 
@@ -126,7 +121,7 @@ def _site_count(rng: random.Random, how_many: int, sites: list) -> int:
 def _clinical_events(
     scenario: Scenario, rows: list, visit: dict | None, sites: list
 ) -> list:
-    """Read each drawn row the way an event in the YAML is read (see ``read_event``)."""
+    """Read each drawn row as an event in the YAML is read."""
     events = []
     for table_name, columns in rows:
         table = known_table(table_name)  # Every module's tables exist.

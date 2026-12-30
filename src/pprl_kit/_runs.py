@@ -1,10 +1,7 @@
 """Set up and guard every run of pprl.
 
-Every run in a workspace starts with ``in_workspace``. It finds the
-workspace marker, opens the log, and checks the marker and the bundle. Then
-it runs the command inside ``guarded``, which reports Ctrl+C and crashes. The command
-line runs all of this inside ``guarded`` too, so a crash is also reported when
-no log is open.
+Every run is ``guarded``, so that Ctrl+C and crashes are reported even if no log is
+open. Every run in a workspace also goes through ``in_workspace``.
 """
 
 import contextlib
@@ -39,8 +36,7 @@ if TYPE_CHECKING:
 def stopped(_signum: int, _frame: FrameType | None) -> Never:
     """Raise KeyboardInterrupt on Ctrl+C, so that ``guarded`` can report it.
 
-    Any further Ctrl+C is ignored while the first is reported and the run
-    cleans up. Otherwise it could interrupt the report with a traceback.
+    Ignore any further Ctrl+C, which could interrupt the report with a traceback.
     """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     raise KeyboardInterrupt
@@ -49,10 +45,7 @@ def stopped(_signum: int, _frame: FrameType | None) -> Never:
 def prepare_terminal() -> None:
     """Set up the terminal for a run.
 
-    Erase the starting line, if it is on screen. Turn on colors on Windows,
-    and use UTF-8 output. Also make Ctrl+C raise KeyboardInterrupt again, for
-    ``guarded`` to report. Until this point, the startup handler stopped pprl
-    on Ctrl+C.
+    Until this runs, the startup handler stops pprl on Ctrl+C.
     """
     signal.signal(signal.SIGINT, stopped)
     shown = take_line()
@@ -81,8 +74,7 @@ def _trace(crash: Crash) -> str:
 def _report(crash: Crash) -> int:
     """Log ``crash``, tell the user, and return the exit code.
 
-    The log gets the whole trace. If no log is open, the message shows the
-    trace instead. Neither ever has an error's text or a variable's value.
+    If no log is open, the message shows the whole trace instead.
     """
     code, trace = incident_code(crash), _trace(crash)
     logged = is_logged()
@@ -102,7 +94,6 @@ def _report(crash: Crash) -> int:
     )
 
 
-# The message for each cause of a crash that is no fault in pprl.
 _CAUSES = {
     Cause.DISK_FULL: msg.DISK_FULL,
     Cause.OUT_OF_MEMORY: msg.OUT_OF_MEMORY,
@@ -113,8 +104,8 @@ _CAUSES = {
 def guarded(body: Callable[[], int]) -> int:
     """Run ``body()`` and return its exit code.
 
-    Return 130 if the user stopped it with Ctrl+C. Return 1 after any
-    unexpected error, which is reported without its text (see ``_report``).
+    Return 130 if the user stopped it with Ctrl+C, and 1 after any unexpected error. The
+    report of an error never gives its text.
     """
     try:
         return body()
@@ -137,21 +128,17 @@ def in_workspace(
     bundle_optional: bool = False,
     role: str | None = None,
 ) -> int:
-    """Run ``body(marker, bundle)`` in the workspace and return its exit code.
+    """Run ``body(marker, bundle)`` in the current folder, a workspace.
 
-    The workspace is the current folder. ``command`` names the command, for
-    the log's data line (see _facts), or is None if it is not one of pprl's.
-    Without ``needs_bundle``, the bundle is not read, and ``body`` gets None
-    for it: a workspace is made before its bundle arrives. With
-    ``bundle_optional``, a bundle that has not arrived is not a problem, and
-    ``body`` gets None for it too, but one that is there must be usable.
-    ``body`` gets the bundle's part for ``role``, whose work the command
-    does (see _commands.workspace_bundle).
+    First find the marker, open the log, and check the marker and the bundle. A problem
+    that is found before the log is open is only shown.
 
-    Every run in a workspace starts the same way: find the marker, open the
-    log, check the marker and the bundle, and then run the body. A problem
-    found before the log is open can only be shown on screen. Everything
-    after that is also logged, under a header that names ``command_line``.
+    - ``command_line`` is the command as typed. ``command`` is its name, or None if it
+      is not one of pprl's.
+    - If not ``needs_bundle``, do not read the bundle, and give ``body`` None.
+    - If ``bundle_optional``, a bundle that has not arrived is not a problem, and
+      ``body`` gets None. One that is there must still be usable.
+    - ``role`` is the role whose part of the bundle ``body`` gets.
     """
     folder = workspace()
     try:
@@ -165,8 +152,7 @@ def in_workspace(
             run_log(folder / marker.log_name, holder, command_line, about) as run,
             warnings.catch_warnings(),
         ):
-            # This is the documented hook, though typeshed declares it a
-            # plain function.
+            # This is the documented hook, although typeshed declares a plain function.
             warnings.showwarning = show_warning  # ty: ignore[invalid-assignment]
             run.exit_code = guarded(
                 lambda: _verified(
@@ -178,7 +164,7 @@ def in_workspace(
                     role=role,
                 )
             )
-    except LogFailedError as e:  # shown on screen, but not logged
+    except LogFailedError as e:
         return fail(str(e))
     return run.exit_code
 
@@ -194,9 +180,7 @@ def _verified(
 ) -> int:
     """Check the marker and the bundle, then run ``body(marker, bundle)``.
 
-    ``bundle`` is the workspace's bundle, or None in the coordinator's
-    workspace, which has none, or without ``needs_bundle``, or if it has not
-    arrived and is ``bundle_optional``.
+    The coordinator's workspace has no bundle, so ``body`` gets None there.
     """
     try:
         verify_workspace(marker)

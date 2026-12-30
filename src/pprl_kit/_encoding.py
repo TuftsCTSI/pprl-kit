@@ -1,39 +1,22 @@
 """Encode records as hashes, and score how alike two hashes are.
 
-This is the only module that knows how pprl hashes. The others use:
+Only this module knows how pprl hashes, and what the project's `hashing` settings mean.
 
-- The settings: ``check_settings`` and ``settle``. A project's settings
-  travel as one dict, its `hashing` settings, and only this module reads what
-  is in it.
-- Encoding: ``keyed_records`` and ``encode_chunk``.
-- A hash as text: ``hash_text`` and ``hash_from_text``.
-- Comparing: ``similar_pairs`` and ``highest_similarities``, which score
-  two hashes from 0 to 1.
-- The same-secret check: ``bit_correlations`` and ``same_secret``.
+Two sites' hashes can be compared only if both were made with the same secret, fields
+and settings.
 
-Every hash in a project has the same number of bits, which is a whole number
-of bytes. Two sites' hashes can be compared only if both were made with the
-same secret, fields and settings.
+The scheme is a Bloom filter for each record, scored by the Dice coefficient. In every
+project, the keys come from HKDF-SHA256, and the bits from keyed BLAKE2b. These are the
+settings, in the order that hashing uses them:
 
-The scheme is a Bloom filter for each record, scored by the Dice coefficient.
-Its settings, which the coordinator writes in project.yml, are each an input
-to hashing, in the order that hashing uses them:
+- `bits` is the number of bits that each record is hashed into. `fill` is the share of
+  them that a record with every field is expected to set.
+- `xor_folds` is how many times each hash is then folded in half. Folding clears the
+  bits set in both halves. So folded hashes score lower, and need their own threshold.
+- `record_salt` salts each record by its own value of a field, or is null.
 
-- `bits`, the number of bits each record is hashed into, and `fill`, the
-  share of them that a record with every field is expected to set (see
-  ``_field_bits``). Like the fields' shares, a project chooses its own.
-- `xor_folds`, the number of times each hash is then folded in half, or 0
-  (see ``settle``). The link agent compares hashes of `bits` / 2 **
-  `xor_folds` bits. Folding clears the bits set in both halves, so folded
-  hashes have fewer bits set (see ``after_folding``) and score lower, and
-  need their own threshold.
-- `record_salt`, to salt each record by its own value of a field that is
-  required for hashing (see ``_record_salt_values``), or null.
-
-project.yml gives every one of them: pprl has no defaults. Everything else is
-fixed here and is not a setting: the key derivation (HKDF-SHA256, with a
-fixed label naming the protocol) and the encoding (keyed BLAKE2b). No log
-holds any of the settings.
+project.yml must give every setting, because pprl has no defaults. No log holds any of
+them.
 """
 
 import base64
@@ -63,37 +46,30 @@ if TYPE_CHECKING:
 SETTINGS = ("bits", "fill", "xor_folds", "record_salt")
 RECORD_SALT_KEYS = ("field", "length")
 
-# The limits of `bits` and `fill`. A record is hashed into a power of 2 of
-# bits, at most HASH_LENGTH_MAX: clkhash's MAX_LENGTH (see derived.data61.
-# clkhash). Folded, the hash is still at least HASH_LENGTH_MIN bits long.
+# A folded hash also has at least HASH_LENGTH_MIN bits. HASH_LENGTH_MAX is the most that
+# clkhash allows.
 HASH_LENGTH_MIN = 64
 HASH_LENGTH_MAX = 65_536
 FILL_MAX = 0.98
-# The most characters of a field that `record_salt` salts with. Salting with
-# more of a value is no different from salting with all of it, which a
-# `length` of null says.
+# To salt with more of a value is the same as to salt with all of it, for which
+# `length` is null.
 RECORD_SALT_LENGTH_MAX = 64
 
-# HKDF's info: a fixed label that ties the keys to this use. It is not a
-# secret, and every project uses the same one; each project's own secret,
-# which pprl bundles makes new, makes its keys its own. So HKDF needs no salt
-# for the project, only the salt of a record's group (see _salted_records).
+# HKDF's info: a fixed label that ties the keys to this use. It is not a secret, and
+# every project uses the same one. Each project has a new secret, which makes its keys
+# its own. So HKDF needs no salt for the project, only the salt of a record.
 KDF_INFO = b"pprl CLK v1"
-# The length of each field's key, in bytes.
-KEY_SIZE = 64
-# HKDF derives a key for each place in a record, in order: the record's row
-# number, then its RECORD_COLUMNS, then its fields. Only the fields are
-# hashed, so each field uses the key at its own place after the first
-# KEY_PLACES_SKIPPED. Changing this would change every hash.
+KEY_SIZE = 64  # Bytes in each field's key
+# HKDF makes a key for each of these, in order: a record's row number, its
+# RECORD_COLUMNS and its fields. Only the fields are hashed, so the first keys are not
+# used. A change to this would change every hash.
 KEY_PLACES_SKIPPED = 1 + len(RECORD_COLUMNS)
 
-# Below this correlation, two sites' hashes do not look made with one secret
-# (see bit_correlations).
+# Below this correlation, two sites' hashes do not look made with one secret.
 SAME_SECRET = 0.3
-# With fewer records than this at a site, its bits say too little to check.
+# With fewer records than this, a site's bits say too little to check.
 SAME_SECRET_RECORDS = 1000
-# How many hashes bit_correlations counts at a time.
-_BIT_CHUNK = 10_000
+_BIT_CHUNK = 10_000  # How many hashes to count the bits of at a time
 
 
 # ---------------------------------------------------------------------------
@@ -102,10 +78,10 @@ _BIT_CHUNK = 10_000
 
 
 def check_settings(ctx: ValidationContext, hashing: object, share_sets: list) -> None:
-    """Check `hashing`, the block that holds every one of SETTINGS.
+    """Check the project's `hashing` settings.
 
-    ``share_sets`` lists each set of fields that the settings are used with.
-    A set may be unusable; check_fields reports that.
+    ``share_sets`` lists each set of fields that the settings are used with. A set that
+    cannot be used is skipped, because the check of the fields reports it.
     """
     for problem in form_problems(msg.PLACE_HASHING, hashing, SETTINGS):
         ctx.fail(Label.HASHING, problem)
@@ -124,9 +100,7 @@ def check_settings(ctx: ValidationContext, hashing: object, share_sets: list) ->
 
 
 def _least_length(share_sets: list) -> int:
-    """Return the fewest bits a hash may have once folded: 8 for each field.
-
-    It is never below HASH_LENGTH_MIN.
+    """Return the fewest bits that a folded hash may have: 8 for each field.
 
     >>> _least_length([{"a": {}, "b": {}}]), _least_length([dict.fromkeys(range(9))])
     (64, 72)
@@ -137,11 +111,7 @@ def _least_length(share_sets: list) -> int:
 
 
 def _check_bits(ctx: ValidationContext, value: object, least: int) -> None:
-    """Check `bits`, the number of bits each record is hashed into.
-
-    It must be a power of 2 within the limits above, and at least ``least``
-    (see ``_least_length``).
-    """
+    """Check `bits`, which must be a power of 2, and at least ``least``."""
     if not (_is_bit_count(value) and least <= value):
         ctx.fail(
             Label.BITS,
@@ -154,7 +124,7 @@ def _check_bits(ctx: ValidationContext, value: object, least: int) -> None:
 
 
 def _check_fill(ctx: ValidationContext, value: object) -> None:
-    """Check `fill`: a number above 0, up to the limit."""
+    """Check `fill`, the share of bits that a complete record is expected to set."""
     if not (is_number(value) and 0 < value <= FILL_MAX):
         ctx.fail(
             Label.FILL,
@@ -165,7 +135,7 @@ def _check_fill(ctx: ValidationContext, value: object) -> None:
 
 
 def _is_bit_count(value: object) -> TypeGuard[int]:
-    """Tell whether ``value`` is a power of 2 within the limits above.
+    """Tell whether ``value`` can be `bits`, before the number of fields limits it.
 
     >>> [_is_bit_count(v) for v in (1024, 1000, 32, 2**17, True)]
     [True, False, False, False, False]
@@ -180,11 +150,9 @@ def _is_bit_count(value: object) -> TypeGuard[int]:
 def _check_xor_folds(
     ctx: ValidationContext, value: object, bits: object, least: int
 ) -> None:
-    """Check `xor_folds`, which must be a whole number >= 0.
+    """Check `xor_folds`. The folded hash must keep at least ``least`` bits.
 
-    Each fold halves the hash, which must keep at least ``least`` bits (see
-    ``_least_length``), so a usable ``bits`` limits the folds. ``bits``
-    itself may be unusable; _check_bits reports that.
+    ``bits`` can be unusable, which its own check reports.
     """
     if type(value) is not int or value < 0:
         ctx.fail(
@@ -203,13 +171,10 @@ def _check_xor_folds(
 
 
 def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) -> None:
-    """Check `record_salt`, which must be None or a block of RECORD_SALT_KEYS.
+    """Check `record_salt`, which must be None or give a field and a length.
 
-    Its ``field`` must be in every one of ``share_sets``, and be required
-    for hashing in each (see ``_salt_field_problems``). Its ``length`` must
-    be a whole number from 1 to RECORD_SALT_LENGTH_MAX, or None for the
-    field's whole value. A ``text`` field takes only None. A length that is
-    not allowed is reported once, whatever the field.
+    The field must be in every one of ``share_sets``. A length of None means the field's
+    whole value.
 
     >>> from ._checks import ValidationContext
     >>> ctx = ValidationContext()
@@ -252,15 +217,14 @@ def _check_record_salt(ctx: ValidationContext, value: object, share_sets: list) 
 def _salt_field_problems(field: str, settings: list, length: object) -> list[str]:
     """List what is wrong with salting by ``field``, as messages.
 
-    ``settings`` holds the field's settings in each set of fields, and
-    ``length`` is the salt's `length`. Settings that are not usable are
-    reported where the fields are checked, and are skipped here.
+    ``settings`` holds the field's settings in each set of fields. Settings that cannot
+    be used are skipped, because the check of the fields reports them.
 
-    The field must be required for hashing. Otherwise every record without a
-    value in it would get the same empty salt, and could match only other
-    records without one. A ``text`` field salts by its whole value: its words
-    are sorted before hashing, so its first characters are those of whichever
-    word sorts first, and one word more or less can change them.
+    The field must be required for hashing. If not, every record without a value in it
+    would get the same empty salt, and could match only other records without one.
+
+    A ``text`` field must salt with its whole value. Its words are sorted before
+    hashing, so one word more or less can change its first characters.
 
     >>> text = {"type": "text", "required_for_hashing": False}
     >>> len(_salt_field_problems("name", [text], 3))
@@ -281,10 +245,9 @@ def _salt_field_problems(field: str, settings: list, length: object) -> list[str
 def _field_bits(fields: dict, bits: int, fill: float) -> dict:
     """Return the number of bit positions that each field writes.
 
-    A record writes positions at random, so some are written more than once:
-    writing ``n`` × ``bits`` positions sets about 1 - e ** -``n`` of the
-    bits. The record writes enough for ``fill`` of them to be set, and each
-    field writes its share of those, at least 1. A record with an empty
+    A record writes positions at random, so it writes some more than once. To write
+    ``n`` × ``bits`` positions sets about 1 - e ** -``n`` of the bits. Together, the
+    fields write enough for ``fill`` of the bits to be set. A record with an empty
     field, or with repeated bigrams, sets fewer.
 
     >>> fields = {"name": {"share": 0.75}, "dob": {"share": 0.25}}
@@ -300,13 +263,10 @@ def _field_bits(fields: dict, bits: int, fill: float) -> dict:
 
 @dataclass(frozen=True)
 class Encoding:
-    """How every record is hashed: what ``settle`` derives from the settings.
+    """How every record is hashed, as ``settle`` works it out from the settings.
 
-    ``fields`` are the fields hashed, in order, and ``bits`` the number of
-    bit positions each one writes (see ``_field_bits``). Each record is
-    hashed into `bits` bits, which ``xor_folds`` folds make ``hash_length``
-    bits long. ``record_salt`` is the setting that salts each record's keys
-    separately, if any (see ``_record_salt_values``).
+    ``bits`` gives the number of bit positions that each of the ``fields`` writes.
+    ``hash_length`` is the number of bits in a hash after folding.
     """
 
     fields: tuple[str, ...]
@@ -317,14 +277,7 @@ class Encoding:
 
 
 def settle(fields: dict, hashing: dict) -> Encoding:
-    """Settle how records are hashed, from ``fields`` and the hashing settings.
-
-    ``fields`` and ``hashing``, which holds every one of SETTINGS, must already
-    be checked. Each field's bits come from `bits` and `fill` (see
-    ``_field_bits``).
-
-    Records are hashed into `bits` bits, which are then folded in half
-    `xor_folds` times.
+    """Work out how records are hashed, from ``fields`` and ``hashing``, both checked.
 
     >>> hashing = {"bits": 1024, "fill": 0.5, "xor_folds": 1,
     ...            "record_salt": None}
@@ -344,13 +297,11 @@ def settle(fields: dict, hashing: dict) -> Encoding:
 
 
 def after_folding(hashing: dict) -> tuple[int, float]:
-    """Return the length of the hashes that link compares, and their share set.
+    """Return the length of a folded hash, and the share of its bits that are set.
 
-    ``hashing`` must already be checked. The share is that of a record with
-    every field, as `fill` is before folding. A fold keeps a bit where
-    exactly one of the two halves has it, so a share p becomes 2 × p ×
-    (1 - p), and `xor_folds` folds give (1 - (1 - 2 × `fill`) ** (2 **
-    `xor_folds`)) / 2.
+    ``hashing`` must be checked. The share is for a record with every field, as `fill`
+    is before folding. A fold sets a bit where exactly one of the two halves has it set.
+    So each fold turns a share p into 2 × p × (1 - p).
 
     >>> hashing = {"bits": 4096, "fill": 0.159, "xor_folds": 2, "record_salt": None}
     >>> length, share = after_folding(hashing)
@@ -372,15 +323,12 @@ def keyed_records(
 ) -> Generator[tuple[Sequence[int], list[tuple[str, ...]], tuple[bytes, ...]]]:
     """Group the records in ``rows`` by the keys that each one is hashed with.
 
-    ``rows`` is a DataFrame of the record columns and the fields, as
-    Patients.rows holds them (see _patients). Every field's value is a string.
+    ``rows`` holds the record columns, and the fields prepared for hashing. Yield each
+    group's positions in ``rows``, its records and its keys. A record is the values of
+    its fields, in order.
 
-    Yield each group's positions in ``rows``, its records, and its keys, for
-    ``encode_chunk``. A record is its fields' values, in order.
-
-    With a `record_salt`, records with different salt values get different
-    keys, so the same bigram sets different bits in them (see
-    ``_record_salt_values``). Otherwise every record is in one group.
+    With a `record_salt`, records with different salt values get different keys. So the
+    same bigram sets different bits in them. Without one, every record is in one group.
     """
     places = KEY_PLACES_SKIPPED + len(settled.fields)
     for salt, (positions, records) in _salted_records(rows, settled).items():
@@ -391,12 +339,10 @@ def keyed_records(
 
 
 def _salted_records(rows: pd.DataFrame, settled: Encoding) -> dict:
-    """Group the records in ``rows`` by the HKDF salt each one uses.
+    """Group the records in ``rows`` by the HKDF salt that each one uses.
 
-    Each group gives the salt, the records' positions, and the records. A
-    record is its fields' values, in order. Without a `record_salt`, all
-    records are in one group, with no salt. With one, each record's salt is
-    a zero byte followed by the record's own salt value.
+    Each salt has its records' positions, and the records. Without a `record_salt`, the
+    salt is None. With one, it is a zero byte and then the record's salt value.
     """
     # pragma: no mutate start, an index of None leaves it out as False does
     records = list(rows[list(settled.fields)].itertuples(index=False, name=None))
@@ -415,16 +361,10 @@ def _salted_records(rows: pd.DataFrame, settled: Encoding) -> dict:
 
 
 def _record_salt_values(rows: pd.DataFrame, record_salt: dict) -> pd.Series:
-    """Return each row's salt value for a project's `record_salt` setting.
+    """Return each row's salt value: its field, cut to `length` characters.
 
-    The value is the row's ``field``, as _patients prepared it,
-    shortened to ``length`` characters, or whole if that is None. Only a
-    ``date``, ``zip`` or ``state`` field is shortened, since a ``text``
-    field's words are sorted.
-
-    Only records with the same salt value can match. If two sites' records
-    of the same patient have different values, the match is lost. The field
-    is required for hashing, so every hashed record has a value.
+    Only records with the same salt value can match. If two sites' records of one
+    patient have different values, the match is lost.
 
     >>> import pandas as pd
     >>> rows = pd.DataFrame({"zip": ["02101", "", "10001"]})
@@ -439,10 +379,7 @@ def _record_salt_values(rows: pd.DataFrame, record_salt: dict) -> pd.Series:
 def encode_chunk(
     records: Sequence[tuple[str, ...]], keys: tuple[bytes, ...], settled: Encoding
 ) -> list[bitarray]:
-    """Hash each of ``records``, which share their fields' ``keys``.
-
-    Every hash has the same number of bits, which is a whole number of bytes.
-    """
+    """Hash each of ``records``, which share their fields' ``keys``."""
     return [
         clkhash.encode(
             record,
@@ -472,8 +409,7 @@ def hash_text(clk: bitarray) -> str:
 def hash_from_text(text: str) -> bitarray:
     """Read a hash that ``hash_text`` wrote.
 
-    Raise ValueError for any other text, even text that base64 would decode,
-    such as a hash with a space or a line break in it.
+    Raise ValueError for any other text, even if base64 can decode it.
 
     >>> hash_from_text("qv8=")
     bitarray('1010101011111111')
@@ -497,9 +433,8 @@ def hash_from_text(text: str) -> bitarray:
 # each hash.
 # ---------------------------------------------------------------------------
 
-# _dice_tiles compares tiles of rows: up to _TILE_ROWS rows of one file with as
-# many rows of the other as keep the tile within _TILE_WORDS 64-bit words, so
-# that its working arrays stay in the processor's cache.
+# A tile compares up to _TILE_ROWS rows of one site with rows of the other. It has at
+# most about _TILE_WORDS words, so that its arrays stay in the processor's cache.
 _TILE_ROWS = 64
 _TILE_WORDS = 1 << 15
 
@@ -507,10 +442,9 @@ _TILE_WORDS = 1 << 15
 def similar_pairs(
     rows0: np.ndarray, rows1: np.ndarray, threshold: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Find the pairs of rows0 and rows1 whose similarity reaches ``threshold``.
+    """Find the pairs of rows0 and rows1 whose similarity is at least ``threshold``.
 
-    Return (similarities, row in rows0, row in rows1) for each such pair, in
-    no particular order.
+    Return (similarities, rows in rows0, rows in rows1), in no particular order.
     """
     sims, i0, i1 = [np.empty(0)], [np.empty(0, np.uintc)], [np.empty(0, np.uintc)]
     for at0, at1, tile in _dice_tiles(rows0, rows1, threshold):
@@ -522,9 +456,9 @@ def similar_pairs(
 
 
 def highest_similarities(rows0: np.ndarray, rows1: np.ndarray) -> np.ndarray:
-    """Return each row of rows0's highest similarity with any row of rows1.
+    """Return the highest similarity of each row of rows0 with any row of rows1.
 
-    A row's best is 0 when rows1 has no rows.
+    It is 0 if rows1 has no rows.
     """
     best = np.zeros(len(rows0))
     for at0, _, tile in _dice_tiles(rows0, rows1, 0.0):
@@ -535,24 +469,19 @@ def highest_similarities(rows0: np.ndarray, rows1: np.ndarray) -> np.ndarray:
 def _dice_tiles(
     rows0: np.ndarray, rows1: np.ndarray, threshold: float
 ) -> Generator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Compute the Dice coefficient between rows0 and rows1, a tile at a time.
+    """Compute the Dice coefficients between rows0 and rows1, one tile at a time.
 
-    Yield (row numbers in rows0, row numbers in rows1, similarities), where
-    the similarities are a matrix with a row for each of the first and a
-    column for each of the second. Tiles whose pairs can't reach
-    ``threshold`` are skipped (see _possible_counts), so a pair missing from
-    every tile scores below it.
+    Yield (row numbers in rows0, row numbers in rows1, matrix of similarities). Skip
+    each tile that has no pair which can reach ``threshold``.
 
-    The Dice coefficient of two rows is 2 × (bits set in both) / (bits set in
-    one + bits set in the other), and 0 when neither has any bit set.
+    The Dice coefficient of two rows is 2 × (bits set in both) / (bits set in one + bits
+    set in the other), and 0 if neither has a bit set.
     """
     words0, words1 = _words(rows0), _words(rows1)
     counts0 = np.bitwise_count(words0).sum(axis=1)
     counts1 = np.bitwise_count(words1).sum(axis=1)
-    # Sorting both by their count of set bits gives each tile a narrow range
-    # of counts, so more tiles can be skipped. Only the speed depends on how
-    # they are sorted and how large the tiles are, since every pair is
-    # sorted again (see _candidate_pairs).
+    # Sorted by their count of set bits, the rows of a tile have a narrow range of
+    # counts, so more tiles can be skipped.
     # pragma: no mutate start, only the speed depends on these
     order0 = np.argsort(counts0, kind="stable")
     order1 = np.argsort(counts1, kind="stable")
@@ -595,9 +524,9 @@ def _possible_counts(counts: np.ndarray, threshold: float) -> tuple[float, float
     """Return the fewest and most set bits a row may have to reach ``threshold``.
 
     Two rows with p and q set bits have a Dice coefficient of at most
-    2 × min(p, q) / (p + q). So a row with p bits can only reach a threshold
-    t > 0 with a row of p × t / (2 - t) to p × (2 - t) / t bits. The range
-    is widened by one bit at each end, so that rounding never drops a pair.
+    2 × min(p, q) / (p + q). So a row with p bits can reach a threshold t > 0 only with
+    a row of p × t / (2 - t) to p × (2 - t) / t bits. The range is one bit wider at each
+    end, so that rounding never drops a pair.
     """
     # pragma: no mutate start, a wider range only compares more pairs
     if threshold <= 0:
@@ -629,22 +558,20 @@ def _bit_shares(hashes: list[bitarray]) -> np.ndarray:
 
 
 def bit_correlations(hashes: list[list[bitarray]]) -> dict:
-    """Correlate the bits set at each pair of sites, keyed by position in ``hashes``.
+    """Correlate how often each bit is set at each pair of sites.
 
-    For each pair, this is the correlation between how often each bit is set
-    at one site and how often it is set at the other, rounded. It is None if
-    a site has too few records, or if a site's bit shares never vary.
+    The result is keyed by the sites' positions in ``hashes``. It is None if a site has
+    too few records, or sets every bit equally often.
 
-    A common bigram sets the same bits at every site that hashes with the
-    same secret. So two such sites agree, whoever their patients are. With
-    different secrets, the sites' bits are unrelated. The link agent
-    could compute this from the hashes it already holds, so the check
-    reveals nothing new.
+    A common bigram sets the same bits at every site that uses the same secret. So two
+    such sites agree, whoever their patients are. With different secrets, the sites'
+    bits are unrelated. The link agent already holds the hashes, so this reveals nothing
+    new to them.
 
     A high correlation shows one secret, but a low one does not prove two. A
-    `record_salt` with many values spreads each bigram over different bits,
-    and folding a very full hash leaves every bit set about equally often.
-    Either can hide the agreement between sites that share a secret.
+    `record_salt` with many values spreads each bigram over different bits. Folding a
+    very full hash leaves every bit set about equally often. Either can hide that two
+    sites share a secret.
 
     >>> one = [bitarray("11000000")] * SAME_SECRET_RECORDS
     >>> half = one[:500] + [bitarray("10100000")] * 500
@@ -663,10 +590,9 @@ def bit_correlations(hashes: list[list[bitarray]]) -> dict:
 
 
 def same_secret(correlation: float | None) -> bool:
-    """Tell whether a pair of sites' hashes look made with one secret.
+    """Tell whether two sites' hashes look made with one secret.
 
-    See ``bit_correlations``. A correlation of None shows nothing, so it is
-    not held against them.
+    A correlation of None shows nothing, so it counts as one secret.
 
     >>> [same_secret(c) for c in (None, SAME_SECRET, SAME_SECRET - 0.001)]
     [True, True, False]

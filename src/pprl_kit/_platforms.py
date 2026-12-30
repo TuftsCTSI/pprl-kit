@@ -1,20 +1,15 @@
-"""Name the computers that pprl installs on, and the tag its wheel carries for them.
+"""Name the platforms that pprl installs on, and the tag of its wheel.
 
-pprl itself is pure Python, but several packages it depends on are not. On
-a computer that one of them has no wheel for, installing it means building
-it from its source, which fails. So pprl's wheel is tagged with each
-platform below, instead of ``any``, and uv and pip refuse it at once, with a
-clear reason, on any other computer.
+pprl is pure Python, but some of its packages are not. Without a wheel for the
+computer, such a package is built from source, which fails. So pprl's wheel
+names the platforms it supports, and uv and pip refuse it on any other, with a
+clear reason.
 
-Each platform's tag is the lowest that every pinned package has a wheel
-for: a wheel built for macOS 11 runs on macOS 11 or later, and one built
-for glibc 2.27 (manylinux_2_27) on any Linux with glibc 2.27 or later.
-
-This module imports nothing so that setup.py can read it while building
-the wheel.
+This module imports nothing, because the build runs it on its own.
 """
 
-# Each platform pprl supports, by name, with its wheels' platform tag.
+# Each platform's tag gives the oldest system that every pinned package has a
+# wheel for. For example, manylinux_2_27 is any Linux with glibc 2.27 or later.
 PLATFORMS = {
     "Windows on x64": "win_amd64",
     "macOS on Apple silicon": "macosx_11_0_arm64",
@@ -22,7 +17,5 @@ PLATFORMS = {
     "Linux on ARM64": "manylinux_2_27_aarch64",
 }
 
-# The tag at the end of the wheel's file name: any Python 3, with no ABI of
-# its own, on each platform pprl supports. The platforms are sorted, as a
-# set of tags in a wheel's name must be.
+# Any Python 3, with no ABI. A wheel's name must give its platforms in order.
 WHEEL_TAG = "py3-none-" + ".".join(sorted(PLATFORMS.values()))

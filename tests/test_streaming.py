@@ -1,9 +1,8 @@
-"""Test handling files too large for memory.
+"""Test files that are too large for memory.
 
-CSV files are read in chunks, pprl files are written and read one member at
-a time, and pack works in buckets on disk. Each approach gives the same
-result as reading or writing a file all at once, with the same messages in
-the same order.
+CSV files are read in chunks, pprl files are written and read one member at a time, and
+hash and pack work in buckets on disk. Each gives the same result as a file that is read
+or written all at once, with the same messages in the same order.
 """
 
 import errno
@@ -41,14 +40,14 @@ def _chunks(path: Path, rows: int) -> list[pd.DataFrame]:
 
 
 def _problem(path: Path, rows: int | None = None) -> str:
-    """Return the message raised when reading a CSV file, whole or in chunks."""
+    """Return the message raised when a CSV file is read, whole or in chunks."""
     with pytest.raises(ValueError) as raised:  # noqa: PT011 (the caller checks the message)
         _chunks(path, rows) if rows else read_csv_frame(path)
     return str(raised.value)
 
 
 class TestCsvChunks:
-    """Reading a CSV file in chunks."""
+    """How a CSV file is read in chunks."""
 
     def test_same_as_whole(self, tmp_path: Path) -> None:
         """Read in chunks, a file gives the same rows, in order, as read whole.
@@ -75,8 +74,7 @@ class TestCsvChunks:
     def test_problems_after_the_chunks(self, tmp_path: Path) -> None:
         """A ragged row is reported once every row is read, as when read whole.
 
-        Rows without a value for each column are counted, and the first ones
-        are listed.
+        Rows without a value for each column are counted, and the first ones are listed.
         """
         path = tmp_path / "t.csv"
         rows = "".join("1,2\n" if i % 2 else "1\n" for i in range(60))
@@ -94,7 +92,7 @@ class TestCsvChunks:
     def test_blank_rows(self, tmp_path: Path) -> None:
         """Blank rows at the end are allowed, but one before another row is reported.
 
-        A row without a value for each column is reported with it.
+        It is reported together with a row that lacks a value for a column.
         """
         path = tmp_path / "t.csv"
         write_text(path, "a,b\n1,2\n\n\n")
@@ -117,7 +115,7 @@ class TestCsvChunks:
         ids=["not text", "blank header", "malformed header"],
     )
     def test_header_problem(self, tmp_path: Path, text: bytes, problem: str) -> None:
-        """A file with no header to read its rows by is reported for that alone."""
+        """If a file has no header to read its rows by, only that is reported."""
         path = tmp_path / "t.csv"
         path.write_bytes(text)
         assert _problem(path, rows=1) == problem
@@ -125,7 +123,7 @@ class TestCsvChunks:
     def test_cut_short(self, tmp_path: Path) -> None:
         """A file that ends partway through a character is not UTF-8.
 
-        Its rows are still read, with the bytes left over written as escapes.
+        Its rows are still read, with the bytes that are left written as escapes.
         """
         path = tmp_path / "t.csv"
         path.write_bytes(b"a,b\n1,Jos\xc3")
@@ -137,14 +135,14 @@ class TestCsvChunks:
         assert raised.value.problems == [msg.FILE_NOT_UTF8(name="t.csv")]
 
     def test_line_break_in_value(self, tmp_path: Path) -> None:
-        """A value may hold a line break, which is kept exactly as written."""
+        """A value may have a line break, which is kept exactly as it is written."""
         path = tmp_path / "t.csv"
         path.write_bytes(b'a,b\r\n1,"x\r\ny"\r\n2,"x\ny"\r\n')
         [chunk] = _chunks(path, 5)
         assert list(chunk["b"]) == ["x\r\ny", "x\ny"]
 
     def test_bytes_told(self, tmp_path: Path) -> None:
-        """Each chunk read tells how many more bytes of the file were read.
+        """Each chunk tells how many more bytes of the file were read.
 
         Together, they tell the file's size.
         """
@@ -159,8 +157,8 @@ class TestCsvChunks:
     def test_every_problem(self, tmp_path: Path) -> None:
         """Every problem with a file is raised together, after its readable rows.
 
-        The rows keep their positions, and their values as written. A byte
-        that is not UTF-8 is written as an escape.
+        The rows keep their positions, and their values as written. A byte that is not
+        UTF-8 is written as an escape.
         """
         path = tmp_path / "t.csv"
         text = 'id, name,name,,dob\n1,José,x,,a\n\n2,short\n3,Al,y,,b\n"4,open\n'
@@ -189,10 +187,7 @@ class TestCsvChunks:
 
 
 def _written(path: Path, members: dict) -> None:
-    """Write a prepared file at ``path`` with ``members``.
-
-    The file also holds the members that a prepared file needs.
-    """
+    """Write a prepared file at ``path`` with ``members``, and those that it needs."""
     needed = {
         Member.STUDY_IDS: pd.DataFrame({"person_id": ["1"], "study_id": ["1"]}),
         Member.NOT_HASHED: pd.DataFrame({"person_id": [], "group_id": []}, dtype=str),
@@ -203,13 +198,10 @@ def _written(path: Path, members: dict) -> None:
 
 
 class TestPprlFileStreaming:
-    """Writing and reading a pprl file one member at a time."""
+    """How a pprl file is written and read one member at a time."""
 
     def test_spooled_member(self, tmp_path: Path) -> None:
-        """A member written from a working file equals one written from memory.
-
-        Both are written from the same rows.
-        """
+        """A member is the same if it is written from a working file or from memory."""
         df = pd.DataFrame({"study_id": ["2", "1"], "note": ["a, b", ""]})
         _written(tmp_path / "a.pprl", {"t": df})
         with working_files(tmp_path) as working:
@@ -241,7 +233,7 @@ class TestPprlFileStreaming:
         assert len(empty) == 0
 
     def test_damage_found(self, tmp_path: Path) -> None:
-        """A file cut short counts as damaged, whether read whole or lazily."""
+        """A file that is cut short is damaged, whether it is read whole or lazily."""
         _written(tmp_path / "t.pprl", {"t": pd.DataFrame({"x": ["1"] * 1000})})
         data = (tmp_path / "t.pprl").read_bytes()
         (tmp_path / "t.pprl").write_bytes(data[:-20])
@@ -254,12 +246,11 @@ class TestPprlFileStreaming:
 def _site_with_tables(
     folder: Path, patients: int = 300, rows_each: int = 4, *, prepared: bool = True
 ) -> None:
-    """Make a site's workspace with a table of ``rows_each`` rows per patient.
+    """Make a site's workspace with a table of ``rows_each`` rows for each patient.
 
-    The rows are in their own order, with a few rows for patients not in the
-    patient file. If ``prepared``, the site's patients are hashed too, and
-    the site's linkage file is written (see write_linkage).
-    Each row's key is its patient and score.
+    The rows are in an order of their own, with a few for patients who are not in the
+    patient file. Each row's key is its patient and score. If ``prepared``, the site's
+    patients are hashed too, and its linkage file is written.
     """
     make_workspace(folder)
     keyed = SITE_TABLES["scores"] | {"primary_key": ["person_id", "score"]}
@@ -281,13 +272,13 @@ def _site_with_tables(
 
 
 class TestSelectInBuckets:
-    """Pprl hash selecting the tables' rows in buckets on disk."""
+    """How pprl hash selects the tables' rows in buckets on disk."""
 
     def test_same_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Selecting in many small buckets gives the same tables as one bucket.
+        """Many small buckets give the same tables as one bucket.
 
-        The found_in rule looks in the other table's bucket for the same
-        patients. No working file is left behind.
+        The found_in rule looks in the other table's bucket for the same patients. No
+        working file is left.
         """
         make_workspace(tmp_path)
         people = [f"p{i},{'F' if i % 3 else ''}\n" for i in range(200)]
@@ -350,9 +341,9 @@ class TestSelectInBuckets:
     def test_problem_writes_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A table problem found after the first chunks still stops pprl hash.
+        """A table problem that is found after the first chunks still stops pprl hash.
 
-        Nothing is written, and no working file is left behind.
+        Nothing is written, and no working file is left.
         """
         _site_with_tables(tmp_path, prepared=False)
         with for_appending(tmp_path / "tables" / "scores.csv") as fh:
@@ -367,13 +358,13 @@ class TestSelectInBuckets:
 
 
 class TestLongValues:
-    """Values longer than the csv module reads by default."""
+    """Values that are longer than the csv module reads by default."""
 
     def test_hashed_and_packed(self, tmp_path: Path) -> None:
         """A long value in a column that the project uses is packed unchanged.
 
-        The note holds commas and line breaks, and is longer than the
-        131,072 characters that the csv module reads by default.
+        The note has commas and line breaks, and more than the 131,072 characters that
+        the csv module reads by default.
         """
         note = "A long note, on\nmany lines. " * 20_000
         assert len(note) > 131_072
@@ -399,15 +390,14 @@ class TestLongValues:
 
 
 class TestPackInBuckets:
-    """Pack working in buckets on disk."""
+    """How pack works in buckets on disk."""
 
     def test_same_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Packing in many small buckets gives the same table as one bucket.
+        """Many small buckets give the same table and counts as one bucket.
 
-        It also gives the same counts, read in small chunks. Rows are in
-        person key order, and rows with the same person key are in order of
-        their values as text, not the order pprl hash kept them in. No
-        working file is left behind.
+        Rows are in person key order. Rows with the same person key are in order of
+        their values as text, and not in the order that pprl hash kept them in. No
+        working file is left.
         """
         _site_with_tables(tmp_path)
         # Keep pack's inputs, to pack them again.
@@ -434,17 +424,37 @@ class TestPackInBuckets:
         assert all(s.is_monotonic_increasing for _, s in scores), (
             "Each person's rows in order of their values as text"
         )
-        # Pprl hash keeps scores in numeric order, which differs from text order
-        # for some people (5 before 305), so this data tells the two apart.
+        # Pprl hash keeps scores in numeric order. For some people this differs from
+        # text order (5 before 305), so this data tells the two apart.
         assert not all(s.astype(int).is_monotonic_increasing for _, s in scores)
+
+    def test_order_reveals_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The merge agent cannot learn the order of the export or its study_ids."""
+        _site_with_tables(tmp_path, patients=20)
+        # Keep pack's inputs, to pack them again.
+        monkeypatch.setattr(_pack, "delete_spent", lambda *_args: None)
+        path = tmp_path / "site_a.prepared.pprl"
+        prepared = _pprl_file.read(path)
+        packed_file = tmp_path / "outbox" / "merge" / "site_a.tables.pprl"
+        packed = []
+        for step in (1, -1):
+            members = {name: rows[::step] for name, rows in prepared.members.items()}
+            write_again(path, members, prepared.header)
+            rc, output = run_in(tmp_path, ["pack"])
+            assert rc == 0, output
+            packed.append(packed_tables(packed_file)["scores"])
+            packed_file.unlink()  # Ready for the next run, of the same file
+        forward, backward = packed
+        pd.testing.assert_frame_equal(forward, backward)
 
     def test_problem_writes_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Rows that break a rule, in the first and last buckets, stop pack.
 
-        Each is counted. Nothing is written, and no working file is left
-        behind.
+        Each is counted. Nothing is written, and no working file is left.
         """
         _site_with_tables(tmp_path)
         study_ids = _pprl_file.read(tmp_path / "site_a.prepared.pprl").members[
@@ -475,10 +485,10 @@ class TestPackInBuckets:
     def test_unknown_counted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Rows for patients with no person key stop pack, each counted.
+        """Rows for patients with no person key stop pack, and each is counted.
 
-        Such rows can only be there if the prepared file was changed. Here
-        they are in the first chunk of rows and the last.
+        There can be such rows only if the prepared file was changed. Here they are in
+        the first and the last chunk of rows.
         """
         _site_with_tables(tmp_path)
         path = tmp_path / "site_a.prepared.pprl"
@@ -502,7 +512,7 @@ class TestDiskFull:
     """A drive that fills up."""
 
     def test_message(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A full drive is reported as such, with a fix the user can follow.
+        """A full drive is reported as such, with a fix that the user can follow.
 
         Nothing is written.
         """

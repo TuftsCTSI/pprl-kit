@@ -1,4 +1,8 @@
-"""Write and open a test project's invitations and bundles."""
+"""Write and open a test project's invitations and bundles.
+
+By default, a bundle has the test project, bundle set, settings and keys. Each is locked
+to its owner's test key, and signed with the coordinator's.
+"""
 
 from importlib.metadata import version
 from pathlib import Path
@@ -37,10 +41,7 @@ if TYPE_CHECKING:
 def _default_key(role: str, sites: object) -> dict:
     """Return the test ``key`` member of ``role``'s opened bundle.
 
-    It holds what _coordinator_files.key_members says.
-
-    The link agent's holds a key for each of ``sites``, and the merge agent's
-    the test recipient's public key.
+    If they are given, the link agent's has a key for each of ``sites``.
     """
     if role == "site":
         return site_key()
@@ -52,11 +53,9 @@ def _default_key(role: str, sites: object) -> dict:
 
 
 def bundle_contents(role: str, site: str | None = None, **settings: object) -> dict:
-    """Return the opened settings of ``role``'s part of a test bundle.
+    """Return the settings of ``role``'s part of a test bundle, before it is locked.
 
-    They are the role's test settings, for ``site`` if a site's, with
-    ``settings`` replacing any of them, in the test project and bundle set
-    unless ``settings`` give another.
+    ``settings`` replace any of the test settings.
     """
     return {
         "project": {
@@ -73,12 +72,10 @@ def bundle_contents(role: str, site: str | None = None, **settings: object) -> d
 
 
 def write_combined_bundle(folder: Path, keys: dict[str, dict]) -> Path:
-    """Write the bundle of the combined workspace ``folder``, as pprl bundles would.
+    """Write the bundle of a workspace that has several roles, and return its path.
 
-    It has a part for each role in ``keys``, holding the role's test
-    settings and its ``key`` member from ``keys``, locked to the role's key
-    in the workspace's public key file. It is signed with the coordinator's
-    test key. Return its path.
+    ``keys`` has each role's ``key`` member. Each part is locked to the role's key in
+    the workspace's own public key file.
     """
     marker = read_workspace(folder)
     assert marker.bundle_name is not None  # No coordinator holds other roles.
@@ -100,10 +97,9 @@ def write_combined_bundle(folder: Path, keys: dict[str, dict]) -> Path:
 
 
 def invited_folder(folder: Path, roles: Sequence[str], name: str) -> Path:
-    """Put in the new folder ``folder`` an invitation for one person with ``roles``.
+    """Make the folder ``folder``, with an invitation for one person with ``roles``.
 
-    It is as pprl invite writes it, named ``name``, for the test project.
-    Return the folder.
+    ``name`` is the name in the invitation's file name. Return the folder.
     """
     folder.mkdir(parents=True)
     _coordinator_files.write_invitation(
@@ -130,15 +126,10 @@ def write_bundle_file(
     owner_key: PprlFile | None = None,
     **settings: object,
 ) -> dict:
-    """Write ``role``'s bundle at ``path``, as pprl bundles would.
+    """Write ``role``'s bundle at ``path``, and return its contents.
 
-    The bundle holds the role's test settings, for ``site`` if a site's,
-    with ``settings`` replacing any of them, and ``key`` as its ``key``
-    member: by default, the role's test keys (see _default_key). It is
-    signed with the coordinator's test key (see coordinator_key_file), and
-    locked to the public key file ``owner_key``, by default the owner's test
-    key (see owner_key_files). It belongs to the test project and
-    bundle set, unless ``settings`` give another. Return its contents.
+    ``settings``, ``key`` and ``owner_key``, the public key file to lock it to, replace
+    the test ones.
     """
     contents = bundle_contents(role, site, **settings)
     owner = site or role
@@ -160,16 +151,12 @@ def write_bundle(
     /,
     **settings: object,
 ) -> dict:
-    """Write the bundle for the workspace ``folder``, as pprl bundles would.
+    """Write the bundle for the workspace ``folder``, and return its contents.
 
-    The bundle holds the role's test settings, with ``settings`` replacing
-    any of them, in place of any bundle already there, locked to the
-    workspace's public key in its outbox. Its ``key`` member is ``key``, or
-    else what pprl bundles gives the role: for a site, ``secret`` with the
-    test agents' keys; for the link agent, the test sites' public keys; for
-    the merge agent, the public key of a recipient's key pair made in the
-    folder's keys/ folder; for the recipient, the test merge agent's public
-    signing key. Return its contents.
+    It replaces any bundle already there, and is locked to the workspace's own public
+    key. ``settings`` and ``key`` replace the test ones. For a site, ``secret`` replaces
+    the test secret. For a merge agent, the recipient's key pair is made in the folder's
+    keys/ folder.
     """
     marker = read_workspace(folder)
     folder = Path(folder)
@@ -193,10 +180,7 @@ def write_bundle(
 
 
 def write_link_keys(folder: Path, sites: Sequence[str] = SITES) -> None:
-    """Write what link opens in ``folder``, unless it is there already.
-
-    This is the link agent's test private key, and its bundle for ``sites``.
-    """
+    """Write the link agent's private key and bundle in ``folder``, if it has none."""
     private_key = Path(folder) / file_name("private_key", "link")
     if not private_key.exists():
         _pprl_file.write(
@@ -211,35 +195,28 @@ def write_link_keys(folder: Path, sites: Sequence[str] = SITES) -> None:
 
 
 def owner_role(owner: str) -> str:
-    """Return the role of ``owner``, a site or a role, in a test: a site's is "site"."""
+    """Return the role of ``owner``, which is a site or a role."""
     return owner if owner in SITELESS_ROLES else "site"
 
 
 def open_test_bundle(path: Path, owner: str) -> PprlFile:
-    """Open ``owner``'s part of the bundle at ``path`` with the owner's test key.
-
-    Return it with its members as they were locked (see _locking.open_bundle).
-    """
+    """Open ``owner``'s part of the bundle at ``path``, with its members as locked."""
     return _locking.open_bundle(
         _pprl_file.read(path), owner_key_files(owner)[0], owner_role(owner)
     )
 
 
 def read_test_bundle(path: Path, owner: str) -> dict:
-    """Read ``owner``'s bundle at ``path``, opened with the owner's test private key.
-
-    Return its contents, as _coordinator_files.read gives them.
-    """
+    """Read the contents of ``owner``'s bundle at ``path``, as a command does."""
     return _coordinator_files.read(
         Path(path), owner_key_files(owner)[0], owner_role(owner)
     )
 
 
 def recipient_bundle(signing: str | None = None) -> PprlFile:
-    """Return the recipient's opened bundle of a test, though unwritten.
+    """Return the recipient's opened bundle, which is not written to disk.
 
-    Its ``key`` member holds the public signing key ``signing``, in
-    hexadecimal: by default the test merge agent's (see merge_signing_key).
+    ``signing`` replaces the merge agent's public signing key, in hexadecimal.
     """
     return PprlFile(
         {},

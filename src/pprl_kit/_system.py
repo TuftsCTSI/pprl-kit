@@ -1,16 +1,9 @@
-"""Gather the facts that the log's [INFO] lines report.
+"""Gather the facts that the log's [INFO] lines report about the computer.
 
-The facts cover how pprl was installed, the computer's processors and memory,
-and the run's peak memory. The fingerprint of pprl's code and the versions of
-its packages are part of the build that is running (see
-_shared.running_build).
+They say how pprl was installed, and describe the processors and the memory.
 
-Every function returns facts only. None returns text from a data file or a
-path on the computer. The only names they return are the file names that
-pprl publishes (its wheels) and host names. Besides names, they return
-hashes of pprl's wheels and git commits.
-
-This module imports only the standard library and pprl's _shared module.
+No function returns text from a data file, or a path on the computer. The only names are
+those of pprl's own wheels and of hosts.
 """
 
 import json
@@ -24,18 +17,17 @@ from urllib.parse import urlsplit
 
 from ._shared import DISTRIBUTION, is_text
 
-# The address where each release's wheel is attached on GitHub.
+# Each release's wheel is attached here on GitHub.
 RELEASES = "https://github.com/TuftsCTSI/pprl-kit/releases/download/"
-# The host of PyPI, the package index that pprl's releases are published to.
 PYPI = "pypi.org"
-# The keys that install_method may add to the kind and source it always gives.
+# The keys that install_method can add to the kind and source, which it always gives.
 _INSTALL_DETAILS = frozenset({"installer", "wheel", "host", "sha256", "commit"})
-# The longest value that is_install allows: the longest name a file can have.
+# The longest name that a file can have.
 _LONGEST_DETAIL = 255
 
 
 class _Metadata(Protocol):
-    """The part of a distribution that ``install_method`` reads: its metadata."""
+    """The part of a distribution that ``install_method`` reads."""
 
     def read_text(self, filename: str, /) -> str | None: ...
 
@@ -45,19 +37,17 @@ def install_method(prefix: Path | None = None, dist: _Metadata | None = None) ->
 
     Return a dict with these keys:
 
-    - ``kind``: uv tool, uv, pip, other or unknown. For other, ``installer``
-      names the installer.
-    - ``source``: pypi, release wheel, remote wheel, local wheel, git,
-      editable, source, other index or index. ``wheel``, ``host``, ``sha256``
-      (the wheel's, if the installer recorded it) and ``commit`` (a git
-      install's) are added where they apply.
+    - ``kind``: uv tool, uv, pip, other or unknown.
+    - ``installer``: the installer's own name for itself.
+    - ``source``: pypi, release wheel, remote wheel, local wheel, git, editable, source,
+      other index or index.
+    - ``wheel``, ``host``, ``sha256`` (of the wheel, if the installer recorded it) and
+      ``commit`` (of a git install), if they apply.
 
-    ``uv tool install`` leaves uv-receipt.toml in the tool's environment. Any
-    installer records its own name in INSTALLER. It records where it
-    installed from in direct_url.json (PEP 610): a URL, a local file, a git
-    repository, or a source folder. An install from a package index has no
-    direct_url.json. uv's receipt names the index only if the install named
-    one; with none, uv uses PyPI. Without a receipt, the index is unknown.
+    ``uv tool install`` leaves uv-receipt.toml in the tool's environment. An installer
+    records its name in INSTALLER, and where it installed from in direct_url.json (PEP
+    610). An install from a package index has no direct_url.json. uv's receipt names the
+    index only if it is not the default, PyPI. Without a receipt, the index is unknown.
     """
     prefix = Path(sys.prefix if prefix is None else prefix)
     dist = distribution(DISTRIBUTION) if dist is None else dist
@@ -92,15 +82,14 @@ def install_method(prefix: Path | None = None, dist: _Metadata | None = None) ->
 
 
 def known_install() -> dict | None:
-    """Return how pprl was installed (see ``install_method``), or None if unknown.
+    """Return how pprl was installed, or None if it is unknown.
 
-    It is also unknown if it could not be recorded in a file (see
-    ``is_install``). This only describes a build, so failing to find it must
-    never stop a run.
+    It is also unknown if a file could not record it. This only describes a build, so a
+    failure must never stop a run.
     """
     try:
         method = install_method()
-    except Exception:  # noqa: BLE001 (any failure at all, see above)
+    except Exception:  # noqa: BLE001 (any failure at all)
         return None
     return method if is_install(method) else None
 
@@ -108,9 +97,9 @@ def known_install() -> dict | None:
 def is_install(value: object) -> bool:
     r"""Tell whether ``value`` has the form of what ``install_method`` returns.
 
-    A pprl file from someone else records one, which messages and the log
-    show. So it holds only the keys that ``install_method`` gives, and each
-    value is short, printable, and never a path.
+    A pprl file from someone else records one, and messages and the log show it. So it
+    can have only these keys, and each value must be short and printable, and not a
+    path.
 
     >>> is_install({"kind": "pip", "source": "local wheel", "sha256": None})
     True
@@ -141,10 +130,9 @@ def _is_detail(value: object) -> bool:
 def _index(receipt: Path | None) -> dict:
     """Say which package index pprl was installed from, by uv's ``receipt``.
 
-    Return the ``source``: pypi if the receipt names no index or only PyPI,
-    other index (with the ``host`` of the first other one, or "" for an
-    index in a folder) if it names another, and index if there is no receipt
-    or it can't be read.
+    The ``source`` is pypi if the receipt names no other index. It is index if there is
+    no receipt, or it cannot be read. For another index, ``host`` is "" if it is in a
+    folder.
     """
     if receipt is None:
         return {"source": "index"}
@@ -163,8 +151,7 @@ def _index(receipt: Path | None) -> dict:
 def _wheel_hash(direct: dict) -> str | None:
     """Return the wheel's SHA-256 that the installer recorded, or None.
 
-    PEP 610 records it in archive_info's ``hashes``, or in its older ``hash``
-    as "sha256=...".
+    PEP 610 has it in ``hashes``, or in the older ``hash`` as "sha256=...".
     """
     archive = direct.get("archive_info")
     if not isinstance(archive, dict):
@@ -212,10 +199,10 @@ def total_memory() -> int | None:
 
 
 def peak_memory() -> int | None:
-    """Return the most memory this run has used at one time, in bytes.
+    """Return the most memory that this run has used at one time, in bytes.
 
-    The figure covers pprl's own process and its largest worker process.
-    Return None if it cannot be found.
+    This is the larger of pprl's own process and its largest worker process. Return None
+    if it is unknown.
     """
     if sys.platform == "win32":
         import ctypes  # noqa: PLC0415 (Windows only)
@@ -246,7 +233,7 @@ def peak_memory() -> int | None:
         import resource  # noqa: PLC0415 (not on Windows)
     except ImportError:
         return None
-    # ru_maxrss is in kilobytes on Linux but in bytes on macOS.
+    # ru_maxrss is in kilobytes on Linux, but in bytes on macOS.
     unit = 1 if sys.platform == "darwin" else 1024
     own = _own_peak() or resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit
     workers = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * unit
@@ -254,11 +241,10 @@ def peak_memory() -> int | None:
 
 
 def _own_peak() -> int | None:
-    """Return this process's peak memory in bytes, read from /proc on Linux.
+    """Return this process's peak memory in bytes on Linux, or None elsewhere.
 
-    This uses VmHWM, which starts from zero when pprl starts. getrusage's
-    peak would include the process that started pprl. Return None on other
-    systems.
+    getrusage would include the process that started pprl. VmHWM, from /proc, starts
+    from zero.
     """
     try:
         with Path("/proc/self/status").open("rb") as status:

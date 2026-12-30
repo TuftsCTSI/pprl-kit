@@ -1,7 +1,7 @@
-"""Check the merge rules in project.yml, and check them against the sites' data.
+"""Check the merge rules in project.yml, alone and against the sites' data.
 
-pprl invite checks the rules alone, and pprl merge checks them again
-against every site's rows (see ``TableFacts``) before it merges anything.
+pprl invite checks the rules alone. pprl merge checks them again, with every site's
+rows, before it merges anything.
 """
 
 from dataclasses import dataclass, field
@@ -38,36 +38,30 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from ._checks import ValidationContext
-    from ._wording import Message
 
-# The table settings that pprl hash applies, which only project.yml gives
-# beside the merge rules.
+# The table settings that pprl hash applies. Only project.yml gives them with the merge
+# rules.
 SELECTION_KEYS = ("keep",)
-# A table has its rules for each column in one of these two forms.
+# A table gives its column rules in one of these two forms.
 _RULES = ("columns",)
 _PARTITIONED_RULES = ("partition_by", "partitions")
 # A column's rule has exactly one of these, or the two in _HIDDEN_LEAD.
 _COLUMN_KEYS = ("prefer", "same_row_as", "drop_after_merge")
-# A column left out of the merged table can still choose the row that other
-# columns take their values from.
+# A column that is left out of the merged table can still choose the row for other
+# columns.
 _HIDDEN_LEAD = {"prefer", "drop_after_merge"}
-# The most tables a project can have, and the most columns in each, with its
-# primary key's.
 MOST_TABLES = 50
-MOST_COLUMNS = 1_000
-# The most partitions a table can have, and the most strategies in a `prefer`.
-MOST_PARTITIONS = 100
-MOST_PREFER = 20
+MOST_COLUMNS = 1_000  # In each table, with its primary key
+MOST_PARTITIONS = 100  # In each table
+MOST_PREFER = 20  # Strategies in each `prefer`
 
 
 def check_tables(
     ctx: ValidationContext, tables: object, id_column: str | None = None
 ) -> bool:
-    """Check `tables`, and return whether it is usable.
+    """Check the names and primary keys of `tables`, and return whether to go on.
 
-    It must be a non-empty mapping with usable table names, and at most
-    MOST_TABLES of them. Each table needs a `primary_key` list that includes
-    the id column, if one is given.
+    Each primary key must include ``id_column``, if it is given.
     """
     if not isinstance(tables, dict) or len(tables) == 0:
         ctx.fail(Label.TABLES, msg.TABLES_NOT_SETTINGS(value=_wording.shown(tables)))
@@ -90,7 +84,7 @@ def check_tables(
 
 
 def is_primary_key(value: object, id_column: str | None) -> bool:
-    """Tell whether ``value`` is a list of columns with the id column, if one is given.
+    """Tell whether ``value`` is a list of columns that includes any ``id_column``.
 
     >>> [is_primary_key(v, "id") for v in (["id", "day"], ["day"], "id", [])]
     [True, False, False, False]
@@ -106,10 +100,10 @@ def is_primary_key(value: object, id_column: str | None) -> bool:
 class TableFacts:
     """What the checks of a table's rules need to know about its rows.
 
-    The facts are gathered one chunk at a time (``add``), so a table is
-    never held in memory all at once. They are the table's columns and
-    rows, its partitions, and, for each comparison its rules make (see
-    _comparisons), the values the strategy cannot compare.
+    The facts are gathered one chunk at a time, so a table is never held in memory at
+    once. ``empty`` counts the rows with no partition value, and ``values`` holds the
+    other partition values. ``bad`` gives, for each comparison in the rules, the values
+    that it cannot compare.
     """
 
     columns: list[str]
@@ -124,7 +118,7 @@ class TableFacts:
     ) -> None:
         self.columns, self.partition_by = list(columns), partition_by
         self.rows = self.empty = 0
-        self.values = set()  # The non-empty partition values
+        self.values = set()
         self.bad = {}
         for scope, strategy, settings in _comparisons(
             config, self.columns, partition_by
@@ -133,10 +127,7 @@ class TableFacts:
             self.bad.setdefault(key, _Uncompared(strategy, settings))
 
     def add(self, chunk: pd.DataFrame) -> None:
-        """Add a chunk of rows from every site (with SITE_COLUMN).
-
-        The chunk is split by partition once, for every comparison.
-        """
+        """Add a chunk of rows, with SITE_COLUMN."""
         self.rows += len(chunk)
         parts = {None: chunk}
         if self.partition_by:
@@ -160,17 +151,14 @@ class TableFacts:
         return _PartFacts(self, None)
 
     def part(self, scope: str | None) -> _PartFacts | None:
-        """Return the facts of one partition, or of the whole table for None.
-
-        Return None for a partition with no rows.
-        """
+        """Return the facts of one partition, or None if it has no rows."""
         if scope is not None and scope not in self.values:
             return None
         return _PartFacts(self, scope)
 
 
 def _note_sites(sites: list[str], found: pd.Series) -> None:
-    """Add the sites in ``found`` to ``sites``, keeping the order they were found."""
+    """Add the sites in ``found`` to ``sites``, in the order they were found."""
     for site in found.unique():
         if site not in sites:
             sites.append(site)
@@ -178,10 +166,7 @@ def _note_sites(sites: list[str], found: pd.Series) -> None:
 
 @dataclass
 class _Uncompared:
-    """The values that one comparison in a table's rules cannot compare.
-
-    It holds how many there are, and their sites in the order found.
-    """
+    """How many values one comparison cannot compare, and their sites."""
 
     strategy: Strategy
     settings: dict
@@ -200,19 +185,16 @@ class _PartFacts:
         self.facts, self.scope, self.columns = facts, scope, facts.columns
 
     def bad(self, strategy: Strategy, settings: dict) -> tuple[int, list[str]]:
-        """Count the values ``strategy`` cannot compare, and list their sites.
-
-        The sites are in the order they were found.
-        """
+        """Count the values ``strategy`` cannot compare, and list their sites."""
         found = self.facts.bad[_compared(self.scope, strategy, settings)]
         return found.count, found.sites
 
 
 def _compared(scope: str | None, strategy: Strategy, settings: dict) -> tuple:
-    """Return the key for what a comparison compares, in a partition (or None).
+    """Return the key for what a comparison compares, in a partition or the whole table.
 
-    Rules that compare the same thing share one key, so their uncomparable
-    values are counted once.
+    Comparisons of the same values have the same key, so that each bad value counts
+    once.
     """
     return scope, *strategy.key(settings)
 
@@ -220,12 +202,10 @@ def _compared(scope: str | None, strategy: Strategy, settings: dict) -> tuple:
 def _comparisons(
     config: dict, columns: list[str], partition_by: str | None
 ) -> Iterator[tuple]:
-    """List every comparison in a table's rules whose values the checks count.
+    """List a table's comparisons that can meet a value they cannot compare.
 
-    Each comparison is (partition or None, strategy, settings); see
-    _check_prefer. ``partition_by`` is the table's partition column, if it
-    is one of ``columns``. The list may include rules that the checks find
-    wrong for other reasons.
+    Each is (partition or None, strategy, settings). The rules can be unchecked, so
+    the list can include a rule that is wrong for another reason.
     """
     if not isinstance(config, dict):
         return
@@ -253,11 +233,9 @@ def _comparisons(
 def site_comparisons(config: dict) -> dict:
     """Return what merge will compare in a table, for a site's bundle.
 
-    ``partitions`` maps the partition column to its values, or is empty.
-    ``compared`` lists each comparison as a ``prefer`` item (``compare``),
-    with the partition whose rows it applies to, or None for every row (see
-    _rules). Comparisons that need the same values of the same rows are
-    listed once.
+    ``partitions`` gives the values of the partition column, by its name. ``compared``
+    gives each comparison as a ``prefer`` item, with its partition, or None for every
+    row. Comparisons that need the same values of the same rows are listed once.
 
     >>> site_comparisons({"primary_key": ["id"], "columns": {
     ...     "a": {"prefer": [{"latest": "day"}]},
@@ -289,9 +267,8 @@ def _form_problems(
 ) -> Iterator[tuple[str, str]]:
     """List what is wrong with the form of a table's settings, at every level.
 
-    Each problem is a label and a message. A table has a primary key, its
-    selection rules if ``selection``, and either `columns`, or `partition_by`
-    and `partitions`. Each partition has its own `columns`.
+    Each problem is a label and a message. ``selection`` says whether the settings also
+    need SELECTION_KEYS.
     """
     label = Label.TABLE(table=table_name)
     place = msg.PLACE_TABLE(table=table_name)
@@ -341,8 +318,6 @@ def _column_form_problems(
     """List what is wrong with the form of a table's or partition's `columns`.
 
     ``part_name`` names the table, or the table and partition, for messages.
-    Each column's rule must have exactly one of _COLUMN_KEYS, or be a
-    _HIDDEN_LEAD.
     """
     if not isinstance(column_config, dict):
         yield (
@@ -371,9 +346,6 @@ def _column_form_problems(
 def _named(config: object) -> list:
     """List every column that a table's settings name, however wrong they are.
 
-    These are the columns of its primary key, its partition column, and each
-    column with a rule, in the table or in a partition, each listed once.
-
     >>> _named({"primary_key": ["id", "day"], "partition_by": "day",
     ...         "partitions": {"a": {"columns": {"score": {}}}}})
     ['id', 'day', 'score']
@@ -386,7 +358,7 @@ def _named(config: object) -> list:
         named.append(config["partition_by"])
     for rules in column_rules(config):
         named += rules
-    once = []  # A setting may be a list or a block, which a set cannot hold.
+    once = []  # Not a set, which cannot hold a setting that is a list or a block.
     for column in named:
         if column not in once:
             once.append(column)
@@ -403,9 +375,8 @@ def _check_form(
 ) -> bool:
     """Check the form of a table's settings, its column names and its primary key.
 
-    Return whether the table's rules can be checked (see check_table). They
-    cannot while any column has a name that is not one (see is_column_name),
-    and its rules are not checked.
+    Return whether the table's rules can be checked. If a column's name is wrong, check
+    nothing else.
     """
     if misnamed := [c for c in _named(config) if not is_column_name(c)]:
         names = (_wording.written(c, LONGEST_COLUMN) for c in misnamed)
@@ -426,7 +397,6 @@ def _check_form(
         if usable and (twice := repeated(key)):
             problem = msg.PRIMARY_KEY_REPEATED(table=table_name, columns=twice)
             problems.append((label, problem))
-        # Without a usable id column, there is no key to ask for.
         if not usable and id_column is not None:
             problem = msg.PRIMARY_KEY_INVALID(table=table_name, column=id_column)
             problems.append((label, problem))
@@ -446,34 +416,27 @@ def check_table(
 ) -> bool:
     """Check a table's merge rules, and, given ``facts``, check them against its data.
 
-    Anything the config leaves unclear is an error: a setting left out, an
-    unknown key, a column with no rule or with rules that conflict, or a
-    strategy that does not exist. So are more than MOST_COLUMNS columns.
-    Without ``facts``, only the rules are checked, and a strategy may compare
-    any column that the rules name. With ``facts``, the data must have the
-    columns the rules name, and every value must be one its strategy can
-    compare.
+    Anything that the settings leave unclear is an error, such as a column with no rule.
+    With ``facts``, the data must have exactly the columns that the rules name, and the
+    strategies must be able to compare every value.
 
-    Return whether the settings have the right form, with a primary key. If
-    not, the rules themselves are not checked.
+    Return whether the settings have the right form. If not, the rules are not checked.
 
     Parameters
     ----------
     ctx : ValidationContext
         Collects the results.
     table_name : str
-        Table name for error messages.
+        The table's name, for messages.
     table_config : dict
-        Table configuration dict.
+        The table's settings.
     id_column : str or None
-        The id column, which every primary key includes, or None if the
-        project has no usable one.
+        The id column, or None if the project has no usable one.
     selection : bool
-        Whether the settings include SELECTION_KEYS, as project.yml's do.
-        Their values are not checked here.
+        Whether the settings must also have SELECTION_KEYS, whose values are not checked
+        here.
     facts : TableFacts, optional
-        What every site's rows hold, with SITE_COLUMN, and with their
-        study_ids as id_column.
+        What every site's rows hold.
     """
     if not _check_form(ctx, table_name, table_config, id_column, selection=selection):
         return False
@@ -488,7 +451,7 @@ def check_table(
                 table=table_name, most=MOST_COLUMNS, count=len(named)
             ),
         )
-    # The id column may be named PERSON_KEY (see check_id_column).
+    # The id column can be named PERSON_KEY.
     if used := [c for c in named if is_own_column(c) and c != id_column]:
         columns = [_wording.supplied(c) for c in used]
         ctx.fail(label, msg.TABLE_COLUMNS_RESERVED(table=table_name, columns=columns))
@@ -528,26 +491,6 @@ def check_table(
     return True
 
 
-def _fail_rows(
-    ctx: ValidationContext,
-    label: str,
-    message: Message,
-    count: int,
-    sites: list[str],
-    *,
-    table_name: str,
-    **values: object,
-) -> None:
-    """Fail with ``message`` if any row is bad.
-
-    Show the ``count`` of bad rows and the ``sites`` whose files hold them.
-    Never show a value or a study_id.
-    """
-    if not count:
-        return
-    ctx.fail(label, message(count=count, where=_where(sites, table_name), **values))
-
-
 def _where(sites: list[str], table_name: str) -> str:
     """Name the rows of ``table_name`` in each of the ``sites``' files."""
     return _wording.listed(
@@ -567,11 +510,10 @@ def _check_columns(
     part: _PartFacts | None,
     id_column: str | None,
 ) -> None:
-    """Check the column declarations, and, given ``part``, check them against the data.
+    """Check the rules of a table's or partition's columns.
 
-    ``part_name`` names the table, or the table and partition, for messages.
-    A column of ``primary_key`` may have no rule, since merge never chooses
-    between its values. A strategy may compare any of ``columns``.
+    ``part_name`` names the table, or the table and partition, for messages. A strategy
+    can compare any of ``columns``.
     """
     if ruled := [c for c in column_config if c in primary_key]:
         ctx.fail(
@@ -605,9 +547,10 @@ def _check_declared(
     part: _PartFacts,
     id_column: str | None,
 ) -> None:
-    """Check that the data has a rule for each column, and a column for each rule.
+    """Check that each column of the data has a rule, and each rule has a column.
 
-    The columns of ``primary_key`` are left out.
+    The columns of ``primary_key`` need no rule, because merge never chooses between
+    their values.
     """
     label = Label.TABLE(table=part_name)
     internal_cols = {SITE_COLUMN, GROUP_COLUMN}
@@ -678,10 +621,10 @@ def _check_prefer(
     part: _PartFacts | None,
     table_name: str,
 ) -> None:
-    """Check each strategy in a column's ``prefer``.
+    """Check each strategy in a column's ``prefer``. It can compare any of ``columns``.
 
-    A strategy may compare any of ``columns``. Given ``part``, every value
-    it compares there must be one it can compare.
+    For values that a strategy cannot compare, show how many there are and the sites'
+    files. Never show a value or a person key.
     """
     if not isinstance(prefer, list):
         ctx.fail(label, msg.PREFER_NOT_LIST(column=column))
@@ -707,17 +650,15 @@ def _check_prefer(
         if part is None or strategy.unreadable is None:
             continue
         count, sites = part.bad(strategy, settings)
-        _fail_rows(
-            ctx,
-            label,
-            strategy.unreadable,
-            count,
-            sites,
-            table_name=table_name,
-            strategy=strategy.name,
-            needs=strategy.needs,
-            column=settings["column"],
-        )
+        if count:
+            problem = strategy.unreadable(
+                count=count,
+                where=_where(sites, table_name),
+                strategy=strategy.name,
+                needs=strategy.needs,
+                column=settings["column"],
+            )
+            ctx.fail(label, problem)
 
 
 def _check_partitions(
@@ -729,11 +670,7 @@ def _check_partitions(
     facts: TableFacts | None,
     id_column: str | None,
 ) -> None:
-    """Check the partitions' rules, and, given ``facts``, check them against the data.
-
-    A strategy may compare any of ``columns``. Given ``facts``, a partition
-    with no rows is not checked further.
-    """
+    """Check each partition's rules. Skip a partition with no rows in ``facts``."""
     label = Label.TABLE(table=table_name)
     partition_by = table_config["partition_by"]
     primary_key = table_config["primary_key"]

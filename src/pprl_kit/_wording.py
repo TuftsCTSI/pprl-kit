@@ -1,30 +1,17 @@
-"""Build pprl's messages from the templates in the message catalog.
+"""Fill in pprl's message templates, and write values for messages.
 
-A ``Message`` is a template. Calling it with values for its {placeholders}
-gives the text to show: ``msg.WROTE_HASHES(count=1200, site="site_a",
-output=...)``. Every template in the catalog is a Message, whatever it is
-for (a problem, a result, a label, or a line of the log or of help). This
-way every template is filled in the same way, by the same formatter. Text
-with nothing to fill in, from a single word to a whole sentence, is a plain
-string and is used as it is.
+Every template is a ``Message``: a problem, a result, a label, or a line of the log or
+of help. Text with nothing to fill in is a plain string.
 
-A count is written with its noun as the placeholder's format:
-``{count:row(s)}`` gives "1 row" or "1,200 rows". Given a list, the same
-format names the items: ``{rows:row(s)}`` gives "row 7" or "rows 7, 9 and
-5 more" (see ``counted``). So no message ever shows "row(s)" to a user, and
-each message is worded to read correctly with one item or many.
+A count is written with its noun as the placeholder's format. ``{count:row(s)}`` gives
+"1 row" or "1,200 rows". Given a list, ``{rows:row(s)}`` gives "row 7" or "rows 7, 9 and
+5 more".
 
-A problem's message has its text on one line, and its fix, if it has one,
-on the next. The fix starts with FIX_PREFIX, the [IDEA] tag, so that a
-message as plain text (an exception, a doctest, the log) reads as the
-terminal shows it, without colour.
+A problem's fix is on a line of its own that starts with the [IDEA] tag. So a message as
+plain text reads as the terminal shows it.
 
-The rest of this module holds what messages share:
-
-- the escalation sentence that ends every fix that escalates
-- how values, lists, sizes and times are written
-- the marking of text the user supplied, which the terminal shows and the
-  log withholds
+Text that the user supplied is marked where it enters a message. The terminal shows it,
+but the log withholds it.
 """
 
 import contextlib
@@ -39,28 +26,25 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
 _section: str = ""
-# Whether a command on the project is running (see for_settings_writer)
-_settings_writer: bool = False
-_log_name: str | None = None  # The open log's file name, if any (see naming_log)
+_settings_writer: bool = False  # Whether a command on the project is running
+_log_name: str | None = None  # The open log's file name, if any
 
 
 def begin_section(section: str) -> None:
     """Group the messages defined after this call under the heading ``section``.
 
-    The headings organize the generated document that lists every message.
+    The generated document that lists every message has these headings.
     """
     global _section  # noqa: PLW0603 (tracks the catalog's state while it is defined)
     _section = section
 
 
-# What a user should do about a problem that only the coordinator can fix, or
-# one they can't see how to fix. Every fix that escalates ends with this. Every
-# message fills in {log} itself: the open log's file name, or NO_LOG.
+# This is for a problem that only the coordinator can fix, or that the user cannot see
+# how to fix. A message fills in {log} itself.
 ESCALATE = "Send {log} to the coordinator by encrypted email."
-# What to send while no log is open, since the problem is then only on screen.
+# If no log is open, the problem is only on screen, so the user sends that.
 NO_LOG = "this message"
 
-# The kinds of fix (see Message).
 ACT, ESCALATES, SETTINGS = "act", "escalate", "settings"
 
 
@@ -68,9 +52,8 @@ ACT, ESCALATES, SETTINGS = "act", "escalate", "settings"
 def for_settings_writer() -> Generator[None]:
     """Within the block, show settings problems with the coordinator's fix.
 
-    The commands on the project run inside this block. In them, a problem
-    with the project's settings is shown with the fix meant for the
-    coordinator, who writes the settings (see Message).
+    The commands on the project run inside this block, because the coordinator writes
+    the settings.
     """
     global _settings_writer  # noqa: PLW0603 (see above)
     before, _settings_writer = _settings_writer, True
@@ -82,11 +65,7 @@ def for_settings_writer() -> Generator[None]:
 
 @contextlib.contextmanager
 def naming_log(name: str) -> Generator[None]:
-    """Within the block, messages that mention the log call it ``name``.
-
-    A run is logged inside this block. Outside it, there is no log to send,
-    so a message asks for itself to be sent instead (see NO_LOG).
-    """
+    """Within the block, messages that mention the log call it ``name``."""
     global _log_name  # noqa: PLW0603 (see above)
     before, _log_name = _log_name, name
     try:
@@ -99,20 +78,13 @@ def naming_log(name: str) -> Generator[None]:
 class Message:
     """A message template. Call it with its {placeholders} to get the text to show.
 
-    The placeholder {log} is filled in with the open log's file name, unless
-    the call gives another (see ``naming_log``).
-
     Its ``kind`` says what the fix asks of the user:
 
-    * ``act`` (ACT): something the user can do themselves, described in
-      plain words.
-    * ``escalate`` (ESCALATES): send the log to the coordinator, or the
-      message itself if no log is open, after first trying what ``fix``
-      says, if anything.
-    * ``settings`` (SETTINGS): a problem with the project's settings, which
-      only the coordinator can fix. pprl's users are asked to send the log.
-      The commands on the project show ``fix`` instead, because they are run
-      by the coordinator, who writes the settings.
+    * ``ACT``: do what ``fix`` says.
+    * ``ESCALATES``: do what ``fix`` says, if anything, and then send the log to the
+      coordinator. If no log is open, send the message.
+    * ``SETTINGS``: only the coordinator can fix the project's settings. So the
+      coordinator sees ``fix``, and any other user is asked to send the log.
     """
 
     text: str
@@ -122,7 +94,7 @@ class Message:
 
     @property
     def user_fix(self) -> str:
-        """Return the fix that a user of pprl is shown."""
+        """The fix that is shown to a user who does not write the settings."""
         if self.kind == ESCALATES:
             return " ".join(filter(None, (self.fix, ESCALATE)))
         if self.kind == SETTINGS:
@@ -146,26 +118,19 @@ class Message:
 
 
 class _Filled(str):
-    """A message's text, with ``bold`` holding the same text with counts in bold.
-
-    Used for a result line.
-    """
+    """A message's text. ``bold`` holds the same text with counts in bold."""
 
     __slots__ = ("bold",)
     bold: str
 
 
 BOLD, NORMAL = "\x1b[1m", "\x1b[22m"
-# Matches a placeholder format that names what it counts, such as row(s) or
-# hash(es).
+# Matches a placeholder format that names what it counts, such as row(s) or hash(es).
 _NOUN = re.compile(r"[A-Za-z][A-Za-z_ -]*\((s|es)\)")
 
 
 class _Formatter(string.Formatter):
-    """Like str.format, but also accepts a noun as a format (see ``counted``).
-
-    A placeholder that the text uses may not be None, which would show as
-    "None". A value that the text does not use may be anything.
+    """Like str.format, but accept a noun as a format, and refuse None as a value.
 
     >>> _Formatter().format("{site}", site="site_a", log=None)
     'site_a'
@@ -201,11 +166,10 @@ _FORMATTER = _Formatter()
 _BOLD_FORMATTER = _BoldFormatter()
 
 
-# Starts a message's fix, on the line after its text: the [IDEA] tag, without
-# its colour (see _ui).
+# This starts the line of a message's fix.
 FIX_PREFIX = "[IDEA] "
 
-# A message lists at most this many rows, then says how many more there are.
+# A message lists at most this many items, then says how many more there are.
 LISTED_AT_MOST = 20
 
 
@@ -214,9 +178,8 @@ def template_pattern(
 ) -> str:
     """Make a regular expression that matches text made from a message template.
 
-    Each {placeholder} matches any text, or, if ``details`` gives it, only
-    that text. If ``named``, each placeholder becomes a group with the
-    placeholder's name.
+    Each {placeholder} matches any text, or only the text that ``details`` gives for it.
+    If ``named``, each becomes a group with the placeholder's name.
 
     >>> pattern = template_pattern("{count:row(s)} of {site}", named=True)
     >>> re.fullmatch(pattern, "3 rows of site_a")["site"]
@@ -236,8 +199,44 @@ def template_pattern(
     return "".join(parts)
 
 
+# These are not control characters, but they change how the text after them is
+# shown. They set the direction of text, or end a line or paragraph.
+_LAYOUT_CHARACTERS = frozenset(
+    "\u061c\u200e\u200f\u2028\u2029"
+    "\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069"
+)
+# The ranges are the control characters: Unicode's category Cc.
+_UNSHOWN = re.compile(f"[\x00-\x1f\x7f-\x9f{''.join(sorted(_LAYOUT_CHARACTERS))}]")
+
+
+def control_character(value: str) -> str | None:
+    r"""Return the first character of ``value`` that can change what is shown, or None.
+
+    This is a control character, which a terminal may act on, or one of
+    _LAYOUT_CHARACTERS. Letters from every script are allowed.
+
+    >>> [control_character(v) for v in ("Zoë Example", "a\x1b[2J", "a\u202eb")]
+    [None, '\x1b', '\u202e']
+    """
+    found = _UNSHOWN.search(value)
+    return found.group() if found else None
+
+
+def escaped(text: str) -> str:
+    r"""Write each character of ``text`` that can change what is shown as an escape.
+
+    Text from a file, or a file's name, can come from someone else. A message must not
+    let it act on the terminal, or change how the rest of the message is shown.
+
+    >>> print(escaped("Zoë\x1b[2J\u202e"))
+    Zoë\x1b[2J\u202e
+    """
+    return _UNSHOWN.sub(lambda found: repr(found.group())[1:-1], text)
+
+
 def shown(value: object) -> str:
-    """Format a config value the way the user wrote it, for a message.
+    """Write a config value as the user wrote it.
 
     >>> shown(None), shown("high"), shown([0.9, 1.5]), shown(True), shown("")
     ('missing', 'high', '[0.9, 1.5]', 'true', 'empty')
@@ -254,13 +253,11 @@ def shown(value: object) -> str:
         return "[" + ", ".join(shown(v) for v in value) + "]"
     if isinstance(value, dict):
         return "a block of settings"
-    return str(value)
+    return escaped(str(value))
 
 
 def shown_listed(value: object) -> str:
-    """Format a value listed in a config, as ``shown`` does, for a message.
-
-    A listed value is never missing, so None is the null that the user wrote.
+    """Write a value from a list in a config. None is the null that the user wrote.
 
     >>> shown_listed(None), shown_listed(True), shown_listed(2)
     ('null', 'true', '2')
@@ -269,11 +266,10 @@ def shown_listed(value: object) -> str:
 
 
 def written(value: object, longest: int) -> str:
-    r"""Write a value that names something, for a message, as a config has it.
+    r"""Write a value from a config that names something.
 
-    Text is in quotes, with any character that would not show written as an
-    escape, and cut to its first ``longest`` characters. Anything else, which
-    YAML read as other than text, is as it was written.
+    Text is in quotes, and cut to its first ``longest`` characters. A character that
+    would not show is written as an escape.
 
     >>> [written(v, 5) for v in ("a\nb", " name", "", "abcdef", 2024, None)]
     ['"a\\nb"', '" name"', '""', '"abcde"...', '2024', 'null']
@@ -287,7 +283,7 @@ def written(value: object, longest: int) -> str:
 
 
 def listed(items: Iterable[object]) -> str:
-    """Join items with commas, for a message.
+    """Join items with commas.
 
     >>> listed(["name", "dob"])
     'name, dob'
@@ -296,7 +292,7 @@ def listed(items: Iterable[object]) -> str:
 
 
 def listed_and(items: Iterable[object]) -> str:
-    """Join items with commas and a final "and", for a message.
+    """Join items with commas and a final "and".
 
     >>> listed_and(["patients.csv"]), listed_and(["a", "b", "c"])
     ('patients.csv', 'a, b and c')
@@ -305,17 +301,16 @@ def listed_and(items: Iterable[object]) -> str:
     return f"{listed(rest)} and {last}" if rest else last
 
 
-# Markers around text the user supplied, such as a folder name, a typed
-# answer, or the name of a column in an export. The marking is added where the
-# text enters a message. The terminal shows the text, but the log (which is
-# sent to others) shows WITHHELD in its place.
+# These mark text that the user supplied, such as a folder name, a typed answer, or the
+# name of a column in an export. The log, which is sent to others, has WITHHELD in its
+# place.
 SUPPLIED_START, SUPPLIED_END = "", ""
 SUPPLIED = re.compile(f"{SUPPLIED_START}[^{SUPPLIED_END}]*{SUPPLIED_END}")
 WITHHELD = "<withheld>"
 
 
 def supplied(value: object) -> str:
-    """Mark ``value`` as text the user supplied, for use in a message.
+    """Mark ``value`` as text that the user supplied, and escape it.
 
     >>> logged(f"Workspace: {supplied('study-2026')}")
     'Workspace: <withheld>'
@@ -329,11 +324,11 @@ def supplied(value: object) -> str:
     ('<withheld>', 'study-2026/patients.csv')
     """
     text = str(value).replace(SUPPLIED_START, "").replace(SUPPLIED_END, "")
-    return f"{SUPPLIED_START}{text}{SUPPLIED_END}"
+    return f"{SUPPLIED_START}{escaped(text)}{SUPPLIED_END}"
 
 
 def supplied_list(items: Iterable[object]) -> str:
-    """Join items as ``listed`` does, marking each as supplied by the user.
+    """Join items with commas, and mark each as text that the user supplied.
 
     >>> logged(supplied_list(["Name", "DOB"]))
     '<withheld>, <withheld>'
@@ -347,7 +342,7 @@ def logged(text: str) -> str:
 
 
 def shown_text(text: str) -> str:
-    """Return ``text`` as the terminal shows it, with user-supplied text as typed."""
+    """Return ``text`` as the terminal shows it."""
     return text.replace(SUPPLIED_START, "").replace(SUPPLIED_END, "")
 
 
@@ -374,9 +369,8 @@ def counted(value: object, noun: str) -> str:
     return f"{one if len(items) == 1 else many} {listed_some(items)}"
 
 
-# The units for a size: bytes up to 1 KB, then KB, MB and GB.
 SIZE_UNITS = ("bytes", "KB", "MB", "GB")
-_KILO = 1024  # Bytes in a KB, KB in an MB, and so on
+_KILO = 1024  # How many of each unit are in the next
 
 
 def size(count: float) -> str:
@@ -396,14 +390,11 @@ def size(count: float) -> str:
     return f"{count / _KILO:.1f} {SIZE_UNITS[-1]}"
 
 
-# The format that every message and the log use for a time.
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S %z"
 
 
 def when(moment: object) -> str:
-    """Write a time for a message.
-
-    ``moment`` is a datetime, or a time as a file's header stores it.
+    """Write a time, given as a datetime or in ISO 8601 text.
 
     >>> when("2026-11-16T09:15:02-05:00")
     '2026-11-16 09:15:02 -0500'
@@ -420,7 +411,7 @@ def when(moment: object) -> str:
 
 
 def utc_offset(moment: datetime) -> str:
-    """Write the offset from UTC of ``moment``, for a reader.
+    """Write the offset from UTC of ``moment``.
 
     >>> utc_offset(datetime.fromisoformat("2026-11-16T09:15:02-05:00"))
     'UTC-05:00'
@@ -449,8 +440,7 @@ def listed_some(items: Iterable[object] | Some) -> str:
 class Some:
     """Keep the first LISTED_AT_MOST of many items, and count them all.
 
-    This is what a message lists. Items are kept as they are found, however
-    many there are (for example, rows of a file with millions of rows).
+    So a message about millions of rows does not hold them all in memory.
 
     >>> rows = Some()
     >>> for row in range(2, 30):
@@ -481,7 +471,7 @@ class Some:
             self.add(item)
 
     def merge(self, other: Some) -> None:
-        """Add the items from ``other``, both those it kept and those it counted."""
+        """Add the items from ``other``, with those that it only counted."""
         self.extend(other.first)
         self.count += other.count - len(other.first)
 

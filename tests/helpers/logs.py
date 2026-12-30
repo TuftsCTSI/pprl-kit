@@ -12,10 +12,9 @@ from pprl_kit._workspace import read as _read_marker
 
 
 class Logged(str):  # noqa: SLOT000 (it has attributes)
-    """A log section's body, which compares equal to the output it logged.
+    """What one run logged, which is equal to the output that it showed.
 
-    The text is the same, except that each <withheld> in the log stands for
-    whatever the user supplied on that line of the output.
+    Each <withheld> in the log can stand for any text on that line of the output.
     """
 
     def _pattern(self) -> re.Pattern[str]:
@@ -23,13 +22,13 @@ class Logged(str):  # noqa: SLOT000 (it has attributes)
         return re.compile(escaped)
 
     def __eq__(self, other: object) -> bool:
-        """Tell whether the output ``other`` is what this log section logged."""
+        """Tell whether ``other`` is the output that was logged."""
         if not isinstance(other, str):
             return NotImplemented
         return self._pattern().fullmatch(other) is not None
 
     def __ne__(self, other: object) -> bool:
-        """Tell whether the output ``other`` is not what this section logged."""
+        """Tell whether ``other`` is not the output that was logged."""
         equal = self.__eq__(other)
         return equal if equal is NotImplemented else not equal
 
@@ -37,19 +36,19 @@ class Logged(str):  # noqa: SLOT000 (it has attributes)
 
 
 def log_of(folder: Path) -> Path:
-    """Return the path of the log of the workspace ``folder``, such as site_a.log."""
+    """Return the path of the log of the workspace ``folder``."""
     return Path(folder) / _read_marker(Path(folder)).log_name
 
 
 def has_log(folder: Path) -> bool:
-    """Tell whether ``folder`` holds any log file."""
+    """Tell whether ``folder`` has any log."""
     return any(Path(folder).glob("*.log"))
 
 
 def _sections(folder: Path) -> list[list]:
-    """Read the runs logged in the log of the workspace ``folder``.
+    """Read the runs in a workspace's log.
 
-    Each run is [header, system line, body lines, footer, [INFO] lines].
+    Each is [header, system line, body lines, footer, [INFO] lines].
     """
     try:
         path = log_of(folder)
@@ -68,13 +67,10 @@ def _sections(folder: Path) -> list[list]:
 
 
 def log_sections(folder: Path) -> list[tuple]:
-    """Read the runs logged in the log of the workspace ``folder``, oldest first.
+    """Read the runs in a workspace's log, oldest first.
 
-    Each run is (header, system line, body, footer). The body is the run's
-    output as shown, one line after another, without the [INFO] lines
-    (see ``log_info_lines``). It is a Logged string, in which <withheld>
-    matches what the user supplied. A run that was killed has no footer
-    (None).
+    Each is (header, system line, body, footer). The body has no [INFO] lines. The
+    footer of a run that was killed is None.
     """
     return [
         (header, system, Logged("".join(f"{line}\n" for line in body)), footer)
@@ -83,10 +79,10 @@ def log_sections(folder: Path) -> list[tuple]:
 
 
 def log_info_lines(folder: Path) -> list[list[str]]:
-    """Return each logged run's [INFO] lines, oldest first, without their tag."""
+    """Return each run's [INFO] lines, without their tag, oldest first."""
     return [info_lines for *_, info_lines in _sections(folder)]
 
 
 def log_facts(folder: Path) -> list[dict | None]:
-    """Read each logged run's data line, oldest first (see _facts.read)."""
+    """Read each run's data line, oldest first."""
     return [_facts.read(run.lines) for run in logged_runs(read_text(log_of(folder)))]

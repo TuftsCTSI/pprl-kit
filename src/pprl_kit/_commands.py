@@ -1,71 +1,7 @@
-"""Define each role's commands, the files they use, and the bundle they read.
+"""Define the commands of each role, and run them.
 
-A command takes nothing from the user except the workspace it runs in, and
-no file argument. Its settings come from the workspace's bundle, and its files
-have fixed names. For site_a, and the other roles:
-
-    site     init   site_a.invitation.pprl
-                        -> site_a.private_key.pprl,
-                           outbox/coordinator/site_a.public_key.pprl
-             hash   tables/<table>.csv, patients.csv, site_a.private_key.pprl
-                        -> site_a.prepared.pprl,
-                           outbox/link/site_a.hashes.pprl
-             pack   site_a.prepared.pprl, site_a.private_key.pprl,
-                    site_a.linkage.pprl, outbox/link/site_a.hashes.pprl
-                        -> outbox/merge/site_a.tables.pprl
-                    then deletes the exports, the prepared file, the
-                    linkage file and the hash file
-    link     init   link.invitation.pprl
-                        -> link.private_key.pprl,
-                           outbox/coordinator/link.public_key.pprl
-             link   site_X.hashes.pprl for every site, link.private_key.pprl
-                        -> outbox/site_X/site_X.linkage.pprl for each site
-                    then deletes every hash file
-    merge    init   merge.invitation.pprl
-                        -> merge.private_key.pprl,
-                           outbox/coordinator/merge.public_key.pprl
-             merge  site_X.tables.pprl for every site, merge.private_key.pprl
-                        -> outbox/recipient/merged.pprl
-    recipient
-             init   recipient.invitation.pprl
-                        -> recipient.private_key.pprl,
-                           outbox/coordinator/recipient.public_key.pprl
-             unpack merged.pprl, recipient.private_key.pprl
-                        -> merged/<table>.csv
-                    then deletes merged.pprl
-
-In a linkage report project, which has no tables, a site exports only its
-patient file, and pprl hash writes the hash file alone. pprl link writes no
-linkage file, and nothing is packed, merged or unpacked.
-
-A file for a role that the writer's participant also holds is not sent, and
-stays in the workspace: a merge agent who is the recipient has merged.pprl
-there, and their pprl unpack deletes the sites' tables files too. A link
-agent who is also the merge agent has their pprl link delete
-link.private_key.pprl with the hash files, and their pprl merge refuses to
-run while either is in the workspace.
-
-Every command but init also reads the role's bundle, site_a.bundle.pprl,
-link.bundle.pprl and so on, which the coordinator sends once every public
-key is in. A site's bundle holds the locked secret, the merge agent's the
-recipient's public key, and the recipient's the merge agent's public
-signing key. Until a site's bundle arrives, pprl hash checks the site's
-exports with the settings in its invitation, and writes nothing.
-
-The coordinator writes the rest: each role's invitation, bundle and guide,
-in outbox/<role>/. A coordinator who is also a site's participant has the
-site's files in their own workspace, with no invitation: pprl invite makes
-the site's key pair there, with site_a.public_key.pprl beside the private
-key, pprl bundles writes site_a.bundle.pprl there, and until it does, pprl
-hash checks the exports with the settings in project.yml.
-
-Each command names the files it reads and writes, as keys of ``FILES``. Each
-role's files (``ROLE_FILES``) follow from its commands' files.
-
-Every pprl file a command reads must belong to this workspace's project
-and, but for the key pair, to its bundle's set. Any command can be started
-in any workspace. If the bundle lacks a setting the command needs, the
-command stops and names the setting.
+A command takes no arguments from the user. Its settings come from the
+bundle in its workspace, and its files have fixed names.
 """
 
 import importlib
@@ -92,10 +28,10 @@ if TYPE_CHECKING:
 
 
 def provenance(bundle: dict) -> dict:
-    """Return the provenance of a command's files.
+    """Return the project, bundle set and site of a command's files.
 
-    This is the project, bundle set and site. Every pprl file the command
-    reads must belong to them, and every file it writes is for them.
+    Every pprl file that the command reads must belong to them, except the key
+    pair, which belongs to no bundle set.
     """
     return {
         "project": bundle["project"]["id"],
@@ -111,20 +47,18 @@ def workspace_bundle(
     *,
     missing_ok: bool = False,
 ) -> dict | None:
-    """Return the settings of one part of the bundle in the workspace ``folder``.
+    """Return the settings in one part of the bundle in the workspace ``folder``.
 
-    ``marker`` is the workspace's marker. The part is ``role``'s, if the
-    workspace holds that role, and otherwise that of its naming role (see
-    _shared.naming_role), whose settings then lack what a command of
-    ``role`` needs. The part is opened with its role's private key, and
-    must be for this workspace's project, that role and its site. Raise
-    WorkspaceError if not. Return None for the workspace of a coordinator who
-    holds no other role, which has no bundle, and with ``missing_ok``, for a
-    workspace whose bundle has not arrived. Any set of bundles will do: the
-    bundle's set is the one every file a command reads must belong to.
+    If the workspace holds ``role``, the part is that role's. Otherwise, it is
+    the part of the role that names the workspace.
+
+    Return None if the workspace belongs to a coordinator with no other role,
+    who has no bundle. With ``missing_ok``, also return None if the bundle has
+    not arrived. Raise WorkspaceError if the bundle cannot be used, or is for
+    another project, role or site.
     """
     name = marker.bundle_name
-    if name is None:  # This is the workspace of a coordinator alone.
+    if name is None:
         return None
     if role not in marker.roles:
         role = naming_role(marker.roles)
@@ -156,20 +90,21 @@ def workspace_bundle(
 
 
 def check_settings(marker: Marker, folder: Path) -> dict | int:
-    """Return the settings that check a site's exports, before its bundle arrives.
+    """Return the settings that check a site's exports before its bundle arrives.
 
-    ``marker`` is the marker of the workspace ``folder``. They are in its
-    invitation (see ``invitation_settings``), or for a coordinator who is
-    also a site's participant, in project.yml, unchanged since pprl invite.
-    Return them as a bundle's part gives them, without a bundle set. If they
-    can't be read, report the problem and return the exit code.
+    They come from the site's invitation. If the coordinator is also the
+    site's participant, they come from project.yml, which must be unchanged
+    since pprl invite.
+
+    The settings have the form of a bundle's part, without a bundle set. If
+    they cannot be read, report the problem and return the exit code.
     """
     if Role.COORDINATOR not in marker.roles:
         try:
             return invitation_settings(marker, folder)
         except WorkspaceError as e:
             return fail(str(e))
-    # project.yml's checks need pandas, which every command should not load.
+    # This loads pandas, which most commands do not need.
     from ._project import export_checks, fixed_project  # noqa: PLC0415
 
     project = fixed_project(marker)
@@ -191,10 +126,8 @@ def check_settings(marker: Marker, folder: Path) -> dict | int:
 def invitation_settings(marker: Marker, folder: Path) -> dict:
     """Return the settings in the invitation of the workspace ``folder``.
 
-    ``marker`` is the workspace's marker, and the invitation must be for its
-    project and site. It is the settings' source until the bundle arrives,
-    so if it is missing or can't be used, raise WorkspaceError, which asks
-    for the bundle.
+    If the invitation is missing or cannot be used, raise WorkspaceError. The
+    error asks for the bundle, because the bundle replaces the invitation.
     """
     name = marker.bundle_name
     missing = WorkspaceError(msg.BUNDLE_MISSING(name=name))
@@ -215,10 +148,9 @@ def invitation_settings(marker: Marker, folder: Path) -> dict:
 def _private_key(path: Path, marker: Marker) -> _pprl_file.PprlFile:
     """Read the workspace's private key file at ``path``, which opens its bundle.
 
-    It must belong to the workspace's project and site. Raise WorkspaceError
-    if there is none, and PprlFileError if it cannot be used. A link agent
-    who is also the merge agent has no link agent's key once pprl link has
-    run, and is told so.
+    Raise WorkspaceError if there is no file, and PprlFileError if it cannot be
+    used. The error says so if pprl link deleted the key, as it does for a
+    link agent who is also the merge agent.
     """
     try:
         return _pprl_file.read(
@@ -233,53 +165,38 @@ def _private_key(path: Path, marker: Marker) -> _pprl_file.PprlFile:
 
 
 def _files(bundle: dict) -> dict[str, str]:
-    """List the site's files, keyed by what they are (see site_files)."""
+    """Return the names of the site's files, by their keys in FILES."""
     return site_files(bundle["site"])
 
 
 def _written(key: str, bundle: dict, held: Sequence[str]) -> str:
-    """Return where FILES[key] is written in the workspace of ``bundle``'s role.
-
-    ``held`` are the roles of the workspace's participant (see File.written).
-    """
+    """Return where FILES[key] is written in a workspace with the roles ``held``."""
     return FILES[key].written(bundle.get("site"), held)
 
 
 def _bundle_file(bundle: dict, held: Sequence[str]) -> str:
-    """Return the file name of the workspace's bundle, of which ``bundle`` is a part.
-
-    It is named for the workspace's participant, who holds the roles ``held``.
-    """
+    """Return the name of the bundle file in a workspace with the roles ``held``."""
     return _coordinator_files.bundle_name(participant_name(held, bundle.get("site")))
 
 
 def _own(key: str, bundle: dict) -> str:
-    """Return the name of FILES[key] as the owner of ``bundle``'s workspace has it.
-
-    A file of the workspace's own, such as its private key, is named for the
-    site, or else for the role.
-    """
+    """Return the name of the workspace's own copy of FILES[key]."""
     return FILES[key].named(owner_name(bundle["role"], bundle.get("site")))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Command:
-    """A role's command and what it needs to run.
+    """A command of one role.
 
-    It records the role whose guide lists the command, the module and name of
-    the function it runs, and the files it reads and writes (keys of FILES).
-    It also records how to build the function's settings from the bundle's
-    part for the role, the roles that the workspace holds, and the fixed
-    file names, and the steps of its progress bar, with each step's
-    share of the bar. ``run`` imports the module, and adds the provenance and
-    the folders.
-
-    ``merging_steps`` names the steps that only a merged dataset project has.
-
-    A command that can check its inputs before the bundle arrives names the
-    steps of that check in ``checks``. It then builds its settings from the
-    invitation's, with None for each setting that only the bundle holds,
-    and the function is told to ``check_only``.
+    - ``module`` and ``function`` name the function to run. The module loads
+      only when the command runs.
+    - ``reads`` and ``writes`` are keys of FILES.
+    - ``settings`` makes the function's arguments, from the role's part of the
+      bundle and the roles that the workspace holds.
+    - ``steps`` are the steps of the progress bar, each with its share.
+    - ``merging_steps`` are the steps that only a merged dataset project has.
+    - ``checks`` are the steps that can run before the bundle arrives. Without
+      any, the command needs the bundle.
     """
 
     role: Role
@@ -295,9 +212,9 @@ class Command:
     def bar(self, output: str, *, checking: bool) -> list[tuple[str, float]]:
         """List the steps that a run takes, each with its share of the bar.
 
-        ``output`` is the project's, and ``checking`` tells whether the run
-        only checks the command's inputs. The shares of the steps left out
-        are not made up for: the bar takes the shares as relative.
+        ``checking`` tells whether the run only checks the command's inputs.
+        The shares need not add up to 100, because the bar takes them as
+        relative.
 
         >>> COMMANDS["hash"].bar("linkage_report", checking=True)
         [('Reading patient file', 8), ('Checking patients', 8)]
@@ -313,12 +230,12 @@ class Command:
 # Listed in the order each role uses them.
 COMMANDS = {
     "hash": Command(
-        Role.SITE,
-        "_hash",
-        "hash_site",
-        ("tables_folder", "patients", "private_key"),
-        ("prepared", "hashes"),
-        lambda bundle, held: {
+        role=Role.SITE,
+        module="_hash",
+        function="hash_site",
+        reads=("tables_folder", "patients", "private_key"),
+        writes=("prepared", "hashes"),
+        settings=lambda bundle, held: {
             "merging": bundle["project"]["output"] == MERGED_DATASET,
             "tables": bundle.get("tables"),
             "id_column": bundle["patient_id"],
@@ -332,9 +249,7 @@ COMMANDS = {
             "output": _written("hashes", bundle, held),
             "packed": _written("tables", bundle, held),
         },
-        # Writing the prepared file has two steps: first the working files,
-        # then the pprl file.
-        (
+        steps=(
             (msg.STEP_READING_TABLES, 30),
             (msg.STEP_SELECTING, 17),
             (msg.STEP_READING_PATIENTS, 8),
@@ -356,12 +271,12 @@ COMMANDS = {
         ),
     ),
     "pack": Command(
-        Role.SITE,
-        "_pack",
-        "pack",
-        ("prepared", "private_key", "linkage", "hashes"),
-        ("tables",),
-        lambda bundle, held: {
+        role=Role.SITE,
+        module="_pack",
+        function="pack",
+        reads=("prepared", "private_key", "linkage", "hashes"),
+        writes=("tables",),
+        settings=lambda bundle, held: {
             "tables": bundle["tables"],
             "id_column": bundle["patient_id"],
             "prepared": _files(bundle)["prepared"],
@@ -373,7 +288,7 @@ COMMANDS = {
             "hashes": _written("hashes", bundle, held),
             "output": _written("tables", bundle, held),
         },
-        (
+        steps=(
             (msg.STEP_READING_PREPARED, 2),
             (msg.STEP_REPLACING_IDS, 43),
             (msg.STEP_CHECKING_TABLES, 16),
@@ -382,12 +297,12 @@ COMMANDS = {
         ),
     ),
     "link": Command(
-        Role.LINK,
-        "_link",
-        "link",
-        ("hashes", "private_key"),
-        ("linkage",),
-        lambda bundle, held: {
+        role=Role.LINK,
+        module="_link",
+        function="link",
+        reads=("hashes", "private_key"),
+        writes=("linkage",),
+        settings=lambda bundle, held: {
             "hashes": FILES["hashes"].each(sites=bundle["sites"]),
             "private_key": _own("private_key", bundle),
             "bundle": _bundle_file(bundle, held),
@@ -399,19 +314,17 @@ COMMANDS = {
             "sites": bundle["sites"],
             "delete_key": Role.MERGE in held,
         },
-        # Reading gets a small fixed share. The other steps get their shares
-        # once the file sizes are known (see _link.work). Comparing grows with
-        # the square of the number of records, so it takes up nearly all of a
-        # large linkage.
-        ((msg.STEP_READING_HASHES, 2), (msg.STEP_COMPARING, 98)),
+        # The steps after reading get their shares once the sizes of the files
+        # are known. Comparing grows with the square of the number of records.
+        steps=((msg.STEP_READING_HASHES, 2), (msg.STEP_COMPARING, 98)),
     ),
     "merge": Command(
-        Role.MERGE,
-        "_merge",
-        "merge",
-        ("tables", "private_key"),
-        ("merged",),
-        lambda bundle, held: {
+        role=Role.MERGE,
+        module="_merge",
+        function="merge",
+        reads=("tables", "private_key"),
+        writes=("merged",),
+        settings=lambda bundle, held: {
             "sites": bundle["sites"],
             "id_column": bundle["patient_id"],
             "tables": bundle["tables"],
@@ -425,24 +338,20 @@ COMMANDS = {
             if Role.LINK in held
             else [],
         },
-        # Reading checks that every site's file is complete. Scanning and
-        # merging each decrypt and read every table.
-        (
+        steps=(
             (msg.STEP_READING_SITES, 3),
             (msg.STEP_SCANNING, 32),
             (msg.STEP_MERGING, 56),
             (msg.STEP_WRITING_MERGED, 9),
         ),
     ),
-    # unpack takes the bundle's role, and runs only in the recipient's
-    # workspace: it reads no setting from the recipient's bundle.
     "unpack": Command(
-        Role.RECIPIENT,
-        "_unpack",
-        "unpack",
-        ("merged", "private_key"),
-        ("merged_folder",),
-        lambda bundle, held: {
+        role=Role.RECIPIENT,
+        module="_unpack",
+        function="unpack",
+        reads=("merged", "private_key"),
+        writes=("merged_folder",),
+        settings=lambda bundle, held: {
             "role": bundle["role"],
             "merged": FILES["merged"].named(),
             "bundle": _bundle_file(bundle, held),
@@ -450,7 +359,7 @@ COMMANDS = {
             "output": FILES["merged_folder"].name,
             "tables": FILES["tables"].named if Role.MERGE in held else None,
         },
-        ((msg.STEP_UNLOCKING, 1),),
+        steps=((msg.STEP_UNLOCKING, 1),),
     ),
 }
 
@@ -459,11 +368,10 @@ COMMANDS = {
 class RoleFiles:
     """A role's files, as keys of FILES, in the order its commands use them.
 
-    - ``reads``: files the user saves in the workspace for the role.
-    - ``writes``: files the role writes there for itself.
-    - ``uploads``: files the role writes to its outbox to send.
-    - ``downloads``: files the role receives from earlier roles, apart from
-      its bundle.
+    - ``reads`` are files that the user saves in the workspace.
+    - ``writes`` are files that the role keeps.
+    - ``uploads`` are files that the role sends.
+    - ``downloads`` are files that the role receives, except its bundle.
     """
 
     reads: tuple[str, ...]
@@ -484,15 +392,11 @@ def _role_files(role: str) -> RoleFiles:
     )
 
 
-# The files of each role that runs commands on data.
 ROLE_FILES = {role: _role_files(role) for role in _coordinator_files.ROLE_KEYS}
 
 
 def other_bundles(marker: Marker, folder: Path) -> list:
-    """List the bundles in the workspace ``folder`` or its outbox, other than its own.
-
-    Commands leave these bundles alone, but log them.
-    """
+    """List the other bundles in the workspace ``folder`` and its outbox."""
     own = marker.bundle_name
     found = [*Path(folder).glob("*.pprl"), *Path(folder).glob(f"{OUTBOX}/*/*.pprl")]
     return sorted(
@@ -504,14 +408,11 @@ def other_bundles(marker: Marker, folder: Path) -> list:
 
 
 def run(command: str, marker: Marker, bundle: dict | None, folder: Path) -> int:
-    """Run a role's command in the workspace ``folder`` and return the exit code.
+    """Run a role's command in the workspace ``folder``, and return the exit code.
 
-    The command gets the bundle's settings and provenance, and the workspace
-    as its folder. It stops, naming the setting, if the
-    workspace has no bundle (the coordinator's) or if the bundle lacks a
-    setting the command needs. A command with ``checks``, in a workspace
-    whose bundle has not arrived, checks its inputs with the invitation's
-    settings instead.
+    If the bundle has not arrived, a command with ``checks`` only checks its
+    inputs, with the settings in the invitation. If a setting is missing, the
+    command stops and names it.
     """
     role_command = COMMANDS[command]
     checking = bool(role_command.checks) and bundle is None

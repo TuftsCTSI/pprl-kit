@@ -1,18 +1,14 @@
-"""Build an individual's true record, and what each site records about them.
+"""Make an individual's true record, and then what each site records about them.
 
-The true record holds the individual's date of birth, pooled attributes
-(gender, race, ...), name, address and events. A site's record copies the
-true record, with these differences:
+A site's record is a copy of the true record, with these differences:
 
-- Each pooled attribute may be redrawn, with chance ``change_rate``.
+- Each pooled attribute, such as gender or race, may be redrawn, with chance
+  ``change_rate``.
 - The name and address may vary, as the ``pii`` section says.
-- ``at_sites`` may state exactly what the site records.
-- The site holds only the events it records.
+- ``at_sites`` may give exactly what the site records.
+- The site has only the events that it records.
 
-The date of birth is the same at every site. The site knows the individual
-by the site's own person_id (``site_person_id``).
-
-Data flows one way: first the true record, then each site's record from it.
+The date of birth is the same at every site.
 """
 
 from dataclasses import dataclass, field
@@ -48,8 +44,8 @@ if TYPE_CHECKING:
     import random
 
 NAME_KEYS = ("first_name", "last_name")
-# What a relative shares with the individual they are related to, besides the
-# date of birth that a twin shares. Family at one address often share a surname.
+# What a relative shares with the individual they are related to. A twin also shares the
+# date of birth. Family at one address often share a surname.
 RELATIVE_SHARES = {
     "twin": ("last_name", *ADDRESS_KEYS),
     "family": ADDRESS_KEYS,
@@ -60,7 +56,7 @@ FAMILY_SURNAME = 0.7
 
 @dataclass
 class TrueRecord:
-    """An individual's true record, before any site records it."""
+    """An individual as they really are, before any site records them."""
 
     birth_date: date
     attributes: list  # [(person column, value)], one per attribute pool
@@ -87,12 +83,10 @@ def true_record(
 ) -> TrueRecord:
     """Make the individual's true record.
 
-    The draws from the individual's stream are, in order: a date of birth
-    (only when the scenario gives no ``year_of_birth``), then each pooled
-    attribute. Names and addresses are drawn from their own seeds, and only
-    for fields the scenario doesn't state. Generated events come from each
-    module's own streams. A relative shares fields with another individual
-    (see ``relation``).
+    The draws from the individual's stream are, in order: a date of birth, if the
+    scenario gives no ``year_of_birth``, and then each pooled attribute. Names and
+    addresses have seeds of their own, and are drawn only for fields that the scenario
+    does not give. Generated events come from each module's own streams.
     """
     rng = seeded_rng(scenario.seed, individual.individual_id)
     birth_date = given_birth_date(individual) or pii_source.draw_birth_date(
@@ -118,14 +112,12 @@ def true_record(
 def relation(scenario: Scenario, individual: Individual) -> tuple:
     """Find the earlier individual that a generated ``individual`` is related to.
 
-    Return that individual and what they share, or (None, ()) for most
-    individuals.
+    Return that individual and what they share, or (None, ()) if there is no relation.
 
-    The draws come from the individual's own stream: which kind of relative,
-    if any (from the scenario's ``relatives``), then which individual, then,
-    for family, whether they share a surname. This way a scenario without
-    ``relatives`` is unchanged. Adding a relative changes no one else's
-    record except those of later relatives.
+    The draws are from a stream of the individual's own, in order: which kind of
+    relative, if any, then which individual, and then, for family, whether they share a
+    surname. So a new relative changes only their own record, and those of later
+    relatives.
     """
     generated = scenario.generated
     if not (scenario.relatives and generated):
@@ -158,7 +150,7 @@ def _shared_birth_date(scenario: Scenario, individual: Individual) -> date:
 
 
 def _related_pii(scenario: Scenario, individual: Individual) -> dict:
-    """Draw an individual's PII, including what they share as a relative."""
+    """Draw an individual's PII, with what they share as a relative."""
     pii = _drawn_pii(scenario, individual)
     host, shared = relation(scenario, individual)
     if host is not None:
@@ -176,10 +168,8 @@ def person_row(
 ) -> OmopRow:
     """Make an OMOP person row, without its ``person_id``.
 
-    Columns ``stated`` for one site (``at_sites``) take priority, then the
-    columns the individual sets. The pooled ``attributes`` fill in the rest,
-    and the date of birth columns come from ``birth_date``. Concepts are
-    given as ids.
+    For each column, use the value ``stated`` for one site, or else the individual's
+    own, or else that of the pooled ``attributes``.
     """
     row = dict(individual.person_columns)
     row.update(stated or {})
@@ -210,15 +200,14 @@ def site_record(
 ) -> SiteRecord:
     """Make the individual's record at ``site``.
 
-    The draws from this individual's stream at this site are, in order:
+    The draws from the individual's stream at this site are, in order:
 
-    1. each pooled attribute: whether it is redrawn, then its new value
-    2. the first name, then the last name (see ``vary_text``)
-    3. whether the address changes altogether, then the city, state and ZIP
-       code (see ``vary_text``)
+    1. for each pooled attribute, whether it is redrawn, and then its new value
+    2. the first name, and then the last name
+    3. whether the address changes altogether, and then the city, state and ZIP code
 
-    Every decision is drawn whether or not it applies, so stating a field in
-    the YAML never changes how any other field varies.
+    Make every decision, whether or not it applies. So giving a field in the YAML never
+    changes how another field varies.
     """
     rng = seeded_rng(scenario.seed, individual.individual_id, site)
     attributes = []
@@ -252,9 +241,7 @@ def site_record(
 def site_person_id(scenario: Scenario, individual: Individual, site: str) -> int:
     """Return the individual's person_id at ``site``.
 
-    With ``person_ids: per_site``, each site scrambles the individual id
-    into its own id, so ids don't correspond between sites. Otherwise it is
-    the individual id at every site.
+    With ``person_ids: per_site``, a person has unrelated ids at different sites.
     """
     if scenario.person_ids == "per_site":
         return scrambled_id(scenario.seed, site, individual.individual_id)
@@ -282,7 +269,7 @@ def _site_pii(
     if address_changed:
         new_seed = derive_seed(scenario.seed, individual.individual_id, site, "address")
         pii.update(paired(ADDRESS_KEYS, pii_source.draw_address(new_seed)))
-    # PII that the scenario states is used as written. It never varies.
+    # PII that the scenario gives never varies.
     pii.update(individual.pii)
     return pii
 
@@ -291,7 +278,10 @@ def _site_pii(
 
 
 def given_birth_date(individual: Individual) -> date | None:
-    """Return the date from ``year_of_birth`` (month and day are 1), or None."""
+    """Return the date of birth that the scenario gives, or None.
+
+    A missing month or day is 1.
+    """
     columns = individual.person_columns
     year = columns.get("year_of_birth")
     if year is None:
@@ -311,14 +301,13 @@ def vary_text(
     *,
     fixed_format: bool = False,
 ) -> str | None:
-    """Make a site's copy of one text field (a first name, a city, ...).
+    """Make a site's copy of one text field.
 
-    The draws are, in order: whether there are typos (then the typos),
-    whether the case changes (then upper, lower or title case), whether the
-    field is left empty, and whether accented letters become plain ASCII.
-    With ``fixed_format`` (a state or ZIP code), the value keeps the format
-    that pprl hash requires. Typos never delete a character (see
-    ``add_typos``), and the case never changes, though it is still drawn.
+    The draws are, in order: whether there are typos, and then the typos; whether the
+    case changes, and to which case; whether the field is left empty; and whether
+    accented letters become plain ASCII. With ``fixed_format``, the copy keeps the
+    format that pprl hash requires. So a typo never deletes a character, and the case
+    never changes, although it is still drawn.
     """
     if happens(rng, variation.typos.rate) and text:
         text = add_typos(rng, text, variation.typos.max_edits, keep_length=fixed_format)
@@ -334,8 +323,7 @@ def vary_text(
 
 
 _TYPO_OPERATIONS = ("delete", "swap", "replace")
-# Fields with a fixed format. Typos in them keep the
-# format.
+# Typos in these fields keep the format.
 FIXED_FORMAT = ("state", "zip")
 _UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 _LOWER = _UPPER.lower()
@@ -347,11 +335,9 @@ def add_typos(
 ) -> str:
     """Make ``edits`` typos, each at a letter or digit.
 
-    Each typo first draws an operation, then a position. The operation is
-    one of: delete the character, swap it with the next one, or replace it
-    with another character of the same kind (an uppercase letter, a
-    lowercase letter, or a digit). With ``keep_length``, the operation is
-    only a swap or a replacement, so a 5-digit ZIP code stays 5 digits.
+    Each typo draws an operation, and then a position. It deletes the character, swaps
+    it with the next one, or replaces it with another of the same kind: an uppercase
+    letter, a lowercase letter or a digit. With ``keep_length``, it never deletes.
 
     >>> import random
     >>> add_typos(random.Random(1), "Surname", 1) != "Surname"
@@ -389,5 +375,5 @@ def _replacement(rng: random.Random, character: str) -> str:
 
 
 def shuffled_rows(rows: list, scenario: Scenario, site: str) -> list:
-    """Shuffle rows, using a stream for this site's patient file."""
+    """Shuffle a site's rows, with a random stream only for that."""
     return shuffled(seeded_rng(scenario.seed, site, "shuffle_rows"), rows)

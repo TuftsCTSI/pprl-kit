@@ -1,7 +1,6 @@
-"""Compute linkage quality metrics: density, precision, recall and F1.
+"""Measure hashes and linkages: density, precision, recall and F1.
 
-These are plain numeric computations on hash and linkage DataFrames. The
-module imports nothing from pprl, so any module can use it.
+This imports nothing from pprl, so any module can use it.
 """
 
 from typing import TYPE_CHECKING
@@ -14,21 +13,11 @@ if TYPE_CHECKING:
 
 
 def density_stats(hashes: list[bitarray]) -> dict[str, float]:
-    """Compute Bloom filter density statistics from hashes.
+    """Return the mean, lowest and highest density of hashes of one length.
 
-    Density is the proportion of bits set to 1 in each hash.
-    Filters that are too sparse expose individual bigram contributions
-    to frequency attacks; filters that are too saturated carry little
-    discriminative information.
-
-    Parameters
-    ----------
-    hashes : list of bitarray
-        Hashes of the same length.
-
-    Returns
-    -------
-    dict with keys: density_mean, density_min, density_max
+    A hash's density is the proportion of its bits that are set. In a hash with too low
+    a density, frequency attacks can find single bigrams. A hash with too high a density
+    says little about who it is.
 
     Examples
     --------
@@ -55,20 +44,12 @@ def density_stats(hashes: list[bitarray]) -> dict[str, float]:
 
 
 def count_true_pairs(record_dfs: list[pd.DataFrame], column: str = "study_id") -> int:
-    """Count the true matching pairs across sites, which is the ground truth.
+    """Count the pairs of records, at different sites, that are of the same person.
 
-    Two records at different sites belong to the same person exactly when
-    they share an id in ``column``. This holds only for test data whose ids
-    mean the same person at every site. Such ids are the person_ids that
-    synth writes with ``person_ids: shared``, or study_ids made from them.
-    Two records from the same site are never counted as a pair.
-
-    Parameters
-    ----------
-    record_dfs : list of DataFrame
-        One patient or hash DataFrame per site, each with ``column``.
-    column : str
-        The id column.
+    Two records are of the same person if they have the same id in ``column``. This is
+    true only of test data whose ids mean the same person at every site, such as the
+    person_ids that synth writes with ``person_ids: shared``, or study_ids made from
+    them. Two records from one site never count as a pair.
 
     Examples
     --------
@@ -93,28 +74,13 @@ def count_true_pairs(record_dfs: list[pd.DataFrame], column: str = "study_id") -
 
 
 def precision_recall(
-    linkage_df: pd.DataFrame, n: int, column: str = "study_id"
+    linkage_df: pd.DataFrame, true_pairs: int, column: str = "study_id"
 ) -> dict:
-    """Compute precision and recall from a linkage DataFrame.
+    """Return a linkage's precision and recall, and the pairs that they come from.
 
-    Ground truth: records at different sites with the same id in ``column``
-    are the same person (see ``count_true_pairs``). Every cross-site pair
-    in a linkage group is a true positive if the two records share an id,
-    and a false positive otherwise.
-
-    Parameters
-    ----------
-    linkage_df : DataFrame
-        Linkage output in long format with columns: group_id, site, and
-        ``column``.
-    n : int
-        Total number of true matching pairs (from ``count_true_pairs``).
-    column : str
-        The id column.
-
-    Returns
-    -------
-    dict with keys: precision, recall, tp, fp, fn
+    Every pair of records from different sites in one group is a true positive (tp) if
+    the two have the same id in ``column``, and a false positive (fp) if not. The rest
+    of the ``true_pairs``, from ``count_true_pairs``, are false negatives (fn).
 
     Examples
     --------
@@ -124,7 +90,7 @@ def precision_recall(
         ...     "site": ["a", "b", "a", "b"],
         ...     "study_id": ["2", "2", "1", "3"],
         ... })
-        >>> result = precision_recall(linkages, n=2)
+        >>> result = precision_recall(linkages, true_pairs=2)
         >>> result["tp"], result["fp"], result["fn"]
         (1, 1, 1)
     """
@@ -144,7 +110,7 @@ def precision_recall(
     pairs = int(((ids_per_group**2).sum() - (ids_per_site**2).sum()) // 2)
     fp = pairs - tp
 
-    fn = n - tp
+    fn = true_pairs - tp
     precision = tp / (tp + fp) if (tp + fp) > 0 else 1.0
     recall = tp / (tp + fn) if (tp + fn) > 0 else 1.0
     return {"precision": precision, "recall": recall, "tp": tp, "fp": fp, "fn": fn}

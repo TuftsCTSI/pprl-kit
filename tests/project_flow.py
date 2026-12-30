@@ -1,10 +1,8 @@
 """Run a whole project, step by step, as its protocol gives the steps.
 
-The project's settings say who takes part, and the protocol (see
-``_process.protocol``) says what each participant does, in order. Each
-participant works in their own workspace, named as their files are, in one
-project folder. The caller decides how pprl runs and how files move between
-participants, and checks whatever it needs between the steps.
+Each participant works in their own workspace, in one project folder. The caller decides
+how pprl runs and how files move between participants, and can check anything between
+the steps.
 """
 
 from dataclasses import dataclass
@@ -26,35 +24,32 @@ if TYPE_CHECKING:
 
     import pandas as pd
 
-# The prefix of every site's own person_ids in the exports, if any. It makes
-# them easy to tell apart from the study_ids that replace them: a study_id is a
-# number, and a hyphen never appears in a hash (base64), a name or a setting.
+# A prefix that a caller can give to the sites' own person_ids. It makes them easy to
+# find where they must not be: a study_id is a number, and a hyphen never appears in a
+# hash (base64), a name or a setting.
 SITE_ID = "local-"
-# The folder, beside the workspaces, where synth writes the test data. It
-# belongs to no participant.
+# These folders are beside the workspaces. synth writes the test data in the first. The
+# second stands for the recipient's approved storage.
 TEST_DATA = "test_data"
-# The folder, beside the workspaces, that stands for the recipient's approved
-# storage.
 STORAGE = "storage"
 
 
 def _say_nothing(_text: str) -> None:
-    """Show no step headings."""
+    """Show no headings."""
 
 
 @dataclass
 class Flow:
     """A project in progress, and how its participants run pprl and move files.
 
-    - ``settings`` are the project.yml that the coordinator writes.
-    - ``run(folder, argv, answers)`` runs pprl, or the developer tool that
-      ``argv`` starts with, in ``folder``, typing ``answers`` if it asks,
-      and returns its output.
-    - ``transfer(sender, path, receiver, save)`` sends the file at ``path``
-      from ``sender`` to ``receiver``. With ``save``, the receiver saves it
-      in their workspace, and otherwise only reads it, as a guide.
+    - ``settings`` are what the coordinator writes in project.yml.
+    - ``run(folder, argv, answers)`` runs pprl, or a developer tool, in ``folder``. It
+      types ``answers`` if it is asked, and returns the output.
+    - ``transfer(sender, path, receiver, save)`` sends the file at ``path``. With
+      ``save``, the receiver saves it in their workspace. Otherwise they only read it,
+      as with a guide.
     - ``say(text)`` shows the heading of each step.
-    - ``id_prefix`` starts each site's own person_ids in its exports.
+    - ``id_prefix`` starts each of the sites' own person_ids.
     """
 
     folder: Path
@@ -66,7 +61,7 @@ class Flow:
 
     @cached_property
     def protocol(self) -> Protocol:
-        """Return the protocol, with each participant named as their files are."""
+        """Return the project's protocol."""
         roles = project_roles(read_people(self.settings))
         return protocol(self.settings["output"], roles)
 
@@ -77,16 +72,16 @@ class Flow:
 
     @property
     def sites(self) -> list[str]:
-        """List the sites, in order."""
+        """Return the sites, in order."""
         return [p.site for p in self.protocol.participants.values() if p.site]
 
     @property
     def coordinator(self) -> str:
-        """Name the participant who is the coordinator."""
+        """Return the coordinator's name in the protocol."""
         return self.protocol.holder("coordinator")
 
     def site_participant(self, site: str) -> str:
-        """Name the participant for ``site``."""
+        """Return the name in the protocol of the participant for ``site``."""
         [found] = [
             p for p, held in self.protocol.participants.items() if held.site == site
         ]
@@ -112,18 +107,14 @@ def synth_patients(flow: Flow, site: str) -> Path:
 
 
 def _patients(flow: Flow, site: str) -> pd.DataFrame:
-    """Return the site's patients, as its export holds them.
-
-    They are those that synth made for the site, each with the site's own
-    person_id, prefixed with the flow's ``id_prefix``.
-    """
+    """Return the site's patients, with the site's own person_ids."""
     patients = read_csv_frame(synth_patients(flow, site))
     patients["person_id"] = flow.id_prefix + patients["person_id"]
     return patients
 
 
 def export_tables(flow: Flow, site: str) -> None:
-    """Write the site's clinical table to merge, with one score per patient."""
+    """Write the site's scores table, with one score for each patient."""
     patients = _patients(flow, site)
     scores = patients[["person_id"]].copy()
     scores["score"] = [str(len(name)) for name in patients["name"]]
@@ -139,12 +130,9 @@ def export_patients(flow: Flow, site: str) -> None:
 
 
 def _invite(flow: Flow, scenario: dict) -> None:
-    """Have the coordinator start the project, then make the test data.
+    """Have the coordinator start the project, and then make the test data.
 
-    The coordinator writes project.yml in a new folder, and pprl invite
-    makes the workspace there, with every invitation and guide. The
-    coordinator accepts the risk of each combination that adds one. The
-    test data is made from ``scenario``, in a folder of its own.
+    The coordinator accepts each risk that pprl asks about.
     """
     workspace = flow.workspace(flow.coordinator)
     workspace.mkdir()
@@ -159,7 +147,7 @@ def _invite(flow: Flow, scenario: dict) -> None:
 
 
 def _command(flow: Flow, step: Step, scenario: dict) -> None:
-    """Have each participant in ``step`` run its pprl command."""
+    """Have each participant in ``step`` run its command."""
     if step.name == "invite":
         _invite(flow, scenario)
         return
@@ -170,7 +158,7 @@ def _command(flow: Flow, step: Step, scenario: dict) -> None:
 
 
 def _action(flow: Flow, step: Step) -> None:
-    """Have each participant in ``step`` do what it says, where the test can."""
+    """Have each participant in ``step`` do what it says, where a test can."""
     for participant in step.people:
         site = flow.protocol.participants[participant].site
         if step.name == "export_tables" and site is not None:
@@ -184,13 +172,13 @@ def _action(flow: Flow, step: Step) -> None:
 
 
 def _sent_file(flow: Flow, step: Step, sender: str, receiver: str) -> str:
-    """Return where the file that ``step`` sends is in the sender's outbox.
+    """Return the path in the sender's outbox of the file that ``step`` sends.
 
-    A file for a site is in the folder of the site it is for. Any other file
-    for a role is in the role's folder, whoever holds it, and is named for
-    the sender if it is one of a site's or a participant's.
+    A file for a site is in the site's folder, and has its name. Any other file is in
+    the folder of the role it is for, whoever has that role, and has the sender's name
+    if it has one.
     """
-    if step.file is None:  # Never: only called for a step that sends a file.
+    if step.file is None:  # Never: this is only for a step that sends a file.
         raise AssertionError(step.name)
     file = FILES[step.file]
     if file.sent_to == SITE:
@@ -215,14 +203,14 @@ def _transfer(flow: Flow, step: Step) -> None:
             outbox = flow.workspace(sender) / OUTBOX
             [receipt] = outbox.glob(f"coordinator/{sender}.receipt*.txt")
             flow.send(sender, receiver, receipt.relative_to(outbox).as_posix())
-        # Any other transfer is a message, with no file.
+        # Any other transfer is only a message.
 
 
 def walk(flow: Flow, scenario: dict) -> Iterator[Step]:
-    """Run the project's protocol, yielding each step once it is done.
+    """Run the project's protocol, and yield each step once it is done.
 
-    ``scenario`` describes the test data that synth makes. The caller may
-    check and change the workspaces before the walk goes on.
+    ``scenario`` is for the test data. The caller may check and change the workspaces
+    before the next step.
     """
     for step in flow.protocol.steps:
         flow.say(f"{step.number}. {step.text}: {', '.join(step.people)}")

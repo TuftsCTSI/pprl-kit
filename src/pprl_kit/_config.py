@@ -1,8 +1,4 @@
-"""Read YAML settings files and run a command function.
-
-The settings files are project.yml and those of the
-developer tools.
-"""
+"""Read YAML settings files, and run a command with its settings."""
 
 import hashlib
 from pathlib import Path
@@ -32,11 +28,11 @@ class ConfigError(UserFacingError):
 
 
 def read_config(config_path: Path | str) -> dict:
-    """Read a YAML configuration file and return its contents as a dict.
+    """Read a YAML settings file and return its contents.
 
-    Raise ConfigError if the file is missing, empty, not YAML, or not a
-    mapping, or if it gives a setting twice. The error message never quotes
-    the file, because the file may hold the secret.
+    Raise ConfigError if the file cannot be used, or if it gives a setting
+    twice. The error message never quotes the file, because the log would then
+    hold the settings that control hashing.
     """
     name = display_name(config_path)
     try:
@@ -63,7 +59,7 @@ def read_config(config_path: Path | str) -> dict:
 def _key_problem(
     configuration: dict, allowed: Collection[str], config_name: str
 ) -> str | None:
-    """Return a message about unknown keys in a config, or None."""
+    """Return a message about the unknown settings, or None if there are none."""
     unknown = sorted(map(str, configuration.keys() - set(allowed)))
     if unknown:
         return msg.CONFIG_UNKNOWN_KEYS(
@@ -73,10 +69,9 @@ def _key_problem(
 
 
 def load_config(config_path: Path | str, allowed_keys: Collection[str]) -> dict | int:
-    """Load a config file from the workspace and check its keys.
+    """Load a settings file from the workspace, and check the names of its settings.
 
-    Return the config if it is valid. Otherwise report the problem and return
-    the exit code.
+    If there is a problem, report it and return the exit code.
     """
     try:
         validated_name(str(config_path), what=msg.CONFIG_FILE_NAME)
@@ -91,22 +86,21 @@ def load_config(config_path: Path | str, allowed_keys: Collection[str]) -> dict 
 
 
 def fingerprint(path: Path | str) -> str:
-    """Return the fingerprint of the file at ``path``: the SHA-256 of its bytes.
+    """Return the SHA-256 of the bytes of the file at ``path``.
 
-    Any change to the file changes it, even to a comment or a space. Raise
-    OSError if the file can't be read.
+    Any change to the file changes it, even to a comment or a space.
     """
     with Path(path).open("rb") as handle:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
 def run_command(func: Callable[..., int], configuration: dict) -> int:
-    """Run a pprl command function with the given configuration.
+    """Run a command's function with its settings, and return the exit code.
 
-    Every command checks all of its inputs before it writes anything. So the
-    only errors expected here are an output file that appeared in the
-    meantime, and one that a link leads out of the workspace. Any other error
-    is a bug, and is left to surface as one.
+    A command checks its inputs before it writes anything. So only two errors
+    are expected here: an output file appeared after the check, or a link leads
+    an output file out of the workspace. Any other error is a bug in pprl, and
+    is not caught.
     """
     try:
         return func(**configuration)

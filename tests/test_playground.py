@@ -32,7 +32,7 @@ def _run_here(
     cwd: Path,
     input: str | None,  # noqa: A002 (subprocess.run's name)
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command of the playground's in this process, which is much faster."""
+    """Run a command of the playground in this process, which is much faster."""
     if command[1:2] == ["-m"]:
         argv = [command[2].removeprefix("tools."), *command[3:]]
     else:

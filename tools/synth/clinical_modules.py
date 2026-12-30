@@ -1,31 +1,22 @@
 """Define the clinical modules that draw the events of generated individuals.
 
-Each module draws one kind of event in an individual's history, such as a
-hypertension diagnosis or mammograms. Concepts share a module only when they
-are drawn together: the two halves of a blood pressure reading, the scores
-of one questionnaire, the second dose of a vaccine after the first. Modules
-are not a clinical classification, and they don't know about each other.
+Each module draws one kind of event in an individual's history, such as a hypertension
+diagnosis or mammograms. Concepts share a module only if they are drawn together: the
+two halves of a blood pressure reading, the scores of one questionnaire, or the second
+dose of a vaccine after the first. Modules are not a clinical classification, and none
+depends on another.
 
-A module is roughly coherent. It follows a few simple rules (a plausible
-age range, a systolic pressure above the diastolic), but its ranges are
-wider than any guideline, so values fall on both sides of any threshold.
-The ``scatter`` module follows no rules at all: it draws any event, for
-anyone, on any date.
+A module is roughly coherent. It follows a few simple rules, such as a plausible age
+range, or a systolic pressure above the diastolic. But its ranges are wider than any
+guideline, so values fall on both sides of any threshold. The ``scatter`` module follows
+no rules: it draws any event, for anyone, on any date.
 
-A module draws *event groups*: events recorded together on one date, such
-as the systolic and diastolic halves of one blood pressure reading. Which
-sites record each group is decided later, in the histories module. An event
-group keeps the function that drew it, so a site can record a redrawn copy:
-the same kind of event, earlier or later in the same month, with new values.
+A module draws *event groups*: events recorded together on one date. An event group
+keeps the function that drew it, so that a site can record a redrawn copy: the same kind
+of event, earlier or later in the same month, with new values.
 
-Events are written as YAML-style rows (``{"concept_id": "systolic_bp",
-"date": ..., "value_as_number": 139}``) and read like any event in a
-scenario, so every value goes through ``set_omop_value``. The concepts that
-events name are in ``MODULE_CONCEPTS``, which synth adds to any scenario
-that uses modules. Their names and ids match the Boston example scenario.
-
-This module knows nothing about the scenario. It depends only on
-``seeded_random``.
+An event is a row as in a scenario's YAML, such as ``{"concept_id": "systolic_bp",
+"date": ..., "value_as_number": 139}``, and is read in the same way.
 """
 
 import calendar
@@ -48,6 +39,8 @@ if TYPE_CHECKING:
 
 # ---- Vocabulary --------------------------------------------------------------
 
+# The concepts that events name. A scenario that uses modules gets all of them. Their
+# names and ids are those of the Boston example.
 MODULE_CONCEPTS = {
     # Person
     "MALE": 8507,
@@ -138,8 +131,7 @@ NO_VISIT_TYPE = 0
 
 # ---- Events ------------------------------------------------------------------
 
-# A function that draws one event group on a date, returning
-# [(YAML table name, YAML-style row)].
+# Draws one event group on a date, as [(YAML table name, YAML row)].
 Maker = Callable[[random.Random, date], list]
 
 
@@ -174,16 +166,15 @@ def measurement(
     unit: str | None = None,
     no_value: float = 0.0,
 ) -> Maker:
-    """Draw a measurement with a value from ``low`` to ``high``.
+    """Draw a measurement from ``low`` to ``high``, in whole numbers or in tenths.
 
-    The value is a whole number or in tenths. With chance ``no_value``, the
-    value is empty.
+    With chance ``no_value``, it has no value.
     """
 
     def make(rng: random.Random, day: date) -> list:
         if tenths:
             value = draw_tenths(rng, low, high)
-        else:  # Whole numbers, as every such measurement gives
+        else:
             value = draw_between(rng, int(low), int(high))
         row = {"concept_id": concept, "date": day, "value_as_number": value}
         if happens(rng, no_value):
@@ -196,10 +187,7 @@ def measurement(
 
 
 def answer(concept: str, answers: Sequence[tuple[str | None, str]]) -> Maker:
-    """Draw an observation answered with one of ``answers``.
-
-    Each answer is (concept or None, text).
-    """
+    """Draw an observation with one of ``answers``: (concept or None, text)."""
 
     def make(rng: random.Random, day: date) -> list:
         value_concept, text = draw_choice(rng, answers)
@@ -225,7 +213,7 @@ def vaccine(concept: str, lot_rate: float = 0.9) -> Maker:
 
 
 def blood_pressure(rng: random.Random, day: date) -> list:
-    """Draw systolic (90-200) and diastolic (40-130, below the systolic) pressures."""
+    """Draw a systolic pressure, and a diastolic one that is lower."""
     systolic = draw_between(rng, 90, 200)
     diastolic = draw_between(rng, 40, min(130, systolic - 10))
     return [
@@ -248,9 +236,9 @@ PSC17_SCALES = (
 
 
 def psc17_scores(rng: random.Random, day: date) -> list:
-    """Draw Pediatric Symptom Checklist scores: each scale, then their total.
+    """Draw Pediatric Symptom Checklist scores: each scale, and then their total.
 
-    Each scale is left out with chance 0.1, and the total with chance 0.2.
+    Any of them may be left out.
     """
     events = []
     total = 0
@@ -296,7 +284,7 @@ TOBACCO_ANSWERS = [
 
 
 def tobacco_status(rng: random.Random, day: date) -> list:
-    """Draw a tobacco status: user, non-user (twice as likely), or unclassified."""
+    """Draw a tobacco status."""
     value_concept = draw_choice(rng, TOBACCO_ANSWERS)
     row = {
         "concept_id": "tobacco_status",
@@ -307,7 +295,7 @@ def tobacco_status(rng: random.Random, day: date) -> list:
 
 
 def pregnancy(rng: random.Random, day: date) -> list:
-    """Draw a pregnancy ending 200 to 290 days after it is recorded."""
+    """Draw a pregnancy, and when it ends."""
     end = day + timedelta(days=draw_between(rng, 200, 290))
     return [
         ("condition", {"concept_id": "pregnancy", "start_date": day, "end_date": end})
@@ -333,11 +321,7 @@ VIRAL_LOAD_UNITS = ["copies/mL"] * 7 + ["log copies/mL", "cp/mL", "IU/mL"]
 
 
 def hiv_viral_load(rng: random.Random, day: date) -> list:
-    """Draw an HIV viral load from 10 to 1,000,000 copies/mL, even in log scale.
-
-    The log is drawn in tenths from 1.0 to 6.0. In "log copies/mL", the value
-    is the log itself.
-    """
+    """Draw an HIV viral load from 10 to 1,000,000 copies/mL, uniform on a log scale."""
     log_copies = draw_tenths(rng, 1.0, 6.0)
     unit = draw_choice(rng, VIRAL_LOAD_UNITS)
     value = log_copies if unit == "log copies/mL" else round(10**log_copies)
@@ -358,7 +342,7 @@ ROUTINE_EXAM = observation("routine_exam")
 
 
 def food_security_screen(rng: random.Random, day: date) -> list:
-    """Draw both food security questions, each asked with chance 0.8."""
+    """Draw answers to the food security questions, if they are asked."""
     return _asked(
         rng,
         day,
@@ -370,11 +354,7 @@ def food_security_screen(rng: random.Random, day: date) -> list:
 
 
 def housing_screen(rng: random.Random, day: date) -> list:
-    """Draw answers about housing stability and homelessness.
-
-    Housing stability is asked with chance 0.8. The two homelessness
-    questions are each asked with chance 0.1.
-    """
+    """Draw answers about housing stability and homelessness, if they are asked."""
     return _asked(
         rng,
         day,
@@ -398,9 +378,8 @@ def _asked(
     return events
 
 
-# Every kind of event a module draws. `scatter` draws from these. Routine
-# exams appear here without the visit columns that the `routine_exam` module
-# adds.
+# Every kind of event that a module draws. `scatter` draws from all of them, and its
+# routine exams have no visit columns.
 EVENT_KINDS = {
     "hypertension": diagnosis("hypertension"),
     "blood_pressure": blood_pressure,
@@ -459,13 +438,13 @@ class EventGroup:
     make: Maker
     day: date
     events: list
-    # The visit's columns, for a routine exam. A site's copy of a routine exam
-    # is never redrawn, so two routine exams never share a date.
+    # The visit's columns, which only a routine exam has. A copy of one is never
+    # redrawn, so two routine exams never share a date.
     visit: dict | None = None
 
 
 class Span(TypedDict, total=False):
-    """Where in an individual's life a module's events fall (see History.span)."""
+    """Where in an individual's life a module's events fall."""
 
     lookback_years: int
     min_age: float
@@ -474,14 +453,17 @@ class Span(TypedDict, total=False):
 
 @dataclass
 class History:
-    """What a module knows about an individual, and the event groups it draws."""
+    """What a module knows about an individual, and the event groups that it draws.
+
+    The scenario's window is from ``first_year`` to ``last_year``.
+    """
 
     module: str
     rng: random.Random
-    person: dict  # The individual's true OMOP person row, with concept ids
+    person: dict  # The true OMOP person row
     first_year: int
     last_year: int
-    care_sites: list  # Care site names where a routine exam can take place
+    care_sites: list  # The names of the scenario's care sites
     groups: list = field(default_factory=list)
 
     @property
@@ -490,7 +472,7 @@ class History:
         return self.person["birth_datetime"].date()
 
     def has(self, column: str, concept: str) -> bool:
-        """Tell whether the person row's ``column`` holds the concept ``concept``."""
+        """Tell whether the person row has ``concept`` in ``column``."""
         return self.person.get(column) == MODULE_CONCEPTS[concept]
 
     @property
@@ -504,7 +486,7 @@ class History:
         return date(self.last_year, 12, 31)
 
     def at_age(self, years: float) -> date:
-        """Return the date the individual reaches age ``years`` (in whole months)."""
+        """Return the date the individual reaches age ``years``, in whole months."""
         months = round(years * 12)
         year = self.birth_date.year + (self.birth_date.month - 1 + months) // 12
         month = (self.birth_date.month - 1 + months) % 12 + 1
@@ -517,12 +499,11 @@ class History:
         min_age: float = 0,
         max_age: float | None = None,
     ) -> tuple[date, date]:
-        """Return the span of dates for a module's events.
+        """Return the first and last dates for a module's events.
 
-        The span runs from ``lookback_years`` before the window to the end of
-        the window. It is limited to the time from the day the individual
-        reaches ``min_age`` until they reach ``max_age + 1``. So
-        ``max_age=85`` includes every 85-year-old.
+        The span is from ``lookback_years`` before the window to the end of the window.
+        The individual is at least ``min_age``, and at most ``max_age``, so that
+        ``max_age=85`` includes everyone who is 85.
         """
         start = max(date(self.first_year - lookback_years, 1, 1), self.at_age(min_age))
         end = self.window_end
@@ -531,13 +512,13 @@ class History:
         return start, end
 
     def add(self, make: Maker, day: date, visit: dict | None = None) -> None:
-        """Add an event group that ``make`` draws on ``day``, at ``visit`` if given."""
+        """Add the event group that ``make`` draws on ``day``."""
         self.groups.append(
             EventGroup(self.module, make, day, make(self.rng, day), visit)
         )
 
     def once(self, make: Maker, **span: Unpack[Span]) -> date | None:
-        """Draw one event group on a day in the span (see ``span``), if it has days."""
+        """Draw one event group on a day in the span, if it has any days."""
         start, end = self.span(**span)
         day = _day_between(self.rng, start, end)
         if day is not None:
@@ -563,7 +544,10 @@ class History:
 
 
 def _day_between(rng: random.Random, start: date, end: date) -> date | None:
-    """Draw a uniform day from ``start`` to ``end``, or None (after a draw) if empty."""
+    """Draw a uniform day from ``start`` to ``end``.
+
+    If there is none, still make a draw, and return None.
+    """
     offset = draw_index(rng, max((end - start).days + 1, 1))
     return start + timedelta(days=offset) if start <= end else None
 
@@ -590,13 +574,10 @@ def day_in_same_month(rng: random.Random, day: date) -> date:
 
 # ---- The modules -------------------------------------------------------------
 #
-# Most modules draw one kind of event, using one of three patterns:
-# - ``once``: once, on a day in a span.
-# - ``yearly``: on some days each year.
-# - ``episodes``: as a condition that can resolve and recur.
-# Each pattern takes the span its events fall in (see ``History.span``). With
-# ``skip_if`` ({person column: concept name}), a pattern skips individuals
-# whose person row holds any of those concepts. The other modules are written
+# Most modules draw one kind of event, using one of three patterns: - ``once``: once, on
+# a day in a span. - ``yearly``: on some days each year. - ``episodes``: as a condition
+# that can resolve and recur. ``skip_if`` ({person column: concept name}) skips an
+# individual whose person row has any of those concepts. The other modules are written
 # out in full.
 
 Module = Callable[[History], None]
@@ -629,10 +610,9 @@ def yearly(
 
 
 def episodes(kind: str, **span: Unpack[Span]) -> Module:
-    """Make a module that draws a condition in the span, perhaps more than once.
+    """Make a module that draws a condition in the span.
 
-    Some conditions resolve (see ``EVENT_KINDS``). With chance 0.1, a second
-    episode starts a year or more after the first.
+    A second episode may start a year or more after the first.
     """
 
     def module(h: History) -> None:
@@ -648,22 +628,19 @@ def episodes(kind: str, **span: Unpack[Span]) -> Module:
 
 
 def blood_pressure_readings(h: History) -> None:
-    """Draw 0-4 readings a year from age 5, each sometimes repeated the same day."""
+    """Draw blood pressure readings, some of them repeated on the same day."""
     for day in h.yearly(blood_pressure, 0, 4, min_age=5):
         if happens(h.rng, 0.1):
             h.add(blood_pressure, day)
 
 
-# BMI is recorded as a percentile for children, and as a BMI from these ages.
+# BMI is a percentile for children. It can be a BMI from the first age, and always is
+# from the second.
 EARLIEST_ADULT_AGE, ADULT_AGE = 18, 20
 
 
 def body_mass_index(h: History) -> None:
-    """Draw 0-3 BMI readings a year from age 2.
-
-    Under 20, a reading is a BMI percentile (1-99). From 18, it is a BMI
-    (12.0-60.0), sometimes without a value.
-    """
+    """Draw BMI readings, or BMI percentiles for a child."""
     for day in h.days_each_year(0, 3, min_age=2):
         age = (day - h.birth_date).days / 365.25
         adult = age >= ADULT_AGE or (age >= EARLIEST_ADULT_AGE and happens(h.rng, 0.5))
@@ -671,10 +648,7 @@ def body_mass_index(h: History) -> None:
 
 
 def mmr_vaccine(h: History) -> None:
-    """Draw a first MMR dose at 9-24 months, and perhaps a second.
-
-    With chance 0.5, a second dose follows 1-12 months later.
-    """
+    """Draw a first MMR dose at 9-24 months, and perhaps a second within a year."""
     first = h.once(MMR, lookback_years=5, min_age=0.75, max_age=1)
     gap = timedelta(days=draw_between(h.rng, 28, 365))
     has_second = happens(h.rng, 0.5)
@@ -683,7 +657,7 @@ def mmr_vaccine(h: History) -> None:
 
 
 def covid_vaccine(h: History) -> None:
-    """Draw 0-3 doses on different days, from 2021 and from 6 months old."""
+    """Draw doses on different days, from 2021 and from 6 months old."""
     start, end = h.span(lookback_years=h.first_year - 2021, min_age=0.5)
     for day in _distinct_days(h.rng, start, end, draw_between(h.rng, 0, 3)):
         h.add(COVID_VACCINE, day)
@@ -693,12 +667,10 @@ VISIT_TYPES = ["outpatient"] * 7 + ["emergency_room", "inpatient", NO_VISIT_TYPE
 
 
 def routine_exam(h: History) -> None:
-    """Draw 0-3 routine exams a year, from 4 years before the window.
+    """Draw routine exams, each with a visit of its own, at a care site or at none.
 
-    This is the only module that adds visit columns, so two modules never
-    give one date different visit types. Each exam is its own visit:
-    outpatient, emergency room, inpatient, or without a valid visit type. It
-    takes place at one of the scenario's care sites, or at none.
+    Only this module adds visit columns, so two modules never give one date different
+    visit types.
     """
     for day in h.days_each_year(0, 3, lookback_years=4):
         visit = {"concept_id": draw_choice(h.rng, VISIT_TYPES)}
@@ -709,10 +681,7 @@ def routine_exam(h: History) -> None:
 
 
 def hiv(h: History) -> None:
-    """Draw an HIV diagnosis, and 0-3 viral loads a year after it.
-
-    The diagnosis falls up to 10 years before the window, at any age.
-    """
+    """Draw an HIV diagnosis, and viral loads after it."""
     diagnosed = h.once(hiv_diagnosis, lookback_years=10)
     for day in h.days_each_year(0, 3, lookback_years=10):
         if diagnosed is not None and day > diagnosed:
@@ -720,11 +689,7 @@ def hiv(h: History) -> None:
 
 
 def scatter(h: History) -> None:
-    """Scatter 1-8 events of any kind, on any date.
-
-    Dates start 10 years before the window, whatever the individual's age or
-    sex.
-    """
+    """Scatter a few events of any kind, whatever the individual's age or sex."""
     kinds = list(EVENT_KINDS.values())
     start = date(h.first_year - 10, 1, 1)
     for _ in range(draw_between(h.rng, 1, 8)):

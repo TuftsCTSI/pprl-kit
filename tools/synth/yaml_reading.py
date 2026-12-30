@@ -1,8 +1,6 @@
-"""Read a scenario's YAML.
+"""Read a scenario's YAML, check its form, and say where in it a problem is.
 
-This module loads files (one file, or a directory of numbered files read as
-one). It reports where in the YAML an error occurred, checks shapes, and
-turns a YAML value into an OMOP column value (``set_omop_value``).
+A scenario is one file, or a directory of numbered files that are read as one.
 """
 
 import contextlib
@@ -29,13 +27,11 @@ from .omop_cdm import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
 
-# ---- Errors that point at the offending YAML entry ---------------------------
+# ---- Problems, and where in the YAML they are --------------------------------
 
 
 class ScenarioError(UserFacingError):
     """A problem with the scenario, with its location in the YAML.
-
-    The message comes from the message catalog. The location goes before it.
 
     >>> print(ScenarioError("individuals[3].condition[1]", "missing `start_date`"))
     individuals[3].condition[1]: missing `start_date`
@@ -51,7 +47,7 @@ class ScenarioError(UserFacingError):
         return f"{self.location}: {self.message}" if self.location else self.message
 
     def inside(self, key: str) -> ScenarioError:
-        """Return the error with its location placed inside ``key``."""
+        """Return the same error, with its location inside ``key``."""
         location = str(key)
         if self.location:
             separator = "" if self.location.startswith("[") else "."
@@ -60,19 +56,19 @@ class ScenarioError(UserFacingError):
 
 
 def scenario_problem(message: str) -> NoReturn:
-    """Raise ScenarioError with ``message``, for the caller's ``within`` to locate."""
-    nowhere = ""  # The callers add the location (see within).
+    """Raise ScenarioError with ``message``. A ``within`` block adds the location."""
+    nowhere = ""
     raise ScenarioError(nowhere, message)
 
 
 def unknown_key_error() -> NoReturn:
-    """Raise ScenarioError for a key the scenario does not know."""
+    """Raise ScenarioError for a key that a scenario does not have."""
     scenario_problem(msg.SCENARIO_UNKNOWN_KEY())
 
 
 @contextlib.contextmanager
 def within(key: str) -> Generator[None]:
-    """Locate any ScenarioError raised in the block inside ``key``.
+    """Put the location of a ScenarioError raised in the block inside ``key``.
 
     Nested blocks build the full location, such as
     ``individuals[3].condition[1].start_date``.
@@ -90,8 +86,8 @@ def within(key: str) -> Generator[None]:
 class ScenarioYaml:
     """A scenario's YAML, from one file or merged from a directory of files.
 
-    ``item_locations[key]`` records where each item of the list under ``key``
-    was written (``02_patients.yml: individuals[3]``), for error messages.
+    ``item_locations[key]`` says where each item of the list under ``key`` is, such as
+    ``02_patients.yml: individuals[3]``.
     """
 
     values: dict = field(default_factory=dict)
@@ -101,8 +97,8 @@ class ScenarioYaml:
 def read_yaml(path: Path) -> ScenarioYaml:
     """Read a scenario from a YAML file, or from a directory of numbered files.
 
-    A list (such as ``individuals``) may continue across files. Any other key
-    may appear in only one file.
+    A list, such as ``individuals``, can continue in the next file. Any other key can be
+    in only one file.
     """
     path = Path(path)
     files = yaml_files_in_load_order(path) if path.is_dir() else [path]
@@ -142,7 +138,7 @@ def read_yaml(path: Path) -> ScenarioYaml:
 
 
 def yaml_files_in_load_order(directory: Path) -> list[Path]:
-    """List a directory's YAML files, by the number each name starts with."""
+    """List a directory's YAML files, in order of the number that starts each name."""
 
     def load_order(file: Path) -> int:
         number = re.match(r"[0-9]+", file.name)
@@ -157,8 +153,8 @@ def yaml_files_in_load_order(directory: Path) -> list[Path]:
 def map_list_items(f: Callable, scenario: ScenarioYaml, key: str) -> list:
     """Call ``f(item, position)`` for each item of a top-level list.
 
-    Errors are reported at the file and position where the item was written.
-    ``position`` counts items across all files, starting from 1.
+    ``position`` counts from 1, across all files. A problem's location is the item's
+    place in its own file.
     """
     with within(key):
         items = as_list(scenario.values.get(key))
@@ -171,14 +167,14 @@ def map_list_items(f: Callable, scenario: ScenarioYaml, key: str) -> list:
 
 
 def foreach_entry(f: Callable[..., object], mapping: object) -> None:
-    """Call ``f(key, value)`` for each entry of a YAML mapping, located at that key."""
+    """Call ``f(key, value)`` for each entry of a YAML mapping."""
     for key, value in as_mapping(mapping).items():
         with within(key):
             f(str(key), value)
 
 
 def map_items(f: Callable, items: object) -> list:
-    """Apply ``f`` to each item of a YAML list, located at that item's position."""
+    """Call ``f`` for each item of a YAML list, and return the results."""
     results = []
     for position, item in enumerate(as_list(items), start=1):
         with within(f"[{position}]"):
@@ -190,7 +186,7 @@ def map_items(f: Callable, items: object) -> list:
 
 
 def as_mapping(value: object) -> dict:
-    """Read a YAML mapping. Return {} if there is none."""
+    """Return a YAML mapping, or {} if there is none."""
     if value is None:
         return {}
     if not isinstance(value, dict):
@@ -199,7 +195,7 @@ def as_mapping(value: object) -> dict:
 
 
 def as_list(value: object) -> list:
-    """Read a YAML list. Return [] if there is none."""
+    """Return a YAML list, or [] if there is none."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -208,7 +204,7 @@ def as_list(value: object) -> list:
 
 
 def check_keys(mapping: object, allowed_keys: Iterable[str]) -> dict:
-    """Check that ``mapping`` uses only ``allowed_keys``, and return it."""
+    """Check that ``mapping`` has only ``allowed_keys``, and return it."""
     mapping = as_mapping(mapping)
     for key in mapping:
         if str(key) not in allowed_keys:
@@ -220,7 +216,7 @@ def check_keys(mapping: object, allowed_keys: Iterable[str]) -> dict:
 
 
 def required_value(mapping: dict, key: str) -> object:
-    """Read ``mapping[key]``, which the scenario is required to give."""
+    """Return ``mapping[key]``, which the scenario must give."""
     if key not in mapping:
         scenario_problem(msg.SCENARIO_MISSING(key=key))
     return mapping[key]
@@ -251,7 +247,7 @@ def read_value(
 
 
 def read_rate(mapping: dict, key: str) -> float:
-    """Read a probability between 0 and 1. Return 0 if it is absent."""
+    """Read a probability from 0 to 1. Return 0 if it is missing."""
     rate = read_value(float, mapping, key, default=0.0)
     if not 0.0 <= rate <= 1.0:
         raise ScenarioError(key, msg.SCENARIO_RATE(value=rate))
@@ -261,7 +257,7 @@ def read_rate(mapping: dict, key: str) -> float:
 def read_section[T](
     f: Callable[[object], T], mapping: dict, key: str, *, required: bool = False
 ) -> T:
-    """Read the YAML under ``mapping[key]`` with ``f``, located at that key."""
+    """Read ``mapping[key]`` with ``f``."""
     if required:
         required_value(mapping, key)
     with within(key):
@@ -295,7 +291,7 @@ def _convert[T](value_type: type[T], value: object) -> T:
     converter = _CONVERTERS.get(value_type)
     if converter is None or (isinstance(value, bool) and value_type not in (bool, str)):
         raise TypeError
-    return cast("T", converter(value))  # _CONVERTERS[T] returns a T
+    return cast("T", converter(value))
 
 
 def _to_bool(value: object) -> bool:
@@ -356,14 +352,13 @@ _CONVERTERS = {
 }
 
 
-# The names a scenario gives to rows of shared tables, by table. Concepts are
-# named by `concept_name`, and locations and care sites by `source_value`.
-# Other rows use these names in place of the row's id.
-RowNames = dict  # table name -> {row name: id}
+# Each shared table's row names, with their ids: {table name: {row name: id}}. Other
+# rows can use a name in place of the id.
+RowNames = dict
 
 
 def id_for_name(row_names: RowNames, table_name: str, value: object) -> int:
-    """Return the id of the row of ``table_name`` that ``value`` names, or ``value``."""
+    """Return the id of the row that ``value`` names. An id stays as it is."""
     if is_whole_number(value):
         return value
     name = str(value)
@@ -387,7 +382,7 @@ def refers_by_name(column: OmopColumn) -> bool:
 def yaml_column(table: OmopTable, yaml_key: str) -> OmopColumn:
     """Return the column of ``table`` that a YAML key names.
 
-    A full CDM column name is rejected, with the name to write instead.
+    If the key is a full CDM column name, the problem says what to write instead.
     """
     column = table.column_for_yaml_name(yaml_key)
     if column is not None:
@@ -419,11 +414,11 @@ def set_omop_value(
     yaml_value: object,
     row_names: RowNames,
 ) -> OmopRow:
-    """Set an OMOP value from a YAML value. This is the only place that converts them.
+    """Set a column of ``row`` from a YAML value. Only this converts such values.
 
-    A column that refers to a concept, location or care site (or any row
-    with a name) takes that row's name or its numeric id. Every other column
-    is converted to its CDM type. YAML ``null`` sets the column to empty.
+    A column that refers to a row with a name takes that name, or the row's id. Every
+    other value is converted to the column's CDM type. YAML ``null`` leaves the column
+    empty.
     """
     column = table.column(column_name)
     if yaml_value is None:
@@ -442,17 +437,17 @@ def set_omop_value(
 def check_omop_value(
     table: OmopTable, column_name: str, yaml_value: object, row_names: RowNames
 ) -> None:
-    """Fail now, rather than while building tables, if a value can't fill a column."""
+    """Check that a value can fill a column, before any table is built."""
     set_omop_value(OmopRow(), table, column_name, yaml_value, row_names)
 
 
 def _fill_concept_source_columns(
     row: OmopRow, table: OmopTable, concept_column: str, yaml_value: object
 ) -> None:
-    """Also record a concept given by name in ``*_source_value``.
+    """Set the ``*_source_value`` and ``*_source_concept_id`` that go with a concept.
 
-    Any concept also sets ``*_source_concept_id`` to unmapped (0), unless the
-    scenario sets those columns itself.
+    The first is the concept's name, if it was given by name. The second is unmapped
+    (0). Neither replaces a value that the scenario gives.
     """
     stem = concept_column.removesuffix("_concept_id")
     source_value_column = f"{stem}_source_value"

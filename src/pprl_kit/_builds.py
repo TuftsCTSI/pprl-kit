@@ -1,10 +1,7 @@
-"""Say that a workspace, a pprl file or a receipt was made by another build of pprl.
+"""Compare the build that made something with the running build.
 
-Each records the build that made it: its release, its code and the versions
-of its packages (see _shared.Build), and how it was installed (see
-_system.install_method). Only the same build may use it, however that build
-is installed. This module compares that build with the running one and words
-the difference the same way everywhere.
+Each workspace, pprl file and receipt records the build that made it. Only
+the same build may use it, however that build is installed.
 """
 
 from typing import TYPE_CHECKING
@@ -31,13 +28,11 @@ def other_build(
     """Say that ``build`` is not the running build, or return None if it is.
 
     ``release`` is the message for a build of another release, and
-    ``same_release`` the one for a build of the same release, which also
-    takes what differs, as ``difference``. Each names both builds, as
-    ``made_by`` and ``running``, with how each was installed and its version
-    of each package that differs, and takes any other ``values`` it needs.
-    ``install`` is how ``build`` was installed. Where each was installed is
-    named only if ``location``, the folder that held ``build``'s code, is
-    given.
+    ``same_release`` is the message for another build of the same release.
+    Each message is filled in with both builds, and with ``values``.
+
+    ``install`` is how ``build`` was installed. ``location`` is the folder that
+    held its code. Give it only to show where each build was installed.
     """
     if not is_other_build(build):
         return None
@@ -64,8 +59,8 @@ def other_build(
 def other_packages(build: Build) -> tuple[dict, dict]:
     """Return the packages whose versions differ between ``build`` and this one.
 
-    Return ``build``'s version of each, then the running build's, by name. A
-    version is None if that build doesn't have the package, or doesn't record
+    Return the versions that ``build`` has, then those of the running build. A
+    version is None if a build does not have the package, or does not record
     it.
     """
     theirs, ours = build.packages, running_build().packages

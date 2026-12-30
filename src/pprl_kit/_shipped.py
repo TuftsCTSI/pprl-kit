@@ -1,19 +1,16 @@
 """Name the files that pprl's wheel ships, and fingerprint them.
 
-The wheel holds every Python file in the package folder, and the data files
-that PACKAGE_DATA names. setup.py gives PACKAGE_DATA to setuptools, and
-pprl's code fingerprint covers exactly the files that SHIPPED matches, so a
-source install and the wheel built from it have the same fingerprint.
+The build of the wheel and the fingerprint use the same list, so a source install
+and the wheel built from it have the same fingerprint.
 
-This module imports only the standard library so that setup.py can read it
-while building the wheel.
+This module imports only the standard library, because the build runs it on its
+own.
 """
 
 import hashlib
 from pathlib import Path, PurePosixPath
 
-# The files besides Python files that the wheel ships, as glob patterns in
-# the package folder.
+# The files that the wheel ships besides Python files, as glob patterns.
 PACKAGE_DATA = (
     "derived/*/*/LICENSE",
     "derived/*/*/README.md",
@@ -24,13 +21,11 @@ PACKAGE_DATA = (
     "templates/steps/*.typ",
 )
 
-# Every file the wheel ships. Each folder in the package folder is a
-# package, so the wheel holds the Python files at any depth.
 SHIPPED = ("**/*.py", *PACKAGE_DATA)
 
 
 def shipped(package: Path) -> list[str]:
-    """Return the path of each file in ``package`` that SHIPPED matches, sorted.
+    """List the files in ``package`` that the wheel ships, sorted.
 
     Each path is relative to ``package``, with forward slashes.
     """
@@ -48,15 +43,11 @@ def shipped(package: Path) -> list[str]:
 
 
 def code_fingerprint(package: Path | None = None) -> str:
-    """Return the SHA-256 of the files that pprl ships, as installed.
+    """Return the SHA-256 of the paths and contents of the files that pprl ships.
 
-    It covers each file in pprl's package folder (``package``, by default
-    this module's folder) that SHIPPED matches: its path in the folder and
-    its contents, in the order of their paths. Each CRLF line ending is read
-    as LF, so a checkout with Windows line endings gives the same
-    fingerprint. The same code gives the same fingerprint however it was
-    installed, from a wheel or from source, and other files in the folder
-    don't change it.
+    ``package`` is pprl's own package folder by default. The same code has the same
+    fingerprint however it was installed. For this, a Windows line ending counts as
+    a newline, and other files in the folder do not count.
     """
     package = Path(__file__).parent if package is None else Path(package)
     digest = hashlib.sha256()

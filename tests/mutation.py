@@ -7,34 +7,30 @@
         --sample COUNT [--seed SEED] COMMAND
     uv run python tests/mutation.py summary
 
-COMMAND is report (see ``report``) or any of mutmut's own commands, such as
-run, results, show NAME or browse, with its arguments. ``make mutate
-MODULE=...`` runs ``run`` and then ``report``, which also saves a summary in
-the module's results. ``summary`` joins the modules' summaries into one table.
+COMMAND is report, or any of mutmut's own commands with its arguments, such as run,
+results, show NAME or browse. MODULE is a module's path in the package, without .py,
+such as _locking. ``make mutate MODULE=...`` runs run and then report, which also saves
+a summary. ``summary`` joins the modules' summaries into one table.
 
-MODULE is a module's path in the package, without .py, such as _locking.
-mutmut reads its settings only from [tool.mutmut] in pyproject.toml, so this
-tool replaces some of them for MODULE: which file changes, which tests may
-notice, and where the results go (build/mutants/MODULE), so that each module
-keeps its own. It also has mutmut fork its workers from a server process: a
-worker forked from mutmut's own process hangs when a test starts processes, as
-pprl link does, and so counts as timed out. The server is forked from this
-process, so the workers see the same settings; this does not work where mutmut
-must spawn them instead, as on Windows.
+The tests for MODULE are its own examples and, unless --tests names others, the test
+files in DEFAULT_TESTS, without the tests in DESELECTED.
 
-With --sample, run checks only COUNT changes to one or more modules, drawn at
-random from those that type checking keeps, and report shows only those. The
-same seed draws the same changes from the same code and settings. Without
---seed, run draws from a new seed and shows it. A sampled run's results go in
-build/mutants/sample.
+With --sample, run checks only COUNT changes, drawn at random from those that type
+checking keeps, and report shows only those. The same seed draws the same changes from
+the same code and settings. Without --seed, run draws a new seed, and shows it.
 
-This file runs as a script, not as tests.mutation, and imports neither pprl
-nor the tests: mutmut runs the tests on its own copy of the project, and a
-package already imported from the project would take that copy's place.
+mutmut reads its settings only from pyproject.toml, so this tool replaces some of them:
 
-The tests for MODULE are its own examples and, unless --tests names others,
-the test files in DEFAULT_TESTS, without the tests in DESELECTED. A test that
-runs pprl in a subprocess runs it unchanged, so it could never notice a change.
+- what to change, and the tests to run
+- the folder of the results, so that each module keeps its own
+- how workers start. A worker forked from mutmut's own process hangs when a test starts
+  processes, as pprl link does, and so counts as timed out. So a server process forks
+  them. The server is forked from this process, so that the workers see the same
+  settings. This does not work where mutmut must spawn them, as on Windows.
+
+This file runs as a script, and imports neither pprl nor the tests. mutmut runs the
+tests on its own copy of the project, and a package that is already imported would take
+that copy's place.
 """
 
 import argparse
@@ -58,20 +54,18 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "src" / "pprl_kit"
-# Where each module's results go, in a folder of their own.
+# Each module's results are in a folder of their own in this one.
 RESULTS = Path("build") / "mutants"
-# In each of those folders, the summary to read and the same facts as data.
-# The table of every module's summary has the first name too, in RESULTS.
+# The summary in each of those folders, to read and as data. The table of every summary
+# also has the first name, in RESULTS.
 SUMMARY = "summary.md"
 SUMMARY_DATA = "summary.json"
-# Where a sampled run's results go, in RESULTS, and the file there that names
-# the changes in its sample
+# The folder of a sampled run's results, and the file there with the sample's changes.
 SAMPLED = "sample"
 SAMPLE = "sample.json"
-# The test files left out by default. test_maintainability.py starts pprl,
-# or Python, in a subprocess for many of its tests, and checks the source
-# rather than what pprl does. mutmut runs the tests more than once in one
-# process, which Hypothesis, in test_fuzz.py, refuses.
+# The test files left out by default. mutmut runs the tests more than once in one
+# process, which Hypothesis refuses. The maintainability tests check the source, and not
+# what pprl does, and many of them start a subprocess.
 LEFT_OUT = {
     "test_fuzz.py",
     "test_maintainability.py",
@@ -81,37 +75,33 @@ DEFAULT_TESTS = sorted(
     for path in (ROOT / "tests").glob("test_*.py")
     if path.name not in LEFT_OUT
 )
-# The tests left out of every run, from files that are otherwise worth
-# running. Each runs the unchanged pprl in a subprocess, so it could never
-# notice a change. test_killed also prepares a workspace with mutmut's copy
-# of pprl first. pprl refuses a workspace that other code made, so that test
-# fails before mutmut has changed anything, and mutmut stops.
+# The tests left out of every run. Each runs pprl in a subprocess, where it is
+# unchanged, so it could never notice a change. test_killed also makes a workspace with
+# mutmut's copy of pprl first. pprl refuses a workspace that other code made. So the
+# test would fail before mutmut changes anything, and mutmut would stop.
 DESELECTED = [
     "tests/test_locking.py::TestNeverReadable::test_killed",
     "tests/test_log.py::TestInterruptions::test_ctrl_c_while_starting",
     "tests/test_log.py::TestInterruptions::test_ctrl_c_after_starting_line",
 ]
-# What mutmut says of a change that no test noticed: a test ran and passed,
-# or mutmut found no test that runs the function. mutmut sees only what runs
-# in the tests' own process, so a function that only a worker process runs
-# has no tests, even when a test starts workers that run it.
+# What mutmut says of a change that no test noticed. mutmut sees only what runs in the
+# tests' own process, so a function that only worker processes run has "no tests".
 UNNOTICED = {
     "survived": "No test noticed this change to {function} ({name}):",
     "no tests": "No test runs {function} in its own process, so this change to "
     "it was not tried ({name}):",
 }
-# What it says of a change it has not finished checking.
+# What it says of a change that it has not finished checking.
 UNCHECKED = {"not checked", "check was interrupted by user"}
 
 
 @dataclasses.dataclass
 class Summary:
-    """What a mutation run of ``module`` found.
+    """What a mutation run found.
 
-    ``module`` names one module, or several separated by commas. ``date`` and
-    ``commit`` are those of the run's start, and ``seed`` is the seed of its
-    sample, if it checked only a sample. ``statuses`` counts the changes by
-    what mutmut said of them, and is empty until the run is reported.
+    ``module`` is one module, or several separated by commas. ``date`` and ``commit``
+    are from the start of the run. ``statuses`` counts the changes by what mutmut said
+    of them, and is empty until the run is reported. ``seed`` is for a sampled run.
     """
 
     module: str
@@ -121,7 +111,7 @@ class Summary:
     seed: int | None = None
 
     def title(self) -> str:
-        """Name the modules that the run changed, and the seed of its sample.
+        """Return the modules that the run changed, and the seed of its sample.
 
         >>> Summary("_link,_locking", seed=7).title()
         '`_link`, `_locking` (a sample from seed 7)'
@@ -134,19 +124,19 @@ class Summary:
         )
 
     def save(self, folder: Path) -> None:
-        """Save the facts in ``folder``, the module's results."""
+        """Save the summary as data in ``folder``."""
         folder.mkdir(parents=True, exist_ok=True)
         data = json.dumps(dataclasses.asdict(self), indent=2)
         (folder / SUMMARY_DATA).write_bytes(f"{data}\n".encode())
 
     @classmethod
     def load(cls, folder: Path) -> Summary:
-        """Read the facts saved in ``folder``."""
+        """Read the data that ``save`` wrote."""
         return cls(**json.loads((folder / SUMMARY_DATA).read_bytes()))
 
 
 def _commit() -> str:
-    """Name the current commit, and say if a tracked file differs from it."""
+    """Return the current commit, and whether a tracked file differs from it."""
     command = ["git", "describe", "--always", "--exclude=*", "--dirty"]
     result = subprocess.run(  # noqa: S603 (a fixed command)
         command, cwd=ROOT, check=True, capture_output=True
@@ -156,11 +146,10 @@ def _commit() -> str:
 
 
 def start_summary(module: str, folder: Path, seed: int | None = None) -> None:
-    """Record that a run of ``module`` starts now, with results in ``folder``.
+    """Record that a run starts now, with its results in ``folder``.
 
-    ``seed`` is the seed of the run's sample, if it checks only a sample.
-    Delete the summary of an earlier run, so that a run that fails does not
-    leave one that seems to be its own.
+    Delete an earlier run's summary, so that if this run fails, that summary does not
+    seem to be its own.
     """
     (folder / SUMMARY).unlink(missing_ok=True)
     today = dt.datetime.now().astimezone().date().isoformat()
@@ -170,10 +159,10 @@ def start_summary(module: str, folder: Path, seed: int | None = None) -> None:
 def finish_summary(
     module: str, folder: Path, statuses: dict[str, str], diffs: dict[str, str]
 ) -> None:
-    """Write the summary of a run of ``module`` in ``folder``.
+    """Write the summary of a run in ``folder``.
 
-    ``statuses`` gives what mutmut said of each change, by its name, and
-    ``diffs`` the lines of each change that no test noticed.
+    ``statuses`` has what mutmut said of each change, by its name. ``diffs`` has the
+    lines of each change that no test noticed.
     """
     recorded = (folder / SUMMARY_DATA).is_file()
     summary = Summary.load(folder) if recorded else Summary(module)
@@ -206,7 +195,7 @@ def finish_summary(
 
 
 def _table(header: list[str], rows: Sequence[Sequence[object]]) -> list[str]:
-    """Lay out a Markdown table, a line at a time.
+    """Return the lines of a Markdown table.
 
     >>> _table(["Status", "Changes"], [["killed", 18]])
     ['| Status | Changes |', '| --- | --- |', '| killed | 18 |']
@@ -216,10 +205,10 @@ def _table(header: list[str], rows: Sequence[Sequence[object]]) -> list[str]:
 
 
 def join_summaries(results: Path) -> int:
-    """Show one table of the summaries in ``results``, and save it there.
+    """Show one table of every summary in ``results``, and save it there.
 
-    A run that was not reported, such as one that failed, has a row that says
-    so. Return 1 if there are no summaries.
+    Return 1 if there are none. A run that was not reported, such as one that failed,
+    has a row that says so.
     """
     summaries = [Summary.load(p.parent) for p in sorted(results.rglob(SUMMARY_DATA))]
     if not summaries:
@@ -243,7 +232,7 @@ def join_summaries(results: Path) -> int:
 
 
 def _function(name: str) -> str:
-    """Name the function that mutant ``name`` changes, as the source does.
+    """Return the name in the source of the function that a change is in.
 
     >>> _function("pprl_kit._locking.x_unlock__mutmut_37")
     'unlock'
@@ -257,7 +246,7 @@ def _function(name: str) -> str:
 
 
 def _shown(diff: str) -> str:
-    r"""Show the lines that a mutant's ``diff`` removes and adds.
+    r"""Return only the lines that ``diff`` removes and adds.
 
     >>> print(_shown("--- a\n+++ b\n@@ -1 +1 @@\n-    a(4, 'big')\n+    a(4, )"))
     - a(4, 'big')
@@ -270,12 +259,12 @@ def _shown(diff: str) -> str:
 
 
 def _say(text: str = "") -> None:
-    """Write ``text`` and a new line to the terminal."""
+    """Show a line of text."""
     sys.stdout.write(f"{text}\n")
 
 
 def _results(mutmut: ModuleType, path: Path) -> dict[str, str]:
-    """Read what mutmut found of each change to the file at ``path``."""
+    """Return what mutmut said of each change to the file at ``path``."""
     data = mutmut.SourceFileMutationData(path=path)
     data.load()
     return {
@@ -287,9 +276,7 @@ def _results(mutmut: ModuleType, path: Path) -> dict[str, str]:
 def draw_sample(size: int, seed: int) -> list[str]:
     """Make every change to the modules, and draw ``size`` of them from ``seed``.
 
-    Each change that type checking discards is left out, since no test runs
-    for it. The same seed draws the same changes from the same code and
-    settings.
+    Leave out each change that type checking discards, because no test runs for it.
     """
     mutmut = importlib.import_module("mutmut.__main__")
     Path(mutmut.get_mutants_dir()).mkdir(parents=True, exist_ok=True)
@@ -312,12 +299,10 @@ def draw_sample(size: int, seed: int) -> list[str]:
 
 
 def report(folder: Path, module: str) -> int:
-    """Show each change that no test noticed, and return 1 if there is any.
+    """Show each change that no test noticed, and write the run's summary.
 
-    Also write the summary of the run of ``module`` in ``folder``, its results.
-    A change that mutmut has not checked yet counts as a problem too, since a
-    test may not notice it. If the run checked a sample, report only on the
-    changes in it.
+    Return 1 if there is any such change, or any that mutmut has not checked. If the run
+    checked a sample, report only on that.
     """
     mutmut = importlib.import_module("mutmut.__main__")
     sample = None
@@ -361,7 +346,7 @@ def report(folder: Path, module: str) -> int:
 
 
 def _sources(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[Path]:
-    """Return the files of the modules that ``args`` names, or stop if any is wrong."""
+    """Return the files of the modules to change. Stop if any argument is wrong."""
     if not args.module:
         parser.error("give the module to change, such as --module _locking")
     names = args.module.split(",")
@@ -379,7 +364,7 @@ def _sources(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[
 
 
 def _changed(results: Path, module: str) -> bool:
-    """Say if ``results`` hold mutmut's changes to ``module``, and to no other."""
+    """Tell whether ``results`` has mutmut's changes to ``module``, and to no other."""
     recorded = (results / SUMMARY_DATA).is_file()
     if not recorded or Summary.load(results).module != module:
         return False
@@ -388,14 +373,11 @@ def _changed(results: Path, module: str) -> bool:
 
 
 def start_run(args: argparse.Namespace, results: Path) -> list[str]:
-    """Start the summary of a run, and return the changes for mutmut to check.
+    """Start the summary of a run, and return the changes to check, or [] for all.
 
-    Draw the sample, if ``args`` asks for one, and save it in ``results``, so
-    that report can find it. Otherwise return no names, so that mutmut checks
-    every change. Before a sample of other modules than the last, delete the
-    results: mutmut changes a file only if it is newer than the copy in them,
-    so the copy of a module that the last run did not change would stay as it
-    is.
+    A sample is saved in ``results``, for the report. If the last sample was of other
+    modules, delete the results first. mutmut changes a file only if it is newer than
+    its copy there, so it would leave the copy of a module unchanged.
     """
     (results / SAMPLE).unlink(missing_ok=True)
     if args.sample is None:
@@ -423,7 +405,7 @@ def start_run(args: argparse.Namespace, results: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Run the command in ``argv``, on the module that it names."""
+    """Run the command in ``argv``."""
     parser = argparse.ArgumentParser(prog="python tests/mutation.py")
     parser.add_argument(
         "--module",
@@ -462,17 +444,16 @@ def main(argv: list[str] | None = None) -> int:
         args.module = ",".join(sorted(set(args.module.split(","))))
         sources = [PACKAGE / f"{name}.py" for name in args.module.split(",")]
     os.chdir(ROOT)
-    # Python put this file's folder on the path, where tests' own modules
-    # would shadow any of the same name.
+    # Python put this file's folder on the path, where the tests' modules would hide any
+    # others of the same name.
     here = Path(__file__).resolve().parent
     sys.path[:] = [entry for entry in sys.path if Path(entry).resolve() != here]
-    # Imported by name, since only the mutation dependency group installs it,
-    # so the type checker cannot know what it holds.
+    # Only the mutation dependency group installs mutmut, so import it by name, and tell
+    # the type checker nothing about it.
     configuration: Any = importlib.import_module("mutmut.configuration")
     modules = [source.relative_to(ROOT).as_posix() for source in sources]
     tests = args.tests.split() if args.tests else DEFAULT_TESTS
     results = RESULTS / (args.module if args.sample is None else SAMPLED)
-    # mutmut takes no settings but its own file's, so they are replaced here.
     settings = configuration.config()
     configuration._config = dataclasses.replace(
         settings,

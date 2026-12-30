@@ -29,8 +29,8 @@ SEPARATE = separate_roles(["site_a", "site_b", "site_c"])
 _COORDINATOR_SITE = {"coordinator": "site_a"}
 _LINK_MERGE = {"link": "both", "merge": "both"}
 _MERGE_RECIPIENT = {"merge": "both", "recipient": "both"}
-# Every way that a merged dataset project may combine its roles: the roles that
-# differ from SEPARATE, and the steps that the project gains and loses by it
+# Every way that a merged dataset project may combine its roles: the roles that differ
+# from SEPARATE, and the steps that the project gains and loses by it.
 COMBINATIONS = {
     "separate": ({}, set(), set()),
     "merge and recipient": (_MERGE_RECIPIENT, set(), {"send_merged"}),
@@ -47,13 +47,13 @@ COMBINATIONS = {
         set(),
     ),
 }
-# The projects that stop at the linkage, by name, each with the combination of
-# COMBINATIONS that it has. One that combines link and merge has no merge.
+# The projects that stop at the linkage, by name, each with its combination in
+# COMBINATIONS. If it combines link and merge, it has no merge.
 REPORTS = {
     "linkage report": "separate",
     "linkage report, coordinator and site": "coordinator and site",
 }
-# The steps of a linkage report project with every role separate
+# The steps of a linkage report project with every role separate.
 REPORT_STEPS = [
     "invite",
     "send_invitations",
@@ -89,7 +89,7 @@ def _separate(name: str) -> Protocol:
 
 
 class TestProcess:
-    """process.yml: the steps of every project, in order."""
+    """Process.yml: the steps of every project, in order."""
 
     def test_fields(self) -> None:
         """Every step has a unique name, and only the fields and values of its kind."""
@@ -135,8 +135,8 @@ class TestProcess:
     def test_files(self) -> None:
         """Each file that the commands send has one transfer, between the same roles.
 
-        It goes through the pair's channel, unless it is for the coordinator.
-        Everything else goes by email.
+        It goes through the pair's channel, unless it is for the coordinator. Everything
+        else goes by email.
         """
         sent = {}
         for step in definitions():
@@ -157,11 +157,11 @@ class TestProcess:
 
     @pytest.mark.parametrize("output", OUTPUTS)
     def test_commands(self, output: str) -> None:
-        """Each command is one its roles can run, and each role's come in order.
+        """Each command is one that its roles can run, and each role's come in order.
 
-        Every role makes its workspace first, the coordinator with pprl
-        invite and every other with pprl init, and ends with pprl destroy.
-        A linkage report project packs, merges and unpacks nothing.
+        Every role starts by making its workspace, the coordinator with pprl invite and
+        the others with pprl init, and ends with pprl destroy. A linkage report project
+        packs, merges and unpacks nothing.
         """
         run: dict[str, list[str]] = {role: [] for role in output_roles(output)}
         for step in protocol(output, SEPARATE).steps:
@@ -190,8 +190,8 @@ class TestProcess:
     def test_linkage_report(self) -> None:
         """A linkage report project ends with the linkage, and has no tables.
 
-        The link agent confirms that the linkage is done, and the sites keep
-        their identifiers until they destroy their workspaces.
+        The link agent confirms that the linkage is done. The sites keep their
+        identifiers until they destroy their workspaces.
         """
         report = protocol(LINKAGE_REPORT, SEPARATE)
         assert [step.name for step in report.steps] == REPORT_STEPS
@@ -221,8 +221,8 @@ class TestProtocol:
     def test_participants(self, combination: str) -> None:
         """Each participant has one workspace to make and one to destroy.
 
-        Nobody sends themselves anything, and everyone else gets one of each
-        file from the coordinator.
+        Nobody sends anything to themself. Everyone else gets one of each file from the
+        coordinator.
         """
         project = _combined(combination)
         for step in project.steps:
@@ -266,7 +266,7 @@ class TestProtocol:
                 to = {p for p, roles in step.people.items() if role in roles}
                 for item in items:
                     assert senders <= readers[item], f"{step.name} lacks the {item}"
-                    # A sender who also holds the receiving role has a copy too.
+                    # A sender who also has the receiving role has a copy too.
                     keep = {p for p in senders if role in project.participants[p].roles}
                     gone = set() if item in step.keeps else senders - keep
                     readers[item] = readers[item] - gone | to
@@ -278,11 +278,10 @@ class TestProtocol:
 
 
 def _check_lanes(project: Protocol) -> None:
-    """Check that a diagram has a lane for each participant, and each pair an arrow.
+    """Check that a diagram has a lane for each participant, and an arrow for each pair.
 
-    So it is in the README's diagram and in every guide's. Each participant
-    in a command or action has one pill, which the sites in the stack share.
-    Each lane's heading fits its box.
+    Each participant in a command or action has one pill, which the sites in the stack
+    share. Each lane's heading fits its box.
     """
     stacked = [
         p
@@ -326,10 +325,10 @@ def test_diagram_lanes(count: int) -> None:
 
 @pytest.mark.parametrize("combination", [*COMBINATIONS, *REPORTS])
 def test_combined_lanes(combination: str) -> None:
-    """A participant who holds several roles has one lane, headed with each role.
+    """A participant with several roles has one lane, whose heading names each role.
 
-    A site that the coordinator holds is in the coordinator's lane, and not
-    among the stacked sites.
+    If the coordinator is a site's participant, the site is in the coordinator's lane,
+    and not among the stacked sites.
     """
     project = _combined(combination)
     _check_lanes(project)
@@ -341,7 +340,7 @@ def test_combined_lanes(combination: str) -> None:
 
 
 def test_long_combined_lane() -> None:
-    """A lane whose heading is too long for one line is widened to fit it."""
+    """A lane whose heading is too long for one line is made wider to fit it."""
     site = "s" * 64
     roles = separate_roles([site, "site_b", "site_c"]) | {"coordinator": site}
     _check_lanes(protocol(MERGED_DATASET, roles))
@@ -351,6 +350,6 @@ def test_long_combined_lane() -> None:
     ("name", "scheme"), [("process", "light"), ("process-dark", "dark")]
 )
 def test_readme_diagrams_current(name: str, scheme: str) -> None:
-    """The README's diagrams match what the code draws now."""
+    """The README's diagrams are what the code draws now."""
     drawn = draw(protocol(MERGED_DATASET, SEPARATE), scheme=scheme)
     assert_text_matches(drawn, SOURCE_ROOT / "docs" / f"{name}.svg", f"diagram {name}")

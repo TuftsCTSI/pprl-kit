@@ -1,8 +1,6 @@
 """Write every file that synth produces.
 
-Dates are written ``yyyy-mm-dd`` and datetimes ``yyyy-mm-dd HH:MM:SS``.
-Empty values are written as empty fields. An existing file is never
-overwritten.
+An existing file is never overwritten.
 """
 
 import csv
@@ -19,12 +17,10 @@ if TYPE_CHECKING:
 
     from tools.synth.site_records import SiteRecord
 
-# The columns of the pprl patient file: the site's id, and the fields that the
-# examples hash.
+# The site's id, and the fields that the examples hash.
 PATIENT_COLUMNS = ("person_id", "name", "city", "state", "zip", "dob")
-# The columns of the true linkage. It uses the format of pprl link's output,
-# with each site's person_id in place of the study_id that pprl hash would
-# give it.
+# These are the columns of a linkage, with each site's person_id in place of the
+# study_id that pprl hash would give it.
 TRUE_LINKAGE_COLUMNS = ("group_id", "site", "person_id")
 
 
@@ -35,7 +31,7 @@ def _writer(
 
 
 def format_value(value: object) -> str:
-    """Format a value the way synth's CSV files hold it.
+    """Format a value as synth's CSV files hold it.
 
     >>> [format_value(v) for v in (None, 139.0, 7, date(2023, 1, 5))]
     ['', '139.0', '7', '2023-01-05']
@@ -52,7 +48,7 @@ def format_value(value: object) -> str:
 
 
 def write_omop_csvs(directory: Path, tables: list) -> None:
-    """Write one CSV file per CDM table, named after the table, with every column."""
+    """Write a CSV file for each CDM table, with every column."""
     make_folder(directory)
     for table, rows in tables:
         with for_writing(directory / f"{table.name}.csv") as handle:
@@ -72,7 +68,7 @@ def _as_column_type(column_type: type, value: object) -> object:
 
 
 def patient_row(record: SiteRecord) -> list:
-    """Return the pprl patient file row for one site record."""
+    """Return a site record's row of the patient file."""
     pii = record.pii
     name = " ".join(part for part in (pii["first_name"], pii["last_name"]) if part)
     return [
@@ -86,7 +82,7 @@ def patient_row(record: SiteRecord) -> list:
 
 
 def write_patients_csv(path: Path, rows: list) -> None:
-    """Write ``patients.csv``: one row per individual the site has a record of."""
+    """Write ``patients.csv``: a row for each individual at the site."""
     with for_writing(path) as handle:
         writer = _writer(handle)
         writer.writerow(PATIENT_COLUMNS)
@@ -98,8 +94,8 @@ def write_population_csv(
 ) -> None:
     """Write ``population.csv``: each individual, and their person_id at each site.
 
-    ``person_ids`` maps (individual_id, site) to the site's person_id. A site
-    that has no record of the individual is left empty.
+    ``person_ids`` maps (individual_id, site) to the person_id. A site with no record of
+    the individual has an empty value.
     """
     with for_writing(path) as handle:
         writer = _writer(handle)
@@ -117,11 +113,9 @@ def write_population_csv(
 def write_true_linkages_csv(
     path: Path, individuals: list, sites: list, person_ids: dict
 ) -> None:
-    """Write ``true_linkages.csv``: the linkage a perfect ``pprl link`` would find.
+    """Write ``true_linkages.csv``: the linkage that a perfect ``pprl link`` would find.
 
-    There is one group per individual with records at two or more sites. The
-    format is that of ``pprl link`` output, with the site's ``person_id`` in
-    place of the study_id: ``group_id``, ``site`` and ``person_id``.
+    Each individual with records at two or more sites is a group.
     """
     groups = [
         [site for site in sites if site in individual.sites]
@@ -143,9 +137,9 @@ def write_true_linkages_csv(
 
 
 def write_expected_csv(path: Path, individuals: list) -> None:
-    """Write ``expected.csv``: each ``expected`` result, one row per group and year.
+    """Write ``expected.csv``: a row for each expected result, by group and year.
 
-    The file is not written when no individual has ``expected`` entries.
+    If no individual has ``expected`` results, write no file.
     """
     rows = [
         [

@@ -1,13 +1,9 @@
 """Show output in the terminal: tagged messages, and lines of text.
 
-The wording comes from the message catalog. This module only lays it out.
+Every line that pprl shows goes through ``emit``, which logs it first. The terminal and
+the log get the same string, so they always agree. Only the progress bar draws itself.
 
-Output Design
--------------
-Every line that pprl shows passes through this module. The progress bar draws
-itself, but shares its colors and widths. Every tag is four characters in
-brackets, so the message text always starts at the same column, called the
-text column:
+These are the tags:
 
     [ OK ] Everything is fine: a success summary       dark green
     [DONE] A command's bar, finished (terminal only)   bright green
@@ -15,27 +11,15 @@ text column:
     [INFO] Technical details, written to the log only  dark blue
     [Y/N?] The user is asked to confirm                bright magenta
     [WARN] A possible issue; the command carries on    bright yellow
-    [FAIL] One failed check, in a table (see below)    bright red
+    [FAIL] One failed check, in a table                bright red
     [STOP] Fatal problem: the run stopped              bright red
     [IDEA] What may fix the problem above it           bright cyan
 
-[FAIL] and [STOP] are problems that halt a command, and each is followed by
-an [IDEA] line, except the [STOP] that ends a table of problems, which is
-followed by the fixes of the [FAIL] lines above it. A [WARN] may have an
-[IDEA] line. [OK], [DONE], [NOTE] and [Y/N?] have none.
+A problem that stops a command always has a fix. Another message can have one, such as a
+result that needs a next step.
 
-A message's fix is the line of its text that starts with the [IDEA] tag
-(see _wording.FIX_PREFIX). It is shown with its tag at the tag column:
-
-    [STOP] Cannot find the prepared file x.prepared.pprl in this workspace.
-    [IDEA] Put it in this workspace, with exactly that name.
-
-When a command's checks find problems, they are shown in a table. Each
-[FAIL] line is a problem's label, a colon, and its detail. The table ends
-with a [STOP] line saying that nothing was written, and then the fixes, in
-the order of the [FAIL] lines, each after the label of its problem. A fix
-that several problems share is shown once, after all of their labels.
-Checks that pass show nothing. In a terminal 80 columns wide:
+If checks find problems, they are shown in a table. Each fix has the label of its
+problem. A fix that several problems share is shown once. Checks that pass show nothing:
 
     [FAIL] output file: site_a.tables.pprl already exists, and pprl never replaces a
            file or folder.
@@ -46,22 +30,9 @@ Checks that pass show nothing. In a terminal 80 columns wide:
            site_a.tables.pprl.
     [IDEA] prepared file: Put it in this workspace, with exactly that name.
 
-Every line's text starts at the text column, after its tag, and so does
-every other line of a message, and every untagged line (such as inspect's
-block). Only a tag ever appears left of the text column. In a terminal, a
-line too long for the terminal is wrapped at its width (at most
-WRAP_AT_MOST), and each wrapped line is indented to line up with the text
-above it. The log, and output that is not a terminal, keep one line per
-line of the message.
-
-``with logged_only():`` logs the lines it would show, and shows none: pprl link
-uses it for the linkage summary, which is for the coordinator, who reads it in
-the receipt.
-
-Every line goes through ``emit``, which logs it (see _log) and then shows it.
-The terminal and the log are written from the same string, so they can't drift
-apart. If a progress bar is on screen, the line is shown above it, and a
-problem erases the bar for good (see ``stop_bar``).
+All text starts at the text column, and only tags are to its left. A terminal wraps long
+lines to line up with the text above. The log, and output that is not a terminal, do not
+wrap.
 """
 
 import contextlib
@@ -84,10 +55,9 @@ if TYPE_CHECKING:
     import threading
     from collections.abc import Generator, Iterable
 
-_TAG_WIDTH = 6  # Every tag: [XXXX]
+_TAG_WIDTH = 6
 TEXT_COLUMN = _TAG_WIDTH + 1  # Where the text of every line starts
-WRAP_AT_MOST = 100  # Wrap at the terminal's width, but never wider than this
-# Each tag's (color, style).
+WRAP_AT_MOST = 100  # The widest line, even in a wider terminal
 _TAGS = {
     "OK": (Fore.GREEN, ""),
     "NOTE": (Fore.BLUE, Style.BRIGHT),
@@ -101,7 +71,7 @@ _TAGS = {
 
 
 class Bar(Protocol):
-    """A progress bar, as far as showing lines above it needs."""
+    """The parts of a progress bar that are needed to show a line above it."""
 
     lock: threading.Lock  # Held while the bar is drawn or cleared
 
@@ -115,7 +85,7 @@ class _Screen:
     """What is on screen, and how lines are shown. This changes as a run goes on."""
 
     log_only: bool = False  # Whether to log lines without showing them
-    bar: Bar | None = None  # The bar drawn on screen, if any
+    bar: Bar | None = None  # The bar on screen, if any
     problems: int = 0  # How many times a problem has stopped the bars
 
 
@@ -133,10 +103,9 @@ def logged_only() -> Generator[None]:
 
 
 def colored(text: str, *, error: bool = False) -> str:
-    """Return ``text`` as it is to be shown, on stderr if ``error`` is true.
+    """Return ``text``, without its color codes if the stream cannot show them.
 
-    Colors are kept only when that stream is a terminal and NO_COLOR is not
-    set, so output piped or redirected to a file holds no color codes.
+    The stream is stderr if ``error``. The colors are also left out if NO_COLOR is set.
     """
     stream = sys.stderr if error else sys.stdout
     if is_terminal(stream) and not os.environ.get("NO_COLOR"):
@@ -145,10 +114,9 @@ def colored(text: str, *, error: bool = False) -> str:
 
 
 def emit(text: str, *, error: bool = False, hang: int = 0) -> None:
-    """Log ``text``, then show it, on stderr if ``error`` is true.
+    """Log ``text``, then show it, on stderr if ``error``.
 
-    In a terminal, a line that is too long is wrapped, and each wrapped line
-    is indented by ``hang``. Inside ``logged_only``, the line is logged only.
+    A terminal wraps a long line, and indents each wrapped line by ``hang``.
     """
     log_line(text)
     if screen.log_only:
@@ -171,8 +139,7 @@ def emit(text: str, *, error: bool = False, hang: int = 0) -> None:
 def stop_bar() -> None:
     """Erase the bar for good, because a problem is about to be shown.
 
-    Every bar that is open stops, on screen or not: each knows it from
-    ``screen.problems``.
+    Every open bar stops, on screen or not, because it checks ``screen.problems``.
     """
     screen.problems += 1
     if screen.bar is not None:
@@ -180,16 +147,13 @@ def stop_bar() -> None:
 
 
 def is_terminal(stream: object) -> bool:
-    """Tell whether ``stream`` is a terminal, not a file, a pipe, or a test stream."""
+    """Tell whether ``stream`` is a terminal, and not a file or a pipe."""
     isatty = getattr(stream, "isatty", None)
     return bool(isatty and isatty())
 
 
 def _wrap_width(stream: object) -> int | None:
-    """Find the width at which to wrap lines shown on ``stream``.
-
-    Return None to leave lines unwrapped, when ``stream`` is not a terminal.
-    """
+    """Return the width at which to wrap lines, or None to not wrap them."""
     if not is_terminal(stream):
         return None
     return min(shutil.get_terminal_size().columns, WRAP_AT_MOST)
@@ -198,7 +162,7 @@ def _wrap_width(stream: object) -> int | None:
 def cut(line: str, column: int) -> tuple[str, str]:
     """Split ``line`` after the first ``column`` visible characters.
 
-    Color codes don't count. Return (the part before the split, the rest).
+    Color codes are not visible. Return the two parts.
     """
     shown = i = 0
     while i < len(line) and shown < column:
@@ -207,16 +171,16 @@ def cut(line: str, column: int) -> tuple[str, str]:
             i = code.end()
         else:
             i, shown = i + 1, shown + 1
-    while code := ANSI.match(line, i):  # such as a color reset after a tag
+    while code := ANSI.match(line, i):  # Such as a color reset after a tag
         i = code.end()
     return line[:i], line[i:]
 
 
 def _wrapped(text: str, width: int) -> list:
-    """Wrap ``text`` into lines of at most ``width`` visible characters.
+    """Wrap ``text`` at spaces into lines of at most ``width`` visible characters.
 
-    Color codes don't count, and lines break only at spaces. Spaces at the
-    start of the text are kept. Spaces around a break are dropped.
+    Color codes are not visible. A longer word is not broken.
+
     >>> _wrapped("one two three four", 9)
     ['one two', 'three', 'four']
     """
@@ -233,10 +197,9 @@ def _wrapped(text: str, width: int) -> list:
 
 
 def _fitted(text: str, hang: int, width: int | None) -> str:
-    """Wrap each line of ``text`` that is longer than ``width``, for the terminal.
+    """Wrap each line of ``text`` that is longer than ``width``.
 
-    The part of each line left of ``hang`` is kept as it is. Each wrapped
-    line is indented by ``hang``.
+    Each wrapped line is indented by ``hang``.
 
     >>> print(_fitted("[WARN] one two three four five six", 7, 30))
     [WARN] one two three four five
@@ -257,15 +220,13 @@ def _fitted(text: str, hang: int, width: int | None) -> str:
 
 
 def ask(prompt: str, *, answers: Iterable[str] = ()) -> str | None:
-    """Show ``prompt`` after the [Y/N?] tag and read the answer the user types.
+    """Show ``prompt`` after the [Y/N?] tag, and return the answer that the user types.
 
-    Return the answer, or None if there is no more input.
+    Return None if there is no more input.
 
-    The tag, prompt and answer are logged as one line, as the terminal shows
-    them. But an answer that is not one of ``answers`` (ignoring case) is
-    withheld from the log, because it is text the user supplied. If the
-    answer is typed into a terminal, the terminal itself shows it. If it
-    arrives some other way (such as piped in), it is shown here.
+    The prompt and the answer are logged as one line. An answer that is not one of
+    ``answers``, in any case, is text that the user supplied, so the log withholds it.
+    If the answer is not typed into a terminal, which would show it, show it here.
     """
     prompt = _tag("Y/N?") + prompt
     sys.stdout.write(colored(_wording.shown_text(prompt)))
@@ -288,10 +249,9 @@ def show_warning(  # noqa: PLR0917 (warnings.showwarning's signature)
     file: TextIO | None = None,  # noqa: ARG001 (as above)
     line: str | None = None,  # noqa: ARG001 (as above)
 ) -> None:
-    """Show a Python warning as a [WARN] line, which also logs it.
+    """Show a Python warning as a [WARN] line. This replaces warnings.showwarning.
 
-    This replaces warnings.showwarning. It shows the warning's kind and
-    place, never its text, which can quote data.
+    Show the warning's kind and place, and never its text, which can quote data.
     """
     warn_user(
         msg.LIBRARY_WARNING(
@@ -303,9 +263,7 @@ def show_warning(  # noqa: PLR0917 (warnings.showwarning's signature)
 def show(text: str = "", *, indent: int = TEXT_COLUMN, hang: int = 0) -> None:
     """Show untagged text, with every line starting at ``indent``.
 
-    ``indent`` defaults to the text column. Use this for text such as a
-    question or a row of a table. A wrapped line is indented ``hang`` more,
-    as under the text of a numbered question.
+    A wrapped line is indented ``hang`` more, as under the text of a numbered question.
     """
     if not is_silenced():
         lines = text.split("\n") if text else []
@@ -322,10 +280,9 @@ def _tag(word: str) -> str:
 
 
 def _indented(text: str, indent: int) -> str:
-    """Lay out every line of ``text`` after the first, to start at ``indent``.
+    """Start every line of ``text`` after the first at ``indent``.
 
-    A line that holds a fix gets the [IDEA] tag at the tag column, padded to
-    ``indent``. Any other line is indented by ``indent`` spaces.
+    A line that holds a fix gets the [IDEA] tag.
     """
     first, *rest = text.split("\n")
     lines = [first]
@@ -339,10 +296,7 @@ def _indented(text: str, indent: int) -> str:
 
 
 def tagged(word: str, message: str, *, error: bool = False) -> None:
-    """Show ``message`` after its tag, with its fix after [IDEA].
-
-    Any other line starts at the text column.
-    """
+    """Show ``message`` after its tag, with its fix after [IDEA]."""
     if not is_silenced():
         emit(
             _tag(word) + _indented(message, TEXT_COLUMN),
@@ -352,7 +306,7 @@ def tagged(word: str, message: str, *, error: bool = False) -> None:
 
 
 def ok_user(message: str) -> None:
-    """Show a result with [ OK ]: what a command did, with its counts in bold."""
+    """Show what a command did with [ OK ], with its counts in bold."""
     tagged("OK", getattr(message, "bold", message))
 
 
@@ -374,10 +328,7 @@ def error_user(message: str) -> None:
 
 
 def fail(message: str) -> int:
-    """Show an error message and return a failure code.
-
-    Use it as: return fail(msg.SOMETHING(...))
-    """
+    """Show an error message, and return a failure code for the command to return."""
     error_user(message)
     return 1
 

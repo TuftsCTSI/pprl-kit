@@ -1,4 +1,4 @@
-"""Name the folders that the tests read, and list Python files."""
+"""The folders that the tests read, and their Python files."""
 
 from pathlib import Path
 

@@ -1,11 +1,10 @@
-"""Test the guides.
+"""Test the guides against the code.
 
-Each participant follows one guide, which pprl invite renders from templates,
-whatever roles they hold. So every command, file and folder that a guide
-names is checked here against the code. Each command must be one that the
-reader's roles can run, in the order they run them. Each file must have the
-name that pprl reads or writes it by. The guides are written during the
-test, for the example project and for each way that it may combine roles.
+pprl invite writes one guide for each participant, from templates, whatever roles they
+have. Each command that a guide names must be one that its reader's roles can run, in
+the order that they run them. Each file must have the name that pprl reads or writes it
+by. The tests write the guides for the example project, and for each way that it may
+combine roles.
 """
 
 import re
@@ -71,16 +70,15 @@ from pprl_kit.cli import PROJECT_COMMANDS
 from tests.helpers.paths import EXAMPLES, SOURCE_ROOT
 from tests.helpers.project import as_linkage_report
 
-# When the guides are generated
+# When the guides are generated.
 GENERATED = datetime.fromisoformat("2026-11-16T08:30:00-05:00")
-# The most pages a guide may fill, the process diagram included.
+# The most pages that a guide may have, with the process diagram.
 MAX_PAGES = 4
-# Commands that every pprl role may run.
+# The commands that every role may run.
 EVERY_ROLE = {"init", "inspect", "destroy"}
-# Each way that the example project's roles are combined, for which pprl
-# writes guides: what each participant who holds several holds. Each takes the
-# name and email address of the first entry of `people` whose role or site
-# they hold, in place of every such entry.
+# Each way that the example project's roles are combined: the roles or site of each
+# participant who has several. They take the name and email address of the first entry
+# of `people` for one of these, and replace every such entry.
 COMBINATIONS: dict[str, list[dict]] = {
     "separate": [],
     "merge and recipient": [{"role": ["merge", "recipient"]}],
@@ -95,8 +93,8 @@ COMBINATIONS: dict[str, list[dict]] = {
         {"role": ["link", "merge"]},
     ],
 }
-# Each project that the tests write guides for, by name: its output, and how
-# its roles are combined (a key of COMBINATIONS).
+# Each project that the tests write guides for, by name: its output, and its combination
+# in COMBINATIONS.
 PROJECTS: dict[str, tuple[str, str]] = {
     **{name: (MERGED_DATASET, name) for name in COMBINATIONS},
     "linkage report": (LINKAGE_REPORT, "separate"),
@@ -104,36 +102,36 @@ PROJECTS: dict[str, tuple[str, str]] = {
 }
 _FILE_LIKE = re.compile(r"/|\.(csv|pprl|pdf|txt|log|yml|md)\b")
 WALKTHROUGH = SOURCE_ROOT / "docs" / "walkthrough.md"
-# The line under each walkthrough step's heading that names the guide steps
-# it follows, such as "> **Guide:** site guide, step D; coordinator guide,
-# step F.", and each guide it names, with its steps' letters
+# The line under each walkthrough step's heading that names the guide steps it follows,
+# such as "> **Guide:** site guide, step D; coordinator guide, step F.", and each guide
+# that it names, with its steps' letters.
 _CITED = re.compile(r"^> \*\*Guide:\*\* (.+)\.$", re.MULTILINE)
 _CITED_GUIDE = re.compile(r"^(\w+) guide, steps? (.+)$")
-# A walkthrough step's pprl commands, without their arguments
+# A walkthrough step's pprl commands, without their arguments.
 _WALKTHROUGH_COMMAND = re.compile(r"^(pprl \w+)", re.MULTILINE)
-# A guide's mention of a step or two by letter, such as "step G",
-# "steps B to D" or "steps N and O"
+# A guide's mention of a step or two by letter, such as "step G", "steps B to D" or
+# "steps N and O".
 _STEP_CITED = re.compile(r"\bsteps? ([A-Z])\b(?: (to|and) ([A-Z])\b)?")
-# A step letter or number written into a template, in a heading or after "step"
+# A step letter or number written into a template, in a heading or after "step".
 _STEP_WRITTEN = re.compile(
     r"#step\[\w|\bsteps? (?:\$step_\w+ (?:to|and) )?(?:[A-Z]\b|\d)"
 )
-# A guide step's heading: its letter, and the process steps it holds, such
-# as "(PPRL steps 4 and 5)", if any
+# A guide step's heading: its letter, and its process steps, if any, such as "(PPRL
+# steps 4 and 5)".
 _HEADING = re.compile(
     r"^== #step\[([A-Z])\.\][^\n]*?(?: #pprl-step\[\(PPRL steps? ([^)]+)\)\])?$",
     re.MULTILINE,
 )
-# A Typst string, and a guide's call that shows code: commands (cmd, on lines
-# of their own, or ic, in a sentence), a file or folder, or a column or value
+# A Typst string, and a guide's call that shows code: commands (cmd, on lines of their
+# own, or ic, in a sentence), a file or folder, or a column or value.
 _STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _SHOWN = re.compile(r'#(cmd|ic|file|code)\(((?:"(?:[^"\\]|\\.)*"(?:, )?)+)\)')
 _KINDS = {"cmd": "command", "ic": "command", "file": "file", "code": None}
-# Where a guide's text ends on the right: a US letter page, less its margin
+# Where a guide's text ends on the right: a US letter page, less its margin.
 RIGHT_MARGIN = 8.5 * 72 - 0.75 * 72
-# The parts of a page drawn as SVG that place glyphs: the start or end of a
-# group, which may move what it holds, and the use of a glyph at a point. A
-# group may also be empty, closed in its own tag.
+# The parts of a page drawn as SVG that place glyphs: the start or end of a group, which
+# may move what is in it, and the use of a glyph at a point. A group may also be empty,
+# closed in its own tag.
 _SVG_TAG = re.compile(r'<g(?: transform="(\w+)\(([^)]*)\)")?[^>]*>|</g>|<use [^>]*>')
 _SVG_X = re.compile(r' x="([-\d.]+)"')
 
@@ -151,7 +149,7 @@ def _transform(kind: str, numbers: str) -> tuple[float, ...]:
 
 
 def _glyph_starts(svg: str) -> list[float]:
-    """List where each glyph that a page draws as SVG starts, from the left."""
+    """List where each glyph starts, from the left, on a page drawn as SVG."""
     stack = [(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)]
     starts = []
     for tag in _SVG_TAG.finditer(svg):
@@ -196,7 +194,7 @@ def _unescaped(text: str) -> str:
 
 
 def _guide_steps(page: str) -> dict[str, str]:
-    """Split a rendered guide into its steps, keyed by letter."""
+    """Split a rendered guide into its steps, by letter."""
     found = re.findall(
         r"^== #step\[([A-Z])\.\](.*?)(?=^== |^#generated-by)",
         page,
@@ -206,7 +204,7 @@ def _guide_steps(page: str) -> dict[str, str]:
 
 
 def _code(page: str) -> list[tuple[str | None, str]]:
-    """List every piece of code a guide shows, as its kind and its text.
+    """List every piece of code that a guide shows, as its kind and its text.
 
     The kind is "command", "file", or None for a column or value.
     """
@@ -218,7 +216,7 @@ def _code(page: str) -> list[tuple[str | None, str]]:
 
 
 def _holds(entry: dict, holding: dict) -> bool:
-    """Tell whether an entry of `people` holds a role or the site of ``holding``."""
+    """Tell whether an entry of `people` has a role, or the site, of ``holding``."""
     site = entry.get("site")
     return (site is not None and site == holding.get("site")) or entry.get(
         "role"
@@ -226,7 +224,7 @@ def _holds(entry: dict, holding: dict) -> bool:
 
 
 def combined(project: dict, combination: str) -> dict:
-    """Return ``project`` with its roles combined as COMBINATIONS gives."""
+    """Return ``project`` with its roles combined as in COMBINATIONS."""
     people = list(project["people"])
     for holding in COMBINATIONS[combination]:
         taken = [entry for entry in people if _holds(entry, holding)]
@@ -240,7 +238,7 @@ def combined(project: dict, combination: str) -> dict:
 
 
 def _project(name: str) -> dict:
-    """Return the example project as PROJECTS gives it: its output and its roles."""
+    """Return the example project with its output and its roles as in PROJECTS."""
     output, combination = PROJECTS[name]
     example = read_config(EXAMPLES / PROJECT_FILE)
     if output == LINKAGE_REPORT:
@@ -258,7 +256,7 @@ def _people(combination: str) -> dict[str, Person]:
     return {person.owner: person for person in read_people(_project(combination))}
 
 
-# Every guide, as its combination and the name of its reader's files
+# Every guide, as its combination and the name of its reader's files.
 GUIDES = [(c, owner) for c in PROJECTS for owner in _people(c)]
 _IDS = [f"{c}: {owner}" for c, owner in GUIDES]
 
@@ -305,7 +303,7 @@ def _known_files(project: dict, person: Person) -> set[str]:
             *(f"{merged}/{t}.csv" for t in tables),
         }
     if Role.COORDINATOR in held:
-        # The coordinator's tables of sends name each file alone.
+        # The coordinator's tables of what to send name each file alone.
         others = [p.owner for p in invited(read_people(project))]
         known |= {
             PROJECT_FILE,
@@ -322,10 +320,9 @@ def _known_files(project: dict, person: Person) -> set[str]:
 
 
 def _pprl_problem(words: list[str], held: tuple[Role, ...]) -> str | None:
-    """Find what is wrong with the pprl command ``words`` that a guide shows.
+    """Return what is wrong with a pprl command that a guide shows, or None.
 
-    ``held`` are the roles of the guide's reader. Return None if nothing is
-    wrong.
+    ``held`` are the roles of the guide's reader.
     """
     if len(words) == 1:
         return None
@@ -342,7 +339,7 @@ def _pprl_problem(words: list[str], held: tuple[Role, ...]) -> str | None:
 
 
 def _command_problems(command: str, held: tuple[Role, ...]) -> str | None:
-    """Find what is wrong with a command a guide shows, or None."""
+    """Return what is wrong with a command that a guide shows, or None."""
     words = command.split()
     if words[0] == "pprl":
         return _pprl_problem(words, held)
@@ -355,7 +352,7 @@ def _command_problems(command: str, held: tuple[Role, ...]) -> str | None:
 
 @pytest.fixture(name="written", scope="module")
 def _written() -> dict[str, dict[str, str]]:
-    """Write every combination's guides once, keyed by its path in the workspace."""
+    """Write every combination's guides once, each by its path in the workspace."""
     return {c: guides(_project(c), RELEASE, GENERATED) for c in PROJECTS}
 
 
@@ -373,8 +370,8 @@ class TestEachProject:
     def test_one_for_each(self, written: dict, combination: str) -> None:
         """Each participant gets one guide, named as their files are.
 
-        The coordinator's is in the workspace, and each other one in the
-        outbox folder of its reader, beside their invitation.
+        The coordinator's is in the workspace. Each other one is in its reader's outbox
+        folder, beside their invitation.
         """
         people = _people(combination).values()
         expected = {guide_name(p.owner) for p in people if Role.COORDINATOR in p.held}
@@ -388,8 +385,8 @@ class TestEachProject:
     def test_sends_listed(self, written: dict, combination: str) -> None:
         """The coordinator's guide lists each other participant once in each table.
 
-        A row labels them as the diagram labels their lane, and gives their
-        email address and files.
+        A row has the label of their lane in the diagram, their email address and their
+        files.
         """
         people = read_people(_project(combination))
         [coordinator] = [p for p in people if Role.COORDINATOR in p.held]
@@ -417,7 +414,7 @@ class TestEachGuide:
         assert pdf(page, GENERATED).startswith(b"%PDF-")
 
     def test_short(self, page: str) -> None:
-        """A guide is short enough to follow every time, not read once."""
+        """A guide is short enough to follow every time, and not only read once."""
         pages = typst.compile(page.encode(), ignore_system_fonts=True, format="svg")
         count = len(pages) if isinstance(pages, list) else 1
         assert count <= MAX_PAGES, f"The guide fills {count} pages"
@@ -425,9 +422,9 @@ class TestEachGuide:
     def test_install_and_remove(self, page: str) -> None:
         """A guide installs uv and then pprl first, and removes them last.
 
-        Its first step links to uv's installation page, its second installs
-        pprl, the step before last uninstalls pprl, and the last links to
-        uv's own instructions for removing uv.
+        Its first step links to uv's installation page, and its second installs pprl.
+        The last step but one uninstalls pprl, and the last links to uv's own
+        instructions to remove uv.
         """
         steps = list(_guide_steps(page).values())
         shown = [[t for k, t in _code(s) if k == "command"] for s in steps]
@@ -438,7 +435,7 @@ class TestEachGuide:
         assert UV_UNINSTALL_URL in steps[-1]
 
     def test_steps_cited(self, page: str) -> None:
-        """Every step a guide cites by number is one of its own steps.
+        """Every step that a guide cites by letter is one of its own steps.
 
         In "steps N to M", N also comes before M.
         """
@@ -458,7 +455,7 @@ class TestEachReader:
     """Each participant's guide, checked against their roles and steps."""
 
     def test_steps_numbered(self, written: dict, combination: str, owner: str) -> None:
-        """A guide's steps are lettered from A, one for each of its reader's steps."""
+        """A guide's steps have letters from A, one for each of its reader's steps."""
         project = _project(combination)
         page = written[combination][guide_path(_people(combination)[owner])]
         letters = list(_guide_steps(page))
@@ -466,11 +463,10 @@ class TestEachReader:
         assert letters == list(string.ascii_uppercase[: len(steps)])
 
     def test_process_steps(self, written: dict, combination: str, owner: str) -> None:
-        """A guide's steps hold, in order, each process step that involves its reader.
+        """A guide's steps have, in order, each process step that involves its reader.
 
-        Each heading gives the process steps its step holds, and together
-        they are every step of the project that involves the reader, each
-        once, in order.
+        Each heading gives its step's process steps. Together they are every step of the
+        project that involves the reader, each once, in order.
         """
         project = _project(combination)
         page = written[combination][guide_path(_people(combination)[owner])]
@@ -487,21 +483,31 @@ class TestEachReader:
     ) -> None:
         """A guide never names its reader as someone to send to or receive from.
 
-        So it never tells them to send a file to themself, or to save one
-        that their own command wrote.
+        So it never tells them to send a file to themself, or to save one that their own
+        command wrote.
         """
         person = _people(combination)[owner]
         page = written[combination][guide_path(person)]
         assert person.email not in _unescaped(page)
 
+    def test_columns_for_sites_only(
+        self, written: dict, combination: str, owner: str
+    ) -> None:
+        """Only a site's guide names the patients' columns, which pprl hashes."""
+        project = _project(combination)
+        person = _people(combination)[owner]
+        shown = {text for _, text in _code(written[combination][guide_path(person)])}
+        columns = {project["patient_id"], *project["fields"]}
+        expected = columns if Role.SITE in person.held else set()
+        assert shown & columns == expected
+
     def test_guide_matches_code(
         self, written: dict, combination: str, owner: str
     ) -> None:
-        """Every command and file a guide shows matches the code.
+        """Every command and file that a guide shows matches the code.
 
-        Each command a guide shows can be run by one of its reader's roles,
-        and their commands appear in the order they run them. Each file and
-        folder is named the way pprl names it.
+        One of its reader's roles can run each command, and the commands are in the
+        order that they run them. Each file and folder has the name that pprl gives it.
         """
         project = _project(combination)
         person = _people(combination)[owner]
@@ -528,17 +534,17 @@ class TestEachReader:
 
 
 class TestGuides:
-    """What holds for the guides as a whole, and their templates."""
+    """What is true of the guides as a whole, and of their templates."""
 
     def test_walkthrough_cites_guides(self, written: dict) -> None:
-        """The walkthrough's steps are the process's, citing the guides correctly.
+        """The walkthrough has the process's steps, and cites the guides correctly.
 
-        It has one step for each step of the example project, under its
-        number. Each has a Guide line that names, for each role the step
-        involves, the guide and its step that holds the process step. Each
-        pprl command the walkthrough step runs that is a step of the project
-        is in a guide step it names. Commands outside the process, such as
-        those that make the walkthrough's synthetic data, need no guide.
+        It has one step for each step of the example project, with its number. Each has
+        a Guide line. For each role in the step, this names the guide, and its step that
+        has the process step. If the walkthrough step runs a pprl command that is a step
+        of the project, a guide step that it names has the command. Commands outside the
+        process, such as those that make the walkthrough's synthetic data, need no
+        guide.
         """
         project = _project("separate")
         people = _people("separate")
@@ -608,9 +614,8 @@ class TestGuides:
     def test_longest_contacts(self, words: str) -> None:
         """The longest names and email addresses fit within every guide's margins.
 
-        Each is shown in full, wrapped across lines where it is too long for
-        one, whether it is made of words or a single unbroken one. The first
-        person in `people` is the coordinator.
+        Each is shown in full. If it is too long for one line, it wraps, whether it is
+        made of words or is a single one.
         """
 
         def name(n: int) -> str:
@@ -638,8 +643,8 @@ class TestGuides:
     def test_longest_column_names(self) -> None:
         """Column names as long as pprl allows fit within every guide's margins.
 
-        Each is one unbroken word: the id column, a field, and a table's
-        column, which a rule keeps rows by. A site's guide shows each in full.
+        Each is one unbroken word: the id column, a field, and a table's column that a
+        rule keeps rows by. A site's guide shows each in full.
         """
         id_column, field, column = (c * LONGEST_COLUMN for c in "ifc")
         project = _project("separate")
@@ -658,7 +663,7 @@ class TestGuides:
                 assert all(name in shown for name in (id_column, field, column))
 
     def test_generated_at(self, written: dict) -> None:
-        """Every guide from one run shows the same time, in its footer only."""
+        """Every guide from one run shows the same time, and only in its footer."""
         shown = "2026-11-16 08:30:00 UTC-05:00"
         for name, page in written["separate"].items():
             text = _unescaped(page)
@@ -676,7 +681,10 @@ class TestGuides:
         assert not written, f"{template} writes step numbers: {written}"
 
     def test_no_unused_text(self) -> None:
-        """Every stored step and part is in some guide, so a dropped one goes too."""
+        """Every stored step and part is in some guide.
+
+        So one that is no longer used must be deleted.
+        """
         used = {*FIRST_STEPS, *LAST_STEPS}
         used.update(name for step in definitions() for name in step["guide"].values())
         stored = {path.stem for path in (TEMPLATES / "steps").iterdir()}

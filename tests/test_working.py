@@ -25,7 +25,7 @@ def _swapped(first: WorkingFile, second: WorkingFile) -> None:
 
 
 def _rewritten(change: Callable[[bytes], bytes]) -> Callable:
-    """Make a function that replaces a working file's bytes with ``change`` of them."""
+    """Return a function that changes a working file's bytes with ``change``."""
 
     def rewrite(file: WorkingFile, _other: WorkingFile) -> None:
         file.path.write_bytes(change(file.path.read_bytes()))
@@ -33,7 +33,7 @@ def _rewritten(change: Callable[[bytes], bytes]) -> Callable:
     return rewrite
 
 
-# Ways that a working file of two pieces of the same length can be changed.
+# Ways to change a working file of two pieces of the same length.
 CHANGES = {
     "one byte changed": _rewritten(lambda held: held[:-1] + bytes([held[-1] ^ 1])),
     "pieces in another order": _rewritten(
@@ -75,7 +75,7 @@ class TestWorkingFile:
                 list(file.blocks())
 
     def test_key_of_its_own(self, tmp_path: Path) -> None:
-        """Each run has a key of its own, so it can't read another run's files."""
+        """Each run has a key of its own, so it cannot read another run's files."""
         with working_files(tmp_path) as one, working_files(tmp_path) as other:
             files = one.new(), other.new()
             for file in files:
@@ -102,9 +102,9 @@ class _Unencrypted:
 def test_unencrypted_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, compressed: bool
 ) -> None:
-    """The tests' search of what is written would find data left unencrypted.
+    """The tests' search of what is written would find data that is not encrypted.
 
-    This holds across pieces, and when the data is compressed.
+    This is so across pieces, and if the data is compressed.
     """
     monkeypatch.setattr(_working, "AESGCM", _Unencrypted)
     with written() as found, working_files(tmp_path) as working:
@@ -123,7 +123,7 @@ class TestBuckets:
     """A table's rows, split into working files."""
 
     def test_values_kept(self, tmp_path: Path) -> None:
-        """Rows come back as they were, whatever characters their values hold."""
+        """Rows come back as they were, whatever characters are in their values."""
         rows = pd.DataFrame(
             {"id": ["1", "2", "3"], "note": ['a, "b"', "", "é\nnext line"]}
         )

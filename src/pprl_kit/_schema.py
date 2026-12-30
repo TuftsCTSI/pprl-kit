@@ -22,41 +22,27 @@ from ._shared import (
 if TYPE_CHECKING:
     from ._checks import ValidationContext
 
-# Compiled once, because preprocessing calls it for every value.
 _RE_NON_ALNUM = re.compile(r"[^A-Z0-9]")
 
-# What anyascii writes for any kind of apostrophe
+# The characters that anyascii writes for any kind of apostrophe.
 _WITHOUT_APOSTROPHES = str.maketrans("", "", "'`")
 
 
-# The field types, which decide how a field's values are prepared for hashing:
+# A field's type decides how its values are prepared for hashing:
 # - text ignores case, punctuation and word order.
-# - date must be written yyyy-mm-dd and keeps its order, so that 1990-03-04
-#   and 1990-04-03 hash differently.
-# - zip must be 5 digits, and state must be 2 letters. This way a ZIP code
-#   that lost its leading zero (2101 for 02101) is an error, rather than a
-#   different value.
+# - date keeps its order, so that 1990-03-04 and 1990-04-03 hash differently.
+# - zip and state have a fixed form, so that a ZIP code that lost its leading zero
+#   (2101 for 02101) is an error, and not a different value.
 FIELD_TYPES = ("text", "date", "zip", "state")
 
 
 def prepare_text(value: object) -> str:
-    """Prepare a text value so that word order, punctuation and case don't matter.
+    """Prepare a text value so that word order, punctuation and case do not matter.
 
-    The steps are:
-        1. anyascii  -- transliterate Unicode to ASCII
-        2. Remove each apostrophe, which joins the parts of a word
-        3. upper()   -- convert to uppercase
-        4. Replace each character that is not a letter or digit with a space
-        5. Sort the words, and join them with single spaces
-
-    After these steps, values that differ only in word order, punctuation,
-    or case become the same, and so do their hashes. Hashing itself adds a
-    space at each end of the value.
-
-    A name with an apostrophe matches the name without it (OExample), since
-    records are assumed to drop one more often than they put a space in its
-    place (O Example). A hyphen becomes a space, so that a double name
-    matches in either order.
+    An apostrophe is removed, so that O'Example matches OExample. Records are
+    assumed to drop an apostrophe more often than they replace it with a space
+    (O Example). Any other punctuation, such as a hyphen, becomes a space, so that
+    a double name matches in either order.
 
     Examples
     --------
@@ -84,9 +70,7 @@ def prepare_text(value: object) -> str:
 
 
 def prepare_date(value: str) -> str:
-    """Prepare a date value by keeping its digits, in order.
-
-    The value must be a date written yyyy-mm-dd.
+    """Prepare a date, written yyyy-mm-dd, by keeping its digits in order.
 
     Examples
     --------
@@ -105,8 +89,8 @@ PREPARERS = {
     "state": prepare_text,
 }
 
-# For each type with a fixed format, a check of whether a non-empty value has
-# that format.
+# For each type with a fixed format, a check that a value has it. The value is not
+# empty.
 FORMATS = {
     "date": is_date,
     "zip": re.compile(r"[0-9]{5}").fullmatch,
@@ -114,37 +98,22 @@ FORMATS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Fields
-#
-# A project gives each field to be hashed a type and a share, and says whether
-# a record needs a value in it to be hashed. A field's share is the part of a
-# record's bit positions that it writes, and the shares add up to 1. The
-# coordinator chooses them and writes them in project.yml in the same terms.
-# pprl bundles copies them into each site's bundle.
-# ---------------------------------------------------------------------------
-
+# A field's share is the part of a record's bit positions that the field writes.
 FIELD_KEYS = ("type", "share", "required_for_hashing")
-# The most fields a project can have. HKDF can make keys for only a few more
-# than this (see _encoding.KEY_PLACES_SKIPPED).
+# HKDF can make keys for only a few more fields than this.
 MOST_FIELDS = 50
-# How far the shares' total may be from 1, for numbers such as 0.1 that are not
-# exact in binary.
+# How far the shares' total may be from 1. Numbers such as 0.1 are not exact in
+# binary.
 SHARES_TOLERANCE = 1e-9
 
 
 def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[str]:
     """List what is wrong with ``fields``, as messages.
 
-    There are at most MOST_FIELDS of them. Each field is written as
-    ``name: {type: ..., share: ..., required_for_hashing: ...}``.
-    Its type is one of FIELD_TYPES, its share a number above 0, up to 1, and
-    whether it is required for hashing true or false. The shares add up to 1.
-    Each field has exactly ``keys``: without "share", as a site's invitation
-    gives them, there are no shares to add up. Each field names a column (see
-    is_column_name), whose settings are checked only once its name is good,
-    and no field may have a name that pprl keeps for a column of its own (see
-    is_own_column), such as study_id, which pprl hash adds beside the fields.
+    Each field must have exactly the settings ``keys``. If they include "share",
+    the shares must add up to 1. A field cannot have the name of a column that pprl
+    adds, such as study_id. If a field's name cannot name a column, its settings
+    are not checked.
 
     >>> field = {"type": "date", "share": 0.25, "required_for_hashing": False}
     >>> field_problems({"dob": field, "zip": field | {"share": 0.75}})
@@ -183,7 +152,7 @@ def field_problems(fields: object, keys: tuple[str, ...] = FIELD_KEYS) -> list[s
 
 
 def _field_problems(name: str, field: object, keys: tuple[str, ...]) -> list[str]:
-    """List what is wrong with one field, whose name names a column, as messages."""
+    """List what is wrong with one field, whose name can name a column."""
     shown_name = _wording.supplied(name)
     place = msg.PLACE_FIELD(field=shown_name)
     problems = [msg.FIELD_RESERVED(field=shown_name)] if is_own_column(name) else []
@@ -194,12 +163,12 @@ def _field_problems(name: str, field: object, keys: tuple[str, ...]) -> list[str
 
 
 def _is_share(value: object) -> TypeGuard[float]:
-    """Tell whether ``value`` is a share of a hash: a number above 0, up to 1."""
+    """Tell whether ``value`` can be a field's share."""
     return is_number(value) and 0 < value <= 1
 
 
 def _value_problems(name: str, field: dict) -> list[str]:
-    """List what is wrong with the settings that ``field`` gives, as messages."""
+    """List what is wrong with the values of the settings that ``field`` gives."""
 
     def shown(key: str) -> str:
         return _wording.supplied(_wording.shown(field[key]))
@@ -224,10 +193,9 @@ def _value_problems(name: str, field: dict) -> list[str]:
 def check_fields(
     ctx: ValidationContext, fields: object, *, shares: bool = True
 ) -> dict | None:
-    """Check the fields to hash. Return each field's type, or None.
+    """Check the fields to hash, and return each field's type.
 
-    Without ``shares``, the fields have none, as a site's invitation gives
-    them.
+    If ``shares`` is False, the fields have no shares, as in a site's invitation.
     """
     keys = FIELD_KEYS if shares else CHECKED_FIELD_KEYS
     problems = field_problems(fields, keys)
@@ -243,9 +211,8 @@ def check_id_column(
 ) -> bool:
     """Check `patient_id`, the column that holds a site's own id.
 
-    It must name a column (see is_column_name), but not one of pprl's own
-    (see is_own_column), and may not be a field. It may be named PERSON_KEY,
-    since pprl pack puts its own person_key in place of the id.
+    It cannot be a field, or have the name of a column that pprl adds. The one
+    exception is PERSON_KEY, because pprl pack replaces the id with it.
     """
     if not is_column_name(id_column):
         value = _wording.written(id_column, LONGEST_COLUMN)
@@ -267,7 +234,7 @@ def check_id_column(
 
 
 def field_types(fields: dict) -> dict:
-    """Return each field's type. ``fields`` must already be checked.
+    """Return each field's type. ``fields`` is already checked.
 
     >>> field_types({"dob": {"type": "date", "share": 1, "required_for_hashing": True}})
     {'dob': 'date'}
@@ -276,9 +243,9 @@ def field_types(fields: dict) -> dict:
 
 
 def required_fields(fields: dict) -> list[str]:
-    """List the fields that a record must have a value in to be hashed.
+    """List the fields that a record needs a value in to be hashed.
 
-    ``fields`` must already be checked.
+    ``fields`` is already checked.
 
     >>> dob = {"type": "date", "share": 1, "required_for_hashing": True}
     >>> required_fields({"dob": dob})
@@ -288,7 +255,7 @@ def required_fields(fields: dict) -> list[str]:
 
 
 def field_shares(fields: dict) -> dict:
-    """Return each field's share. ``fields`` must already be checked.
+    """Return each field's share. ``fields`` is already checked.
 
     >>> dob = {"type": "date", "share": 1, "required_for_hashing": True}
     >>> field_shares({"dob": dob})

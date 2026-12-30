@@ -1,7 +1,7 @@
 """Test that the hash scheme is behind one interface.
 
-Hashing and linking run here with another scheme in its place, which has its
-own setting, its own keys and its own scores.
+Hashing and linking run here with another scheme in its place, which has its own
+setting, keys and scores.
 """
 
 import hashlib
@@ -68,9 +68,8 @@ def _similar_pairs(rows0: np.ndarray, rows1: np.ndarray, threshold: float) -> tu
     return scores[found], *(places.astype(np.uintc) for places in found)
 
 
-# Two records score 1 if all their fields agree, and 0 otherwise. Anything
-# else that hash and link use from _encoding is missing here, so that using
-# it fails.
+# Two records score 1 if all their fields agree, and 0 otherwise. If hash and link use
+# anything else from _encoding, it is missing here, so they fail.
 WHOLE_RECORD = SimpleNamespace(
     check_settings=_check_settings,
     settle=lambda fields, config: (config["digest_bytes"], *fields),
@@ -100,8 +99,8 @@ def _hash_site(folder: Path, site: str, hashing: dict) -> int:
 def test_another_scheme(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Hash and link work with another scheme behind the same interface.
 
-    The scheme checks and uses its own setting, and link links the records
-    that it scores alike, with a linkage summary.
+    The scheme checks and uses its own setting. Link links the records that it scores
+    alike, with a linkage summary.
     """
     for name, module in list(sys.modules.items()):
         ours = name.startswith(("pprl_kit.", "tests.helpers."))

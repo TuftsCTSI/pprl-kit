@@ -1,7 +1,7 @@
-"""Test that names included in paths yield suitable paths.
+"""Test that names that become part of a path give suitable paths.
 
-Every setting whose names become part of a path is in SETTINGS, and is run
-with every name in BAD_NAMES. A new setting needs only its own entry.
+Every setting with such names is in SETTINGS, and is run with every name in BAD_NAMES. A
+new setting needs only its own entry.
 """
 
 from dataclasses import dataclass
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from pprl_kit._wording import Message
 
-# Names that can't all be used, by what is wrong with them, and what pprl says.
+# Names that cannot all be used, by what is wrong with them, and what pprl says.
 BAD_NAMES: dict[str, tuple[list, Message]] = {
     "space": (["a b"], msg.NAMES_BAD_CHARACTERS),
     "dot": (["a.b"], msg.NAMES_BAD_CHARACTERS),
@@ -49,8 +49,8 @@ BAD_NAMES: dict[str, tuple[list, Message]] = {
 class Setting:
     """A setting whose names become part of a path.
 
-    ``what`` is what the names are of. ``command`` reads the setting from
-    ``file``, whose contents ``contents`` makes from the names.
+    ``what`` is what the names are of. ``command`` reads the setting from ``file``, and
+    ``contents`` makes that file's contents from the names.
     """
 
     what: str
@@ -61,9 +61,9 @@ class Setting:
     def run(self, folder: Path, names: list) -> tuple[int, str, list[str]]:
         """Run the command with ``names``, in the coordinator's folder.
 
-        pprl invite runs in a new folder, and a tool in a new coordinator's
-        workspace. Return the exit code, what was shown, and the files that
-        were made, other than the log.
+        pprl invite runs in a new folder, and a tool in a new coordinator's workspace.
+        Return the exit code, what was shown, and the files that were made, except the
+        log.
         """
         folder.mkdir(parents=True, exist_ok=True)
         contents = self.contents(names)
@@ -105,7 +105,7 @@ SETTINGS = {
 
 @pytest.mark.parametrize("setting", SETTINGS.values(), ids=SETTINGS)
 class TestNamesInPaths:
-    """Test every setting whose names become part of a path."""
+    """Every setting whose names become part of a path."""
 
     @pytest.mark.parametrize(("names", "message"), BAD_NAMES.values(), ids=BAD_NAMES)
     def test_refused(
@@ -118,7 +118,7 @@ class TestNamesInPaths:
         assert made == []
 
     def test_role_names(self, tmp_path: Path, setting: Setting) -> None:
-        """No site may have a role's name, in any case. A table may."""
+        """No site may have a role's name, in upper or lower case. A table may."""
         rc, output, made = setting.run(tmp_path, ["good", "Merge"])
         assert (rc == 0) == (setting.what == TABLE), output
         assert bool(made) == (rc == 0)
