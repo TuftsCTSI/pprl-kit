@@ -1,43 +1,48 @@
-"""Lock the bundles, hashes, linkage files, tables and merged dataset to their readers.
+"""Lock each file to the one role that may read it, and make the person keys.
 
-The coordinator's ``pprl invite`` makes an Ed25519 signing key, and puts its
-public half in every invitation. Every other participant's ``pprl init``
-makes a key pair for each of their roles, from their invitation, before any
-bundle is written, and keeps the coordinator's public signing key beside
-each private key. The merge agent's key pair also holds a signing key of
-its own.
-``pprl bundles`` locks each whole bundle, settings and keys alike, to its
-owner's public key, and signs it with the coordinator's signing key (see
-``lock_bundle``). It keeps no copy of the secret that the sites' bundles
-hold. Every role's command checks the signature of its own bundle, and only
-then opens it with its private key (see ``open_bundle``). ``pprl hash``
-locks the hash file to the link agent's public key from the site's bundle,
-and ``pprl pack`` the tables file to the merge agent's. ``pprl link``
-unlocks the hash files with the link agent's private key, and locks each
-site's linkage file to that site's public key, from the link agent's bundle.
-``pprl pack`` unlocks the linkage file with the site's private key. ``pprl
-merge`` unlocks the tables files with the merge agent's private key, locks
-the merged dataset file to the recipient's public key, from the merge
-agent's bundle, and signs it with the merge agent's signing key. ``pprl
-unpack`` checks the signature with the merge agent's public signing key,
-from the recipient's bundle, and only then unlocks the file with the
-recipient's private key. So every file that anyone sends after the
-invitations opens only for the one role it is meant for.
+Who can open what
+-----------------
 
-Locking uses HPKE (RFC 9180) in its base mode, with the hybrid KEM
-ML-KEM-768 + X25519 (X-Wing), HKDF-SHA256 and AES-256-GCM. A file locked
-today stays locked against a quantum computer later, so long as ML-KEM-768
-holds, and against any computer, so long as X25519 holds. A public key is
-the ML-KEM-768 public key (1184 bytes) followed by the X25519 public key (32
-bytes), as X-Wing lays them out. A private key is the ML-KEM-768 seed (64
-bytes) followed by the X25519 private key (32 bytes).
+The coordinator's ``pprl invite`` makes a signing key. Its public half is in every
+invitation. ``pprl init`` makes a key pair for each role of every other participant,
+before any bundle is written. It keeps the coordinator's public signing key beside each
+private key. The merge agent also gets a signing key.
 
-Each key file and bundle is a pprl file with a JSON member, ``key``, which
-holds bytes written in hexadecimal. A key pair belongs to no bundle set, so a
-later set of bundles can use the same keys. Each role has a private key file
-of its own, named for the role. A participant's public key file is named
-for the participant, and holds the public key of each of their roles, by
-role:
+    file       written by  locked to                    signed by
+    bundle     bundles     each role of its owner       the coordinator
+    hashes     hash        the link agent
+    linkage    link        the site that it is for
+    tables     pack        the merge agent
+    merged     merge       the recipient                the merge agent
+
+So each of these files opens only for the one role that it is for. Each part of a bundle
+is for one role. A signature is checked before anything is opened.
+
+The signatures are needed because anyone with a public key can lock a file to it. The
+link agent, for example, holds every site's public key, and could lock a bundle to a
+site with a secret and agents' keys of their own. The signature shows that the
+coordinator made the bundle, or that the merge agent made the merged dataset file. Hash,
+linkage and tables files have no signature, so they do not show who made them.
+
+The encryption
+--------------
+
+Files are locked with HPKE (RFC 9180) in its base mode, with the hybrid KEM ML-KEM-768 +
+X25519 (X-Wing), HKDF-SHA256 and AES-256-GCM. A file locked today stays locked against a
+quantum computer later, so long as ML-KEM-768 holds, and against any computer, so long
+as X25519 holds. Signatures are Ed25519.
+
+A public key is the ML-KEM-768 public key (1184 bytes) and then the X25519 public key
+(32 bytes), as X-Wing lays them out. A private key is the ML-KEM-768 seed (64 bytes) and
+then the X25519 private key (32 bytes).
+
+Key files and bundles
+---------------------
+
+Each one has a JSON member, ``key``, with its bytes in hexadecimal. A key pair belongs
+to no bundle set, so a later set of bundles can use the same keys. Each role has a
+private key file of its own. A participant has one public key file, with a public key
+for each role. In these examples, the merge agent is also the recipient:
 
     private_key   coordinator.private_key.pprl
                                             {"signing": "..."}
@@ -56,94 +61,88 @@ role:
                                                         "recipient": "..."},
                                              "signature": "..."}
 
-``coordinator`` is the coordinator's public signing key, as the
-participant's invitation gave it. The last public key file is that of a
-merge agent who is also the recipient. ``role_key`` takes one role's key
-from a public key file, as a file of its own.
+``coordinator`` is the coordinator's public signing key, from the invitation.
 
-A bundle has a part for each role of its participant. Its ``locked`` holds
-each part's HPKE seal, by role, locked to that role's public key. Each part
-is sealed as if a different person held the role, so one role's private key
-opens its own part and no other. A part's seal holds its contents, as JSON:
-the ``settings`` (see _coordinator_files) and, once opened, a ``key`` member
-of its own:
+A bundle's ``locked`` has a part for each role of its owner. Each part is an HPKE seal,
+locked to that role's public key as if a different person had the role. So one role's
+private key opens its own part and no other. A part holds the role's ``settings``, and
+for these roles a ``key``:
 
     site_a        {"secret": "...", "link": "...", "merge": "..."}
     link          {"site_a": "...", "site_b": "..."}
     merge         {"public": "..."}
     recipient     {"signing": "..."}
 
-A site's holds the project's secret and both agents' public keys. The link
-agent's holds each site's public key, the merge agent's the recipient's
-public key, and the recipient's the merge agent's public signing key. Each
-seal's ``info`` binds it to its role, and to the project, bundle set and
-site in the bundle's header, so it cannot be passed off as another role's
-part, or another project's, bundle set's or site's bundle. Anyone with a
-role's public key could lock a bundle to it, with a secret and agents' keys
-of their own, and the link agent holds every site's. The ``signature``,
-described below, shows that the coordinator made the bundle.
+A site gets the project's secret and both agents' public keys. ``pprl bundles`` keeps no
+copy of the secret. The link agent gets each site's public key, the merge agent the
+recipient's, and the recipient the merge agent's public signing key.
 
-A hash file that ``pprl hash`` writes, ``site_a.hashes.pprl``, is locked to
-the link agent's public key, a linkage file, ``site_a.linkage.pprl``, to its
-site's, a tables file, ``site_a.tables.pprl``, to the merge agent's, and the
-merged dataset file, ``merged.pprl``, to the recipient's. They are too large
-to lock the same way as a bundle. Each one's ``sealed key`` member,
-{"locked": "..."}, holds an HPKE seal, with the same suite, of a random file
-key and each table's rows and columns. No table's name can contain a space,
-so none can clash with this member's. The ``info`` binds the seal to the kind of
-file, and to the project, bundle set, site, inputs and table names in the
-file's header. So no locked file can be passed off as one of another kind. A
-hash file's one table is its hashes, and a linkage file's its linkage. Each
-table follows as a locked member: its CSV, compressed with zlib, then
-encrypted with AES-256-GCM under the file key, CHUNK bytes at a time. Each
-chunk's nonce is the member's place in the file (4 bytes), the chunk's place
-in the member (7 bytes) and whether it is the last chunk (1 byte). So a
-chunk that is changed, moved, dropped or added, or a member that is cut
-short or moved, does not decrypt. Anyone with a public key can lock a file
-to it, so a table that decompresses to far more than its encrypted size
-could fill the disk. Unlocking stops once a table grows past a ceiling (see
-``_MAX_RATIO``).
+Each seal is bound, by its ``info``, to its role, project, bundle set and site. So it
+cannot be passed off as another role's part, or as a part of another project's, bundle
+set's or site's bundle. The bundle's signature covers its project, bundle set, site and
+every part at once, so no part can be dropped, added or swapped.
 
-The ``key`` member of a bundle, and the ``sealed key`` member of a merged
-dataset file, also hold a ``signature``: an Ed25519 signature of pprl's own
-label, the seal's ``info`` and the seal (see ``_signed``). A bundle's covers
-every part's seal at once, with the bundle's header in place of a seal's
-``info``, so no part can be dropped, added or swapped. The coordinator signs
-the bundles, and the merge agent the merged dataset file. For that file, the
-lock shows that only the recipient can open it, but anyone with the
-recipient's public key could lock a file to it. The signature shows that the
-merge agent made the file. Since the seal holds the file key, under which
-every chunk is encrypted, no table can be changed without making a new seal,
-which the signature does not cover.
+Hash, linkage, tables and merged dataset files
+----------------------------------------------
 
-``pprl link`` gives each group of linked records a random group id, and
-each record it leaves unlinked one of its own (see ``group_ids``).
-``pprl pack`` turns each group id into a person key (see ``person_key``):
-an HMAC-SHA256 of the group id, under a key derived from the secret with
-HKDF-SHA256 (see ``rekeying_key``). The key's label is pprl's own, distinct
-from every other use of the secret, and the key is bound to the project and
-bundle set. Linked records at different sites share a group id, so they get
-the same person key. A patient who was not hashed gets a random group id
-from ``pprl hash``, which never leaves the site.
+These are too large to lock as a bundle is. A random file key encrypts the tables, and
+HPKE seals the file key, with each table's rows and columns, in the member
+``sealed key``. No table's name can contain a space, so none can clash with this
+member's.
 
-So separate link and merge agents hold no key that joins their data, even
-if they work together. The link agent knows the group id of every hash, and
-the merge agent the person key of every row, but only the secret turns one
-into the other, and only the sites hold it. The same is true of the patients
-who were not hashed: from a site's numbers of hashes and person keys, the
-two agents could count them, but the keys don't show which they are. What
-the agents could still compare is the sites where each group and each
-person key has records. A combination of sites that few people share
-narrows the match, and one that a single person has gives it away. The
-values in the tables could narrow it further.
+The seal is bound, by its ``info``, to the kind of file, project, bundle set, site,
+inputs and table names. So no locked file can be passed off as one of another kind, or
+as that of another project, bundle set or site.
 
-One person who is both agents holds no such key either, but would hold the
-hashes and the tables together if both were in the workspace at once. They
-never are: ``pprl link`` deletes the hash files and the link
-agent's private key once it has linked, a site can't pack its tables until
-its linkage file arrives, and ``pprl merge`` refuses to run while a hash
-file or that key is in the workspace. pprl can't tell whether a copy was
-kept elsewhere.
+A table's member is its CSV, compressed with zlib and then encrypted with AES-256-GCM,
+CHUNK bytes at a time. A chunk's nonce holds the member's place in the file (4 bytes),
+the chunk's place in the member (7 bytes), and whether the chunk is the last (1 byte).
+So a chunk that is changed, moved, dropped or added does not decrypt, nor does a member
+that is cut short or moved.
+
+A merged dataset file's signature covers the seal and its ``info``. The seal holds the
+file key, so no table can be changed without a new seal, which the signature does not
+cover.
+
+A small file could hold a table that decompresses to fill the disk. So unlocking stops
+once a table grows past a limit.
+
+Group ids and person keys
+-------------------------
+
+``pprl link`` gives each group of linked records a random group id, and each record that
+it leaves unlinked one of its own. ``pprl hash`` gives a random group id to each patient
+who was not hashed, and it never leaves the site. ``pprl pack`` turns each group id into
+a person key: its HMAC-SHA256, under a key derived from the secret. Linked records at
+different sites have the same group id, so they get the same person key.
+
+Hashing and person keys use separate keys. Each is derived from the project's one secret
+with HKDF-SHA256, under a label of its own, and one key does not reveal the other. The
+key for person keys is also bound to the project and the bundle set.
+
+What the agents can learn
+-------------------------
+
+Separate link and merge agents hold no key that joins their data, even if they work
+together. The link agent knows the group id of every hash, and the merge agent knows the
+person key of every row. Only the secret turns one into the other, and only the sites
+hold it. The same is true of the patients who were not hashed. From a site's numbers of
+hashes and person keys, the two agents could count those patients, but the keys do not
+show which they are.
+
+The agents could still compare the sites where each group and each person key has
+records. A combination of sites that few people share narrows the match, and one that a
+single person has gives it away. The values in the tables could narrow it further.
+
+One person who is both agents holds no such key either, but would hold the hashes and
+the tables together if both were in the workspace at once. Three things prevent that:
+
+1. ``pprl link`` deletes the hash files and the link agent's private key once it has
+   linked.
+2. A site cannot pack its tables until its linkage file arrives.
+3. ``pprl merge`` refuses to run while a hash file or that key is in the workspace.
+
+pprl cannot tell whether a copy was kept elsewhere.
 """
 
 import contextlib
@@ -211,49 +210,40 @@ if TYPE_CHECKING:
     from ._working import WorkingFile
 
 _SUITE = Suite(KEM.MLKEM768_X25519, KDF.HKDF_SHA256, AEAD.AES_256_GCM)
-# The lengths, in bytes, of the ML-KEM-768 public key and seed that come
-# first in a public key and a private key.
+# The lengths, in bytes, of the ML-KEM-768 parts, which come first in a key.
 _MLKEM_PUBLIC = 1184
 _MLKEM_SEED = 64
-# The label of what a bundle's signature is bound to, and of each of its
-# parts' seal's ``info``.
+# The labels of what a bundle's signature, and the seal of each part, are bound to.
 _BUNDLE_INFO = b"pprl bundle 2 "
 _PART_INFO = b"pprl bundle part 1 "
-# The agent that each kind of file a site locks is for.
+# The agent who opens each kind of file that a site sends.
 AGENT_OF = {"hashes": Role.LINK, "tables": Role.MERGE}
-# The labels of locked files' ``info``, by kind.
+# The label of the ``info`` of each kind of locked file.
 _LOCKED_INFO = {
     "hashes": b"pprl hashes 1 ",
     "linkage": b"pprl linkage 1 ",
     "tables": b"pprl tables 1 ",
     "merged": b"pprl merged 1 ",
 }
-# The label of what is signed. The seal's ``info`` that follows it begins with
-# the label of the kind of file.
+# The label of what is signed. The ``info`` after it starts with a label of its own.
 _SIGNED_INFO = b"pprl signature 1 "
 _REKEY_INFO = b"pprl rekey 1 "
-# The length of a group id, in bytes: 128 random bits.
-_GROUP_ID_BYTES = 16
-# How many bytes of a compressed table each chunk encrypts. Every chunk but
-# a member's last is this long.
+_GROUP_ID_BYTES = 16  # 128 random bits
+# How many bytes of a compressed table each chunk encrypts. The last can be shorter.
 CHUNK = BLOCK
-# The bytes that AES-256-GCM adds to each chunk.
-_TAG = 16
-# The length of an AES-256 key, in bytes.
-_KEY_LENGTH = 32
-# How far a locked table may grow when it is decompressed: at most this many
-# times the encrypted bytes read so far, plus the headroom. Every table pprl
-# locks has a column of random ids, so its CSV never compresses this well.
+_TAG = 16  # The bytes that AES-256-GCM adds to each chunk
+_KEY_LENGTH = 32  # The bytes of an AES-256 key
+# A table may decompress to at most this many times the encrypted bytes read so far,
+# plus the headroom. Every table that pprl locks has a column of random ids, so its CSV
+# never compresses this well.
 _MAX_RATIO = 100
 _HEADROOM = 1 << 30
 
 
 def write_signing_key(path: Path | str, provenance: dict) -> str:
-    """Write the coordinator's new private key file at ``path``.
+    """Write the coordinator's private key file, and return its public signing key.
 
-    It holds an Ed25519 signing key, and no key to unlock with: nothing is
-    locked to the coordinator. ``provenance`` is as ``write_key_pair`` takes
-    it. Return the key's public half, in hexadecimal, for the invitations.
+    It holds no key to unlock with, because nothing is locked to the coordinator.
     """
     key = Ed25519PrivateKey.generate()
     signing = key.private_bytes_raw().hex()
@@ -270,16 +260,12 @@ def write_key_pairs(
     *,
     coordinator: str,
 ) -> None:
-    """Write a new key pair for each role. Either every file is written, or none.
+    """Write a new key pair for each role. Write every file, or none.
 
-    ``private_paths`` gives where each role's private key goes, by role, and
-    ``public_path`` where the one public key file goes, which holds every
-    role's public key. ``provenance`` gives the project, bundle set and
-    site, under the keys project, bundle_set and site. ``coordinator`` is
-    the coordinator's public signing key, in hexadecimal, from the
-    invitation. Each private key file keeps it, to check the bundle's
-    signature with. The merge agent's pair also holds an Ed25519 signing
-    key.
+    ``private_paths`` has a path for each role's private key. The one file at
+    ``public_path`` holds every role's public key. ``coordinator`` is the coordinator's
+    public signing key, from the invitation. Each private key file keeps it, to check
+    the bundle's signature.
     """
     privates, publics = {}, {}
     for role in private_paths:
@@ -306,11 +292,9 @@ def write_key_pairs(
 
 
 def role_key(public_file: PprlFile, role: str) -> PprlFile:
-    """Return ``role``'s public key, from a participant's ``public_file``.
+    """Return ``role``'s public key as a public key file of its own.
 
-    The key is returned as a public key file of its own, which every other
-    function here takes. Raise PprlFileError if the file holds no key for
-    the role.
+    Raise PprlFileError if a participant's ``public_file`` has no key for the role.
     """
     keys = public_file.members.get(Member.KEY)
     if not isinstance(keys, dict) or not isinstance(keys.get(str(role)), dict):
@@ -326,20 +310,17 @@ def role_key(public_file: PprlFile, role: str) -> PprlFile:
 
 
 def _raw(public_key: X25519PublicKey | Ed25519PublicKey) -> bytes:
-    """Return the raw bytes of ``public_key``."""
+    """Return the bytes of ``public_key``."""
     return public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
 def _public_bytes(mlkem_key: MLKEM768PrivateKey, x25519_key: X25519PrivateKey) -> bytes:
-    """Return the public key of the private key's two parts, as a key file holds it."""
+    """Return the public key of a private key's two parts, as a key file holds it."""
     return mlkem_key.public_key().public_bytes_raw() + _raw(x25519_key.public_key())
 
 
 def _private_parts(data: bytes) -> tuple[MLKEM768PrivateKey, X25519PrivateKey]:
-    """Return the two parts of the private key ``data``, as a key file holds it.
-
-    Raise ValueError if it is not a private key.
-    """
+    """Return the two parts of a private key, or raise ValueError if it is not one."""
     return (
         MLKEM768PrivateKey.from_seed_bytes(data[:_MLKEM_SEED]),
         X25519PrivateKey.from_private_bytes(data[_MLKEM_SEED:]),
@@ -347,29 +328,22 @@ def _private_parts(data: bytes) -> tuple[MLKEM768PrivateKey, X25519PrivateKey]:
 
 
 def _private_key(data: bytes) -> MLKEM768X25519PrivateKey:
-    """Return the private key ``data``, as a key file holds it, to unlock with.
-
-    Raise ValueError if it is not a private key.
-    """
+    """Return the key to unlock with, or raise ValueError if ``data`` is not one."""
     return MLKEM768X25519PrivateKey(*_private_parts(data))
 
 
 def _public_key(data: bytes) -> MLKEM768X25519PublicKey:
-    """Return the public key ``data``, as a key file holds it, to lock to.
-
-    Raise ValueError if it is not a public key.
-    """
+    """Return the key to lock to, or raise ValueError if ``data`` is not one."""
     return MLKEM768X25519PublicKey(
         MLKEM768PublicKey.from_public_bytes(data[:_MLKEM_PUBLIC]),
         X25519PublicKey.from_public_bytes(data[_MLKEM_PUBLIC:]),
     )
 
 
-def _value(pprl_file: PprlFile, name: str, member: str = Member.KEY) -> bytes:
-    """Return the bytes stored under ``name`` in the ``member`` of ``pprl_file``.
+def _stored_bytes(pprl_file: PprlFile, name: str, member: str = Member.KEY) -> bytes:
+    """Return the bytes that ``member`` holds, in hexadecimal, under ``name``.
 
-    The member is the ``key`` member by default. Raise PprlFileError if there
-    are none.
+    Raise PprlFileError if there are none.
     """
     try:
         return bytes.fromhex(pprl_file.members[member][name])
@@ -382,21 +356,13 @@ def _damaged(pprl_file: PprlFile) -> PprlFileError:
 
 
 def _bundle_info(header: dict) -> bytes:
-    """Return the bytes that a bundle's signature is bound to, besides its seals.
-
-    They hold pprl's own label, and the project, bundle set and site from
-    the bundle's header.
-    """
+    """Return what a bundle's signature is bound to, besides its seals."""
     fields = {key: header[key] for key in ("project", "bundle_set", "site")}
     return _BUNDLE_INFO + json.dumps(fields, sort_keys=True).encode("utf-8")
 
 
 def _part_info(header: dict, role: str) -> bytes:
-    """Return the HPKE ``info`` bytes that the seal of ``role``'s part is bound to.
-
-    They hold pprl's own label, the role, and the project, bundle set and
-    site from the bundle's header.
-    """
+    """Return the HPKE ``info`` that the seal of ``role``'s part is bound to."""
     fields = {key: header[key] for key in ("project", "bundle_set", "site")}
     fields["role"] = str(role)
     return _PART_INFO + json.dumps(fields, sort_keys=True).encode("utf-8")
@@ -405,8 +371,7 @@ def _part_info(header: dict, role: str) -> bytes:
 def _parts_data(parts: object) -> bytes:
     """Return the bytes of a bundle's seals that its signature covers.
 
-    ``parts`` gives each role's seal, in hexadecimal, as the bundle holds
-    them. They are written as JSON, with the roles in order.
+    The order of ``parts`` does not change them.
 
     >>> _parts_data({"recipient": "02", "merge": "01"})
     b'{"merge": "01", "recipient": "02"}'
@@ -417,34 +382,33 @@ def _parts_data(parts: object) -> bytes:
 def public_key(public_file: PprlFile) -> str:
     """Return the public key in ``public_file``, in hexadecimal.
 
-    Raise PprlFileError if the file holds no key that can be locked to.
+    Raise PprlFileError if it cannot be locked to.
     """
     check_public_key(public_file)
-    return _value(public_file, "public").hex()
+    return _stored_bytes(public_file, "public").hex()
 
 
 def fingerprint(key_file: PprlFile) -> str:
     """Return the SHA-256 of a role's public key, in hexadecimal.
 
-    ``key_file`` is the role's private key file or its public key file. The
-    fingerprint names the workspace whose ``pprl init`` made the key pair,
-    and reveals nothing about the private key. Raise PprlFileError if the
-    file holds no key.
+    It is the same for the role's private key file and its public key file, and reveals
+    nothing about the private key. It names the workspace whose ``pprl init`` made the
+    key pair. Raise PprlFileError if the file holds no key.
     """
     if key_file.header["kind"] == "private_key":
         try:
-            public = _public_bytes(*_private_parts(_value(key_file, "private")))
+            public = _public_bytes(*_private_parts(_stored_bytes(key_file, "private")))
         except ValueError:
             raise _damaged(key_file) from None
     else:
-        public = _value(key_file, "public")
+        public = _stored_bytes(key_file, "public")
     return hashlib.sha256(public).hexdigest()
 
 
 def signing_key(public_file: PprlFile) -> str:
-    """Return the signing key in the merge agent's ``public_file``, in hexadecimal.
+    """Return the merge agent's public signing key, in hexadecimal.
 
-    Raise PprlFileError if the file holds no public signing key.
+    Raise PprlFileError if ``public_file`` does not hold one.
     """
     try:
         value = bytes.fromhex(public_file.members[Member.KEY]["signing"])
@@ -485,14 +449,10 @@ def lock_bundle(
 ) -> dict:
     """Lock each part of a bundle to its role's public key, and sign them all.
 
-    ``parts`` gives, by role, the part's contents and the public key file to
-    lock it to. The contents are the part's members, as ``open_bundle``
-    gives them: its ``settings``, and any ``key``. ``provenance`` is the
-    project, bundle set and site of the bundle. ``signing_file`` is the
-    coordinator's private key file, whose signing key signs the bundle as a
-    whole. Return the bundle's ``key`` member, as it is written. Raise
-    PprlFileError if a key file holds no usable public key, or
-    ``signing_file`` no usable signing key.
+    ``parts`` has each role's settings and keys, and the public key file to lock them
+    to. ``provenance`` is the bundle's project, bundle set and site. ``signing_file`` is
+    the coordinator's private key file. Return the bundle's ``key`` member. Raise
+    PprlFileError if a file has no usable key.
     """
     signer = _signer(signing_file)
     locked = {}
@@ -501,14 +461,14 @@ def lock_bundle(
         data = json.dumps(contents).encode("utf-8")
         info = _part_info(provenance, role)
         locked[str(role)] = _sealed(key_file, data, info).hex()
-    signed = _signed(_bundle_info(provenance), _parts_data(locked))
+    signed = _signed_bytes(_bundle_info(provenance), _parts_data(locked))
     return {"locked": locked, "signature": signer.sign(signed).hex()}
 
 
 def bundle_roles(bundle_file: PprlFile) -> list[str]:
-    """List the roles that ``bundle_file`` has a part for, as it is on disk.
+    """List the roles that a bundle has a part for, before any part is opened.
 
-    Raise PprlFileError if the file holds no parts.
+    Raise PprlFileError if it has no parts.
     """
     key = bundle_file.members.get(Member.KEY)
     locked = key.get("locked") if isinstance(key, dict) else None
@@ -524,8 +484,7 @@ def bundle_roles(bundle_file: PprlFile) -> list[str]:
 def _is_signed_bundle(bundle_file: PprlFile, verifier: Ed25519PublicKey) -> bool:
     """Tell whether ``verifier`` verifies the signature of every part of a bundle.
 
-    A bundle with no signature is not signed. Raise PprlFileError if the
-    bundle holds no parts.
+    Raise PprlFileError if it has no parts.
     """
     bundle_roles(bundle_file)
     locked = bundle_file.members[Member.KEY]["locked"]
@@ -533,7 +492,7 @@ def _is_signed_bundle(bundle_file: PprlFile, verifier: Ed25519PublicKey) -> bool
         signature = bytes.fromhex(bundle_file.members[Member.KEY]["signature"])
     except KeyError, TypeError, ValueError, AttributeError:
         return False
-    signed = _signed(_bundle_info(bundle_file.header), _parts_data(locked))
+    signed = _signed_bytes(_bundle_info(bundle_file.header), _parts_data(locked))
     try:
         verifier.verify(signature, signed)
     except InvalidSignature:
@@ -542,17 +501,17 @@ def _is_signed_bundle(bundle_file: PprlFile, verifier: Ed25519PublicKey) -> bool
 
 
 def open_bundle(bundle_file: PprlFile, private_file: PprlFile, role: str) -> PprlFile:
-    """Open ``role``'s part of ``bundle_file`` with that role's ``private_file``.
+    """Check the coordinator's signature of a bundle, and then open ``role``'s part.
 
-    First check the coordinator's signature of the whole bundle, with the
-    public signing key that the private key file keeps. Return the part as
-    it was locked: its ``settings`` and any ``key``, as the bundle's
-    members. Raise PprlFileError if either file is unusable, if the bundle
-    has no part for the role, or if it was not signed by the coordinator,
-    or was changed, or the part was locked to a different key.
+    The key that checks the signature is in ``private_file``, the role's private key
+    file. Return the bundle with the part's contents as its members.
+
+    Raise PprlFileError if the coordinator did not sign the bundle, or it was changed
+    since. Also raise it if the bundle has no part for the role, if the part was locked
+    to a different key, or if either file is unusable.
     """
     try:
-        private_key = _private_key(_value(private_file, "private"))
+        private_key = _private_key(_stored_bytes(private_file, "private"))
     except ValueError:
         raise _damaged(private_file) from None
     roles = bundle_roles(bundle_file)
@@ -584,9 +543,9 @@ def open_bundle(bundle_file: PprlFile, private_file: PprlFile, role: str) -> Ppr
 
 
 def secret_of(site_bundle: PprlFile) -> str:
-    """Return the secret in the site's opened bundle ``site_bundle``.
+    """Return the secret in a site's opened bundle.
 
-    Raise PprlFileError if it holds none.
+    Raise PprlFileError if it has none.
     """
     secret = site_bundle.members.get(Member.KEY, {}).get("secret")
     if not isinstance(secret, str) or not secret.isascii():
@@ -600,10 +559,10 @@ def secret_of(site_bundle: PprlFile) -> str:
 
 
 def group_ids(count: int) -> list[str]:
-    """Draw ``count`` distinct group ids, each 128 random bits in hexadecimal.
+    """Draw ``count`` distinct group ids, in hexadecimal.
 
-    Each is drawn anew from the operating system's randomness, so the ids
-    reveal nothing about the groups or their order.
+    Each is drawn anew from the operating system's randomness, so the ids reveal nothing
+    about the groups or their order.
 
     >>> ids = group_ids(3)
     >>> len(set(ids)), len(ids[0])
@@ -616,10 +575,10 @@ def group_ids(count: int) -> list[str]:
 
 
 def rekeying_key(secret: str, provenance: dict) -> bytes:
-    """Derive the key that turns group ids into person keys, from ``secret``.
+    """Derive the key that turns group ids into person keys.
 
-    ``provenance`` gives the project and bundle set, under the keys project
-    and bundle_set, which the key is bound to.
+    The key is bound to the project and the bundle set in ``provenance``. It is not a
+    key that hashes, and does not reveal one, although both come from ``secret``.
     """
     fields = {key: provenance[key] for key in ("project", "bundle_set")}
     info = _REKEY_INFO + json.dumps(fields, sort_keys=True).encode("utf-8")
@@ -629,7 +588,7 @@ def rekeying_key(secret: str, provenance: dict) -> bytes:
 
 
 def person_key(key: bytes, group_id: str) -> str:
-    """Return the person key of ``group_id`` under ``key``, in hexadecimal.
+    """Return the person key of ``group_id``, in hexadecimal.
 
     ``key`` is from ``rekeying_key``.
 
@@ -640,16 +599,15 @@ def person_key(key: bytes, group_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Locked files: hash files, tables files and merged dataset files
+# Hash, linkage, tables and merged dataset files
 # ---------------------------------------------------------------------------
 
 
 @dataclass
 class Compressed:
-    """A table's CSV, compressed with zlib into a working file or in memory.
+    """A table's compressed CSV, in a working file or in memory.
 
-    It records the file or the bytes, and the table's rows and columns. One
-    compressed table can be encrypted for any number of sites.
+    It can be encrypted any number of times.
     """
 
     source: WorkingFile | bytes
@@ -658,7 +616,7 @@ class Compressed:
 
     @property
     def size(self) -> int:
-        """Return how many bytes the compressed table takes."""
+        """The bytes that the compressed table takes."""
         if isinstance(self.source, bytes):
             return len(self.source)
         return self.source.size
@@ -674,8 +632,8 @@ class Compressed:
 def compressing(file: WorkingFile) -> Generator[Callable[[bytes], object]]:
     """Compress what is written in the block into the working file ``file``.
 
-    Yield the function to write with, which takes a table's CSV, as bytes, a
-    part at a time. The file is whole once the block ends.
+    Yield the function that writes a part of a table's CSV. The file is whole once the
+    block ends.
     """
     compressor = zlib.compressobj(6)
     yield lambda data: file.write(compressor.compress(data))
@@ -683,10 +641,7 @@ def compressing(file: WorkingFile) -> Generator[Callable[[bytes], object]]:
 
 
 def compress_frame(frame: pd.DataFrame) -> Compressed:
-    """Compress ``frame``'s CSV in memory, so that it is never on disk unlocked.
-
-    The CSV is made a chunk of rows at a time.
-    """
+    """Compress ``frame``'s CSV in memory, so that it is never on disk unlocked."""
     # pragma: no mutate start, only the size depends on the level, "\n" is the
     # default where the tests run, and any floor above 0 gives a header for no rows
     compressor = zlib.compressobj(6)
@@ -711,17 +666,12 @@ def write_merged(
     provenance: dict,
     inputs: Iterable[PprlFile | dict],
 ) -> dict:
-    """Write a merged dataset file at ``path``, locked to the recipient's public key.
+    """Write a merged dataset file, locked to the recipient and signed.
 
-    ``tables`` are the compressed tables, by name, in order. ``key_file`` is
-    the merge agent's bundle, which holds the recipient's public key, and
-    ``private_file`` the merge agent's private key file, whose signing key
-    signs the file. ``provenance`` is the project and bundle set the file
-    is for, as ``_pprl_file.write`` takes it, and ``inputs`` are the files
-    it was made from. Each table is encrypted from its compressed CSV a
-    chunk at a time. Return the file's header. Raise PprlFileError if
-    ``key_file`` holds no usable public key, or ``private_file`` no usable
-    signing key.
+    ``key_file`` is the merge agent's opened bundle, which has the recipient's public
+    key. ``private_file`` is the merge agent's private key file, which signs. ``inputs``
+    are the files that this one was made from, or their lineage. Return the file's
+    header. Raise PprlFileError if a file has no usable key.
     """
     return _write_locked(
         path,
@@ -743,15 +693,10 @@ def write_for_agent(
     provenance: dict,
     inputs: Iterable[PprlFile | dict],
 ) -> dict:
-    """Write a site's file of ``kind`` at ``path``, locked to its agent's public key.
+    """Write a site's file of ``kind``, locked to the agent who opens that kind.
 
-    The agent is the one in AGENT_OF: a hash file is the link agent's, and a
-    tables file the merge agent's. ``tables`` are the compressed tables, by
-    name, in order: a hash file's one table is its hashes. ``secret_file``
-    is the site's bundle, opened (see ``open_bundle``), which holds each
-    agent's public key beside the secret. ``provenance`` and ``inputs`` are
-    as ``write_merged`` takes them. Return the file's header. Raise
-    PprlFileError if the bundle holds no usable public key.
+    ``secret_file`` is the site's opened bundle, which has the agents' public keys.
+    Return the file's header. Raise PprlFileError if the bundle has no usable key.
     """
     return _write_locked(
         path,
@@ -771,14 +716,11 @@ def write_linkage(
     provenance: dict,
     inputs: Iterable[PprlFile | dict],
 ) -> dict:
-    """Write a site's linkage file at ``path``, locked to the site's public key.
+    """Write a site's linkage file, locked to the site in ``provenance``.
 
-    ``linkage`` is the compressed linkage table. ``link_bundle`` is the link
-    agent's bundle, opened (see ``open_bundle``), which holds each site's
-    public key under its name. The site is ``provenance``'s, and
-    ``provenance`` and ``inputs`` are as ``write_merged`` takes them. Return
-    the file's header. Raise PprlFileError if the bundle holds no usable
-    public key for the site.
+    ``link_bundle`` is the link agent's opened bundle, which has each site's public key.
+    Return the file's header. Raise PprlFileError if the bundle has no usable key for
+    the site.
     """
     return _write_locked(
         path,
@@ -800,12 +742,10 @@ def _write_locked(
     inputs: Iterable[PprlFile | dict],
     signer: Ed25519PrivateKey | None = None,
 ) -> dict:
-    """Write a locked file of ``kind`` at ``path``, and return its header.
+    """Write a locked file of ``kind``, and return its header.
 
-    ``key`` is the file that holds the public key to lock it to, and the
-    name of the key in its ``key`` member. With ``signer``, the ``sealed key``
-    member also holds a signature of the seal (see ``_signed``). The other
-    arguments are as ``write_merged`` takes them.
+    ``key`` is the file that holds the public key to lock to, and the key's name in it.
+    If there is a ``signer``, sign the seal.
     """
     lineage = [f.lineage if isinstance(f, _pprl_file.PprlFile) else f for f in inputs]
     bound = {
@@ -826,8 +766,8 @@ def _write_locked(
     info = _locked_info(kind, bound, list(tables))
     locked = _sealed(key_file, json.dumps(sealed).encode("utf-8"), info, key_name)
     aead = AESGCM(file_key)
-    members: dict = {Member.SEAL: _with_signature(signer, info, locked)}
-    # The seal's member comes first, so the tables' places count from 1.
+    members: dict = {Member.SEAL: _seal_member(signer, info, locked)}
+    # The seal is the first member, at place 0.
     for place, (name, table) in enumerate(tables.items(), start=1):
         size = table.size
         chunks = max(1, -(-size // CHUNK))
@@ -840,12 +780,10 @@ def _write_locked(
 
 
 def check_public_key(key_file: PprlFile, name: str = "public") -> None:
-    """Check that the pprl file ``key_file`` holds a usable public key.
+    """Check that a key in ``key_file`` can be locked to, or raise PprlFileError.
 
-    The key is the one under ``name`` in the file's ``key`` member: a site's
-    bundle holds the agents' public keys under their roles. Some keys read as
-    keys but cannot be locked to, so this locks nothing to the key. Raise
-    PprlFileError if it fails.
+    A site's bundle has the agents' public keys under their roles. Some keys can be read
+    but not locked to, so this locks nothing to the key.
     """
     # pragma: no mutate start, any bytes test that the key can be locked to
     nothing = b""
@@ -856,13 +794,12 @@ def check_public_key(key_file: PprlFile, name: str = "public") -> None:
 def _sealed(
     key_file: PprlFile, data: bytes, info: bytes, name: str = "public"
 ) -> bytes:
-    """Seal ``data`` with HPKE, bound to ``info``, to a key in ``key_file``.
+    """Seal ``data`` with HPKE to the key ``name`` in ``key_file``, bound to ``info``.
 
-    The key is the one under ``name`` in the file's ``key`` member. Raise
-    PprlFileError if it is not a usable public key.
+    Raise PprlFileError if it is not a usable public key.
     """
     try:
-        public_key = _public_key(_value(key_file, name))
+        public_key = _public_key(_stored_bytes(key_file, name))
         return _SUITE.encrypt(data, public_key, info=info)
     except ValueError:
         raise _damaged(key_file) from None
@@ -874,23 +811,19 @@ def unlock_merged(
     key_file: PprlFile,
     folder: Path | str,
 ) -> dict[str, int]:
-    """Decrypt ``merged_file`` with the private key in ``private_file``.
+    """Unlock a merged dataset file into the new folder ``folder``, a CSV per table.
 
     First check the merge agent's signature, with the public signing key in
-    the recipient's ``key_file``. Then write each table as a CSV file in the
-    new folder ``folder``, named after the table. The folder appears only
-    once every chunk has decrypted and every table's rows and columns match
-    those sealed in the file, so a failure leaves nothing. The progress
-    bar's current step counts the tables' rows as they are checked. Return
-    each table's rows, by name.
+    ``key_file``, the recipient's opened bundle. Then decrypt with ``private_file``. The
+    folder appears only once every chunk has decrypted, and every table has the rows and
+    columns that were sealed. So a failure leaves nothing. Return each table's rows.
 
-    Raise PprlFileError if the file was not signed with the merge agent's
-    signing key, or was locked to another key, or was changed, or if any of
-    the files is unusable.
+    Raise PprlFileError if the merge agent did not sign the file, if it was changed or
+    locked to another key, or if any of the files is unusable.
     """
     _check_signature(merged_file, key_file)
     other_key = msg.MERGED_OTHER_KEY(name=display_name(merged_file.path))
-    unlocked = _unlocked(merged_file, private_file, other_key)
+    unlocked = _open_seal(merged_file, private_file, other_key)
     tables = unlocked.tables
     add_work(sum(rows for rows, _columns in tables.values()))
     with for_writing_folder(Path(folder)) as staged:
@@ -905,17 +838,12 @@ def unlock_merged(
 
 
 def check_signer(private_file: PprlFile) -> None:
-    """Check that ``private_file`` holds a usable signing key.
-
-    It is the private key file of the coordinator or the merge agent.
-
-    Raise PprlFileError if it does not.
-    """
+    """Check that ``private_file`` has a usable signing key, or raise PprlFileError."""
     _signer(private_file)
 
 
 def check_verifier(key_file: PprlFile) -> None:
-    """Check that the recipient's ``key_file`` holds a usable public signing key.
+    """Check that the recipient's ``key_file`` has a usable public signing key.
 
     Raise PprlFileError if it does not.
     """
@@ -925,75 +853,70 @@ def check_verifier(key_file: PprlFile) -> None:
 def _signer(private_file: PprlFile) -> Ed25519PrivateKey:
     """Return the signing key in ``private_file``.
 
-    Raise PprlFileError if there is none, or it is unusable.
+    Raise PprlFileError if it has no usable one.
     """
     try:
-        return Ed25519PrivateKey.from_private_bytes(_value(private_file, "signing"))
+        return Ed25519PrivateKey.from_private_bytes(
+            _stored_bytes(private_file, "signing")
+        )
     except ValueError:
         raise _damaged(private_file) from None
 
 
 def _verifier(key_file: PprlFile, name: str = "signing") -> Ed25519PublicKey:
-    """Return the public signing key under ``name`` in ``key_file``'s ``key`` member.
+    """Return the public signing key under ``name`` in ``key_file``.
 
-    The recipient's bundle holds the merge agent's under ``signing``, and
-    every role's private key file the coordinator's under ``coordinator``.
-    Raise PprlFileError if there is none, or it is unusable.
+    A recipient's bundle has the merge agent's under ``signing``. A private key file has
+    the coordinator's under ``coordinator``. Raise PprlFileError if there is no usable
+    one.
     """
     try:
-        return Ed25519PublicKey.from_public_bytes(_value(key_file, name))
+        return Ed25519PublicKey.from_public_bytes(_stored_bytes(key_file, name))
     except ValueError:
         raise _damaged(key_file) from None
 
 
-def _signed(info: bytes, locked: bytes) -> bytes:
-    """Return what is signed: pprl's label, then ``info`` and the seal.
+def _signed_bytes(info: bytes, locked: bytes) -> bytes:
+    """Return the bytes to sign, for the seal ``locked`` and its ``info``.
 
-    ``info`` is the seal's HPKE ``info``, and ``locked`` the seal. The
-    length of ``info`` comes before it, so that no two pairs sign the same.
+    The length of ``info`` comes before it, so that no two pairs sign the same.
 
-    >>> _signed(b"ab", b"c")[-11:].hex()
+    >>> _signed_bytes(b"ab", b"c")[-11:].hex()
     '0000000000000002616263'
     """
-    return _SIGNED_INFO + _unsigned(len(info), 8) + info + locked
+    return _SIGNED_INFO + _big_endian(len(info), 8) + info + locked
 
 
-def _unsigned(number: int, size: int) -> bytes:
+def _big_endian(number: int, size: int) -> bytes:
     """Write ``number`` in ``size`` bytes, the most significant first.
 
-    >>> _unsigned(258, 3).hex()
+    >>> _big_endian(258, 3).hex()
     '000102'
     """
     return number.to_bytes(size, "big")  # pragma: no mutate, also the default
 
 
-def _with_signature(
-    signer: Ed25519PrivateKey | None, info: bytes, locked: bytes
-) -> dict:
-    """Return the ``sealed key`` member that holds the seal ``locked``.
-
-    With ``signer``, it also holds a signature of the seal and its ``info``
-    (see ``_signed``).
-    """
+def _seal_member(signer: Ed25519PrivateKey | None, info: bytes, locked: bytes) -> dict:
+    """Return the ``sealed key`` member, with a signature if there is a ``signer``."""
     member = {"locked": locked.hex()}
     if signer is not None:
-        member["signature"] = signer.sign(_signed(info, locked)).hex()
+        member["signature"] = signer.sign(_signed_bytes(info, locked)).hex()
     return member
 
 
 def _is_signed(pprl_file: PprlFile, info: bytes, verifier: Ed25519PublicKey) -> bool:
     """Tell whether ``verifier`` verifies the signature of ``pprl_file``'s seal.
 
-    ``info`` is the seal's HPKE ``info``. A file with no signature is not
-    signed. Raise PprlFileError if the file is signed but holds no seal.
+    ``info`` is what the seal is bound to. Raise PprlFileError if the file is signed but
+    has no seal.
     """
     try:
         signature = bytes.fromhex(pprl_file.members[Member.SEAL]["signature"])
     except KeyError, TypeError, ValueError, AttributeError:
         return False
     try:
-        locked = _value(pprl_file, "locked", Member.SEAL)
-        verifier.verify(signature, _signed(info, locked))
+        locked = _stored_bytes(pprl_file, "locked", Member.SEAL)
+        verifier.verify(signature, _signed_bytes(info, locked))
     except InvalidSignature:
         return False
     return True
@@ -1002,9 +925,8 @@ def _is_signed(pprl_file: PprlFile, info: bytes, verifier: Ed25519PublicKey) -> 
 def _check_signature(merged_file: PprlFile, key_file: PprlFile) -> None:
     """Check the merge agent's signature of ``merged_file``.
 
-    The public signing key is in the recipient's bundle, ``key_file``. Raise
-    PprlFileError if the file has no signature, or one that the key does not
-    verify, or if the bundle is unusable.
+    Raise PprlFileError if it is missing or wrong, or if ``key_file``, the recipient's
+    bundle, is unusable.
     """
     verifier = _verifier(key_file)
     header = merged_file.header
@@ -1018,9 +940,8 @@ def _check_signature(merged_file: PprlFile, key_file: PprlFile) -> None:
 class Unlocked:
     """A locked file's tables, decrypted in memory each time they are read.
 
-    ``tables`` gives each table's rows and columns, by name, in order, as
-    the file sealed them: its header does not give them. ``places`` gives
-    each table's place in the file, and ``aead`` decrypts them.
+    ``tables`` has each table's rows and columns, as they were sealed, because the
+    header does not give them. ``places`` has each table's place in the file.
     """
 
     file: PprlFile
@@ -1031,17 +952,14 @@ class Unlocked:
     def blocks(self, name: str) -> Generator[bytes]:
         """Decrypt and decompress the table ``name``, a block of its CSV at a time.
 
-        A chunk is known to be the last only once the member ends after it.
-        Raise PprlFileError if any chunk fails, or the compressed table is
-        not whole, or if the table grows past _MAX_RATIO times the encrypted
-        bytes read, plus _HEADROOM. So the table is whole only once every
-        block has been read.
+        The table is whole only once every block has been read. Raise PprlFileError if a
+        chunk does not decrypt, the table is not whole, or it grows past the limit.
         """
         damaged = _damaged(self.file)
         decompressor = zlib.decompressobj()
         read, grown = 0, 0
 
-        def checked(block: bytes) -> bytes:
+        def within_limit(block: bytes) -> bytes:
             nonlocal grown
             grown += len(block)
             if grown > _MAX_RATIO * read + _HEADROOM:
@@ -1060,10 +978,10 @@ class Unlocked:
                     data = self.aead.decrypt(nonce, piece, None)
                     read += len(piece)
                     while data:
-                        yield checked(decompressor.decompress(data, BLOCK))
+                        yield within_limit(decompressor.decompress(data, BLOCK))
                         data = decompressor.unconsumed_tail
                     piece, counter = following, counter + 1
-                yield checked(decompressor.flush())
+                yield within_limit(decompressor.flush())
             except InvalidTag, zlib.error:
                 raise damaged from None
         if not decompressor.eof or decompressor.unused_data:
@@ -1072,9 +990,9 @@ class Unlocked:
     def chunks(self, name: str, chunk_rows: int) -> Generator[pd.DataFrame]:
         """Read the table ``name``, up to ``chunk_rows`` rows at a time, as strings.
 
-        A table with no rows yields one empty DataFrame. The table is whole,
-        and as it was sealed, only once every chunk has been read. Raise
-        PprlFileError if it is not (see ``blocks`` and ``checked``).
+        A table with no rows yields one empty DataFrame. The table is whole, and as it
+        was sealed, only once every chunk has been read. Raise PprlFileError if it is
+        not.
         """
         with contextlib.closing(self.blocks(name)) as blocks:
             yield from self.checked(name, as_file(blocks), chunk_rows)
@@ -1082,16 +1000,12 @@ class Unlocked:
     def checked(
         self, name: str, source: Path | BinaryIO, chunk_rows: int
     ) -> Generator[pd.DataFrame]:
-        """Read the table ``name`` from its CSV, ``source``, as ``chunks`` does.
-
-        Raise PprlFileError if its rows or columns are not those sealed.
-        """
+        """Read the table ``name`` from its CSV, ``source``, as ``chunks`` does."""
         damaged = _damaged(self.file)
         rows, columns = self.tables[name]
         found = 0
         try:
-            # A table with only a header row still reads as one empty chunk,
-            # and an empty one fails to read.
+            # A CSV without even a header row fails to read.
             for frame in read_strings_csv(source, chunksize=chunk_rows):
                 if list(frame.columns) != columns:
                     raise damaged
@@ -1105,7 +1019,6 @@ class Unlocked:
     def frame(self, name: str) -> pd.DataFrame:
         """Read the whole table ``name``, as a DataFrame of strings.
 
-        The progress bar's current step counts its rows as they are read.
         Raise PprlFileError as ``chunks`` does.
         """
         import pandas as pd  # noqa: PLC0415 (slow to load)
@@ -1119,13 +1032,11 @@ class Unlocked:
 
 
 def unlock_for_agent(locked_file: PprlFile, private_file: PprlFile) -> Unlocked:
-    """Open a site's ``locked_file`` with its agent's ``private_file``.
+    """Open a hash file or a tables file with its agent's ``private_file``.
 
-    The file is a hash file or a tables file (see AGENT_OF). Its tables are
-    decrypted only as they are read, and never written to disk.
-
-    Raise PprlFileError if the file was locked to another key, or its seal
-    was changed, or if either file is unusable.
+    The tables are decrypted only as they are read, and never written to disk. Raise
+    PprlFileError if the file was locked to another key, if its seal was changed, or if
+    either file is unusable.
     """
     header = locked_file.header
     other_key = msg.AGENT_OTHER_KEY(
@@ -1133,41 +1044,39 @@ def unlock_for_agent(locked_file: PprlFile, private_file: PprlFile) -> Unlocked:
         site=header["site"],
         file=msg.FILE_KINDS[header["kind"]],
     )
-    return _unlocked(locked_file, private_file, other_key)
+    return _open_seal(locked_file, private_file, other_key)
 
 
 def unlock_hashes(hash_file: PprlFile, private_file: PprlFile) -> pd.DataFrame:
-    """Decrypt the locked ``hash_file`` with the link agent's ``private_file``.
+    """Decrypt a hash file with the link agent's ``private_file``.
 
-    Return its hashes, as a DataFrame of strings. Raise PprlFileError if the
-    file was locked to another key, or was changed, or if either file is
-    unusable.
+    Raise PprlFileError if the file was locked to another key, if it was changed, or if
+    either file is unusable.
     """
     return unlock_for_agent(hash_file, private_file).frame(Member.HASHES)
 
 
 def unlock_linkage(linkage_file: PprlFile, private_file: PprlFile) -> pd.DataFrame:
-    """Decrypt the locked ``linkage_file`` with its site's ``private_file``.
+    """Decrypt a linkage file with its site's ``private_file``.
 
-    Return its linkage rows, as a DataFrame of strings. Raise PprlFileError
-    if the file was locked to another key, or was changed, or if either file
-    is unusable.
+    Raise PprlFileError if the file was locked to another key, if it was changed, or if
+    either file is unusable.
     """
     other_key = msg.LINKAGE_OTHER_KEY(
         name=display_name(linkage_file.path), site=linkage_file.header["site"]
     )
-    return _unlocked(linkage_file, private_file, other_key).frame(Member.LINKAGE)
+    return _open_seal(linkage_file, private_file, other_key).frame(Member.LINKAGE)
 
 
-def _unlocked(
+def _open_seal(
     locked_file: PprlFile, private_file: PprlFile, other_key: str
 ) -> Unlocked:
     """Open the seal of ``locked_file`` with the private key in ``private_file``.
 
-    ``other_key`` is the message for a file locked to another key.
+    ``other_key`` is the message for a file that was locked to another key.
     """
     try:
-        private_key = _private_key(_value(private_file, "private"))
+        private_key = _private_key(_stored_bytes(private_file, "private"))
     except ValueError:
         raise _damaged(private_file) from None
     header = locked_file.header
@@ -1176,7 +1085,7 @@ def _unlocked(
         for place, described in enumerate(header["members"])
         if described["type"] == "locked"
     }
-    locked = _value(locked_file, "locked", Member.SEAL)
+    locked = _stored_bytes(locked_file, "locked", Member.SEAL)
     try:
         opened = _SUITE.decrypt(
             locked,
@@ -1185,16 +1094,15 @@ def _unlocked(
         )
     except InvalidTag, ValueError:
         raise PprlFileError(other_key) from None
-    file_key, tables = _opened(opened, list(places), locked_file)
+    file_key, tables = _seal_contents(opened, list(places), locked_file)
     return Unlocked(locked_file, AESGCM(file_key), places, tables)
 
 
 def _locked_info(kind: str, header: dict, tables: list[str]) -> bytes:
-    """Return the HPKE ``info`` bytes that a locked file's key is bound to.
+    """Return the HPKE ``info`` that a locked file's seal is bound to.
 
-    They hold pprl's own label for the ``kind`` of file, and the project,
-    bundle set, site (none, for the recipient's file) and inputs from the
-    file's header with the names of its ``tables``, in order.
+    It has the names of the file's ``tables``, in order. A merged dataset file has no
+    site.
     """
     fields = {key: header[key] for key in ("project", "bundle_set", "site", "inputs")}
     fields["tables"] = tables
@@ -1208,7 +1116,7 @@ def _nonce(place: int, counter: int, *, last: bool) -> bytes:
     >>> _nonce(1, 2, last=True).hex()
     '000000010000000000000201'
     """
-    return _unsigned(place, 4) + _unsigned(counter, 7) + bytes([last])
+    return _big_endian(place, 4) + _big_endian(counter, 7) + bytes([last])
 
 
 def _encrypted(aead: AESGCM, table: Compressed, place: int) -> Iterator[bytes]:
@@ -1227,13 +1135,13 @@ def _encrypted(aead: AESGCM, table: Compressed, place: int) -> Iterator[bytes]:
             block, counter = following, counter + 1
 
 
-def _opened(
+def _seal_contents(
     opened: bytes, names: list[str], locked_file: PprlFile
 ) -> tuple[bytes, dict[str, tuple[int, list]]]:
-    """Read the file key, and each table's rows and columns, from the opened seal.
+    """Return the file key, and each table's rows and columns, from the opened seal.
 
-    The tables must be those the header names, in its order, with names that
-    can be their files'. Raise PprlFileError if they are not.
+    Raise PprlFileError unless the tables are those that the header names, in its order.
+    Each name must be safe as a file's name.
     """
     damaged = _damaged(locked_file)
     try:

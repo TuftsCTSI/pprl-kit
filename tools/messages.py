@@ -1,4 +1,4 @@
-"""Hold the messages that the developer tools show, besides pprl's own."""
+"""The messages that only the developer tools show."""
 
 from pprl_kit._wording import Message
 
@@ -10,7 +10,7 @@ INPUT_NOT_FOUND = Message(
     "Cannot find {name}.",
     "Check the path and name of the file or folder.",
 )
-# The words on each tool's bar, one per step. Each is at most 24 characters.
+# The steps on each tool's progress bar. Each is at most 24 characters.
 STEP_GENERATING = "Generating individuals"
 STEP_WRITING_SITES = "Writing site files"
 STEP_PREPARING = "Preparing records"
@@ -18,7 +18,7 @@ STEP_LINKING = "Linking records"
 
 
 class Label:
-    """Labels for the tools' check tables, besides pprl's own."""
+    """The labels that only the tools' check tables have."""
 
     SCENARIO = "scenario"
     SCENARIO_CONTENT = "scenario content"
@@ -61,8 +61,8 @@ SWEEP_SUGGESTED = Message("Suggested: {settings} ({matches:match(es)})")
 SWEPT = Message("Linked at {count:threshold(s)}.")
 SWEPT_TO_FILE = Message("Linked at {count:threshold(s)}. Wrote {output}.")
 
-# Problems with the rows of a patient file that a tool reads, whose study_id
-# column holds each record's true identity.
+# Problems with the rows of a patient file. Its study_id column has each record's true
+# identity.
 _USE_AS_WRITTEN = "Use the file pprl wrote, unchanged."
 IDS_INVALID = Message(
     "{name} has {count:row(s)} whose {column} is empty, or has spaces around "

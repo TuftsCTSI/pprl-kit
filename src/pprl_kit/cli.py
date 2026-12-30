@@ -1,18 +1,8 @@
 """Define the pprl command line, which is the boundary of what a user can reach.
 
-Every command runs in the current folder and takes no folder argument.
-init makes the current folder a workspace from an invitation, and invite
-makes it the coordinator's workspace for a new project. Every other command
-runs inside a workspace and reads only files in it:
-
-- The commands on data read files by the fixed names their role uses.
-- The commands on the project read the files the coordinator writes or
-  saves, by fixed names. Only inspect takes a file's name.
-
-The command functions take their folders as arguments. Only this layer
-passes those arguments, and it always passes the workspace.
-
-Every run in a workspace starts with ``_runs.in_workspace``.
+Every command runs in the current folder, and takes no folder argument. Each command
+uses fixed file names. Only inspect takes a file's name, which must be in the
+workspace.
 """
 
 import argparse
@@ -61,30 +51,19 @@ if TYPE_CHECKING:
 # Commands
 # ---------------------------------------------------------------------------
 
-# The commands on the project, which the coordinator runs. Each reads its
-# config under a fixed name in the workspace, and takes no file argument:
-# invite reads project.yml, bundles reads it and the public keys, and report
-# reads it and the receipts.
+# The commands that the coordinator runs on the project.
 PROJECT_COMMANDS = ("invite", "bundles", "report")
-# Besides those and the commands on data, there are the
-# commands on the workspace. init makes the current folder a workspace, or
-# lists the files of an existing one.
 _COMMANDS = (*ROLE_COMMANDS, *PROJECT_COMMANDS, "inspect", "init", "destroy")
 
 
 def run_inspect(file_name: str) -> int:
-    """Describe a file in the workspace.
+    """Describe a file in the workspace, and return the exit code.
 
-    For a pprl file, show what kind it is, whose it is, its project, bundle
-    set, the build of pprl that wrote it and when, and each member's rows and
-    columns. Also show a hash file's bits, and an invitation's settings. A
-    key or a locked bundle is never shown, and an encrypted table shows only
-    its name. For a CSV file, show its rows and
-    columns. There is no way to turn a pprl file back into CSV. A pprl file
-    is described whatever its project.
+    Never show a key, or more of a locked table than its name. A pprl file from
+    another project or another build is described too.
 
-    The file's name is text the user supplied, and every message marks it
-    that way, so that the log withholds it.
+    The user typed the file's name, so every message marks it as supplied text, and
+    the log withholds it.
     """
     from ._inputs import check_input_csv  # noqa: PLC0415 (loads pandas)
 
@@ -119,7 +98,6 @@ def run_inspect(file_name: str) -> int:
     )
     if ctx.conclude():
         return 1
-    # These are None only after a failure, which conclude has reported.
     df, file_path = present(df), present(file_path)
     finish_progress()
     labels = msg.INSPECT_LABELS
@@ -134,20 +112,16 @@ def run_inspect(file_name: str) -> int:
     return 0
 
 
-# The kinds of file whose settings inspect shows.
-# A bundle is locked, so its settings are not shown.
+# The kinds of file whose settings inspect shows. A bundle is locked.
 _SHOWN_SETTINGS = ("invitation",)
 
 
 def _show_settings(settings: dict) -> None:
-    """Show a bundle's settings as YAML.
-
-    The settings that control how a site hashes are withheld from the log.
-    """
+    """Show settings as YAML, but withhold from the log how a site hashes."""
     show()
     for key, value in settings.items():
         text = yaml.safe_dump({key: value}, sort_keys=False, allow_unicode=True)
-        for line in text.splitlines():
+        for line in map(_wording.escaped, text.splitlines()):
             show(
                 _wording.supplied(line)
                 if key in _coordinator_files.HASHING_KEYS
@@ -156,7 +130,7 @@ def _show_settings(settings: dict) -> None:
 
 
 def _described(name: str, pprl_file: PprlFile) -> list[tuple[str, str]]:
-    """List the (label, value) lines describing a pprl file, from its header."""
+    """List the (label, value) lines that describe a pprl file, from its header."""
     header, labels = pprl_file.header, msg.INSPECT_LABELS
     lines = [
         (labels["file"], name),
@@ -229,16 +203,13 @@ def _name(text: str) -> str:
 
 
 def _cmd(name: str, desc: str, pad: int) -> str:
-    """Format a command or argument with its description.
-
-    The description starts ``pad`` columns after the start of the command.
-    """
+    """Format a name with its description, which starts ``pad`` columns after it."""
     padding = " " * (pad - len(name))
     return f"  {_name(name)}{padding}{desc}"
 
 
 def _pad(names: Iterable[str]) -> int:
-    """Return the column where descriptions start: 2 past the longest name."""
+    """Return the column where the descriptions start."""
     return max(len(name) for name in names) + 2
 
 
@@ -249,8 +220,8 @@ def _format_command_help(
 ) -> str:
     """Format one command's help in the style of the splash page.
 
-    The help shows the command's title, its (label, value) details, and its
-    arguments. A label that repeats the one above it is left out.
+    ``details`` are (label, value). A label that repeats the one above it is left
+    out.
     """
     width = max(len(label) for label, _ in details)
     lines = ["", _bright(title), ""]
@@ -271,15 +242,12 @@ def _positionals(parser: argparse.ArgumentParser) -> list[argparse.Action]:
 
 
 def _arguments_of(parser: argparse.ArgumentParser) -> list[tuple[str, str | None]]:
-    """List a command's arguments, as (<name>, description)."""
+    """List a command's arguments, as (name, description)."""
     return [(f"<{action.dest}>", action.help) for action in _positionals(parser)]
 
 
 def _usage_of(program: str, parser: argparse.ArgumentParser) -> str:
-    """Show how a command is written, with its arguments in <angle brackets>.
-
-    Optional arguments are also in [square brackets].
-    """
+    """Show how to type a command, with [square brackets] for an optional argument."""
     return " ".join(
         [
             program,
@@ -300,10 +268,9 @@ def _here() -> Marker | None:
 
 
 def _read_help(file: File, role: str, site: str) -> str:
-    """Name a file that a command of ``role`` reads, for its help.
+    """Name a file that a command of ``role`` reads, as it is in ``site``'s workspace.
 
-    The file is named as it is in ``site``'s workspace: a file that the
-    role writes to send is named where it is in the outbox.
+    A file that the role itself writes to send is in the outbox.
     """
     if file.folder:
         return msg.HELP_READS["folder"](name=file.named(site))
@@ -315,10 +282,7 @@ def _read_help(file: File, role: str, site: str) -> str:
 
 
 def _files_help(command: Command, site: str) -> tuple[str, str]:
-    """List what a role's ``command`` reads and writes, for its help.
-
-    Files are named as they are in ``site``'s workspace.
-    """
+    """List what ``command`` reads and what it writes, as in ``site``'s workspace."""
 
     def kept(file: File) -> str:
         if file.folder:
@@ -349,8 +313,7 @@ def _files_help(command: Command, site: str) -> tuple[str, str]:
 def _command_help(name: str, parser: argparse.ArgumentParser) -> str:
     """Return the text for ``pprl <name> --help``.
 
-    It says what the command does, how it is written, and the files it reads
-    and writes, named as they are in this workspace.
+    It names the files as they are in this workspace, if the folder is one.
     """
     labels = msg.HELP_LABELS
     usages = msg.HELP_USAGES.get(name) or (
@@ -381,10 +344,9 @@ def _command_help(name: str, parser: argparse.ArgumentParser) -> str:
 
 
 def _format_help() -> str:
-    """Format pprl's help, which is the splash page.
+    """Return pprl's help, which lists the commands for each role.
 
-    It lists every command on one line for each role that runs it, with the
-    roles' commands lined up. The page is the same in any folder.
+    It is the same in every folder.
     """
     groups = msg.HELP_GROUPS
     width = max(len(role) for role, _ in groups)
@@ -398,7 +360,7 @@ def _format_help() -> str:
 
 
 def _example(command: str) -> str:
-    """Show how a command is written, for messages about the command line."""
+    """Show how to type a command, for a message."""
     return msg.HELP_EXAMPLES.get(command, msg.HELP_EXAMPLES["default"])(command=command)
 
 
@@ -410,11 +372,7 @@ class Parser(argparse.ArgumentParser):
     """An ArgumentParser whose errors are messages from the message catalog."""
 
     def parse(self, argv: list[str]) -> argparse.Namespace:
-        """Parse the command line.
-
-        Raise CommandLineError if the command line cannot run. The error
-        names the command that was given.
-        """
+        """Parse the command line, or raise CommandLineError if it cannot run."""
         args, extra = self.parse_known_args(argv)
         if extra:
             command = getattr(args, "command", None)
@@ -425,7 +383,7 @@ class Parser(argparse.ArgumentParser):
                     example=_example(command or self.prog),
                 )
             )
-        if getattr(args, "file", None) == "":  # Given, but no name at all
+        if getattr(args, "file", None) == "":  # Given, but empty
             raise CommandLineError(
                 msg.MISSING_ARGUMENTS(
                     command=f"{self.prog} {args.command}",
@@ -437,7 +395,7 @@ class Parser(argparse.ArgumentParser):
 
     def error(self, message: str) -> Never:
         """Raise CommandLineError instead of printing usage and exiting."""
-        # self.prog is "pprl", or for a subcommand's parser, e.g. "pprl hash".
+        # self.prog is "pprl", or in a command's own parser, such as "pprl hash".
         program, _, command = self.prog.partition(" ")
         example = _example(command or program)
         if message.startswith("the following arguments are required"):
@@ -472,28 +430,15 @@ def _build_parser() -> Parser:
     return parser
 
 
-# The commands that run outside a workspace and are not logged. init and
-# invite make the folder a workspace, and log their run once it is made. init
-# lists a workspace's files if the folder already is one. destroy's receipt
-# serves as its log.
+# The commands that can run outside a workspace. init and invite start their own log
+# once they have made the workspace. destroy writes a receipt in place of a log.
 _OUTSIDE = ("init", "invite", "destroy")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the pprl command line ``argv`` and return the exit code.
+    """Run the pprl command line ``argv``, and return the exit code.
 
-    If ``argv`` is not given, use the program's own command line.
-
-    Before any command line, even the version, pprl checks that its installed
-    metadata belongs to the code that is running, and refuses to run if not.
-
-    Some command lines run outside a workspace and are not logged: help, the
-    version, pprl on its own, the _OUTSIDE commands, and an unknown command
-    typed outside a workspace. Every other command runs in the workspace it
-    is typed in (see ``in_workspace``). It is logged under its command line
-    (see ``command_line``). Only the role commands read the bundle, so the
-    rest run in a workspace whose bundle has not arrived yet. pprl hash
-    runs there too, and only checks the exports.
+    ``argv`` is the program's own command line by default.
     """
     prepare_terminal()
     words = sys.argv[1:] if argv is None else list(argv)
@@ -502,7 +447,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _main(argv: list[str]) -> int:
-    """Run the pprl command line ``argv`` (see ``main``)."""
+    """Run the command line in the workspace, or outside one if it needs none.
+
+    A run that needs no workspace, such as for the help, is not logged. Every other
+    run is. pprl first checks its own installation, even for the version.
+    """
     parser = _build_parser()
     argcomplete.autocomplete(parser)
     refusal = _installation.check()
@@ -513,34 +462,32 @@ def _main(argv: list[str]) -> int:
     def parsed(marker: Marker | None, bundle: dict | None) -> int:
         return _parse_and_run(parser, argv, marker, bundle, logged)
 
-    if (
+    needs_no_workspace = (
         not argv
         or argv[0] in _OUTSIDE
         or any(a in _OPTIONS for a in argv)
         or _unknown_outside(argv[0])
-    ):
+    )
+    if needs_no_workspace:
         return parsed(None, None)
+    name = argv[0]
+    on_data = ROLE_COMMANDS.get(name)
     return in_workspace(
         logged,
         parsed,
-        argv[0] if argv[0] in _COMMANDS else None,
-        needs_bundle=argv[0] in ROLE_COMMANDS,
-        bundle_optional=argv[0] in ROLE_COMMANDS
-        and bool(ROLE_COMMANDS[argv[0]].checks),
-        role=ROLE_COMMANDS[argv[0]].role if argv[0] in ROLE_COMMANDS else None,
+        name if name in _COMMANDS else None,
+        needs_bundle=on_data is not None,
+        bundle_optional=on_data is not None and bool(on_data.checks),
+        role=on_data.role if on_data else None,
     )
 
 
-# The options a command line may have. The log shows them as typed.
 _OPTIONS = ("-h", "--help", "--version")
 
 
 def command_line(program: str, argv: Sequence[str], commands: Iterable[str]) -> str:
-    """Write a command line the way the log's header shows it.
+    """Return a command line for the log, with every unknown word withheld.
 
-    The program name, and each word that is one of ``commands`` or _OPTIONS,
-    are shown as they are. Any other word (such as a folder or file name) is
-    text the user supplied, and is withheld from the log.
     >>> _wording.logged(command_line("pprl", ["inspect", "notes.csv"], ["inspect"]))
     'pprl inspect <withheld>'
     """
@@ -554,7 +501,8 @@ def command_line(program: str, argv: Sequence[str], commands: Iterable[str]) -> 
 def _unknown_outside(command: str) -> bool:
     """Tell whether ``command`` is unknown and was typed outside a workspace.
 
-    Such a command is refused as unknown, rather than as outside a workspace.
+    The message must then say that the command is unknown, and not that the folder is
+    no workspace.
     """
     return (
         command not in _COMMANDS
@@ -570,7 +518,7 @@ def _parse_and_run(
     bundle: dict | None,
     logged: str,
 ) -> int:
-    """Parse the command line, run its command (see ``main``), return the exit code."""
+    """Parse the command line, run its command, and return the exit code."""
     if argv and not argv[0].startswith("-") and argv[0] not in _COMMANDS:
         return fail(_unknown_command(parser.prog, argv[0]))
     try:
@@ -588,7 +536,7 @@ def _parse_and_run(
 
 
 def _unknown_command(program: str, command: str) -> str:
-    """Refuse ``command``, which is not a command, naming the nearest one if any.
+    """Return the message for an unknown command, with the nearest one if any.
 
     >>> "Did you mean pprl hash?" in _unknown_command("pprl", "hahs")
     True
@@ -606,14 +554,13 @@ def _run(
     bundle: dict | None,
     command_line: str,
 ) -> int:
-    """Run the pprl command named by the parsed arguments; return the exit code."""
+    """Run the command that ``args`` names, and return the exit code."""
     if args.command in ROLE_COMMANDS:
         if marker is None:  # Never: main runs this only in a workspace.
             raise AssertionError
         return run_role_command(args.command, marker, bundle, workspace())
     if args.command in PROJECT_COMMANDS:
-        # The coordinator writes the project's settings, so a problem with
-        # them comes with the coordinator's fix.
+        # The coordinator writes the settings, so show the coordinator how to fix them.
         with _wording.for_settings_writer():
             return _run_project_command(args, marker, command_line)
     if args.command == "inspect":
@@ -635,11 +582,9 @@ def _run(
 def _run_project_command(
     args: argparse.Namespace, marker: Marker | None, command_line: str
 ) -> int:
-    """Run the project command named by the parsed arguments.
+    """Run the project command that ``args`` names, and return the exit code.
 
-    invite runs in a folder that is not yet a workspace, and makes it one.
-    Every other runs in the workspace, whose marker is ``marker``. The run
-    is logged under ``command_line``. Return the exit code.
+    ``marker`` is None only for invite, which makes the workspace.
     """
     folder = workspace()
     if args.command == "invite":

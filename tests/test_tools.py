@@ -197,8 +197,8 @@ SCENARIO_MISTAKES: list[tuple[dict, str, Message]] = [
         msg.SCENARIO_BAD_MAX_EDITS,
     ),
 ]
-# Each mistake in a scenario's files: the text of each file by name, where the
-# mistake is found, and the message.
+# Each mistake in a scenario's files: the text of each file by name, where the mistake
+# is found, and the message.
 SCENARIO_FILE_MISTAKES: list[tuple[dict[str, str], str, Message]] = [
     ({"1.yml": "seed: [1\n"}, "1.yml", msg.SCENARIO_NOT_YAML),
     ({"1.yml": "seed: 1\nseed: 2\n"}, "1.yml", msg.SCENARIO_LINE_REPEATED),
@@ -226,8 +226,8 @@ SWEEP_MISTAKES: list[tuple[dict, str, Message]] = [
     ({"output": "../sweep.csv"}, "output", pprl_msg.NAME_OUTSIDE),
     ({"workers": 0}, "is 0", msg.WORKERS_INVALID),
 ]
-# Each mistake in the rows of a patient file that a sweep reads, in the same
-# way. Each row is an id, a name and a city.
+# Each mistake in the rows of a patient file that a sweep reads, in the same way. Each
+# row is an id, a name and a city.
 PATIENT_MISTAKES: list[tuple[list[tuple[str, str, str]], str, Message]] = [
     ([], "patients.csv", pprl_msg.FILE_NO_ROWS),
     (
@@ -245,7 +245,7 @@ PATIENT_MISTAKES: list[tuple[list[tuple[str, str, str]], str, Message]] = [
 
 
 def _refused(folder: Path, tool: str, where: str, message: Message) -> None:
-    """Run ``tool``, which should show ``message`` and ``where``, and write nothing."""
+    """Check that ``tool`` shows ``message`` and ``where``, and writes nothing."""
     before = files_in(folder)
     rc, output = run_in(folder, [tool, f"{tool}.yml"])
     assert rc == 1, output
@@ -283,7 +283,7 @@ class TestTools:
         where: str,
         message: Message,
     ) -> None:
-        """Sweep refuses a patient file with rows it cannot use, and names the rows."""
+        """Sweep refuses a patient file with rows that it cannot use, and names them."""
         for site in SITES:
             lines = [(SYNTH_ID, "name", "city"), *rows]
             text = "".join(f"{','.join(line)}\n" for line in lines)
@@ -353,7 +353,7 @@ class TestTools:
 
     @pytest.mark.parametrize("tool", ["synth", "sweep"])
     def test_no_file(self, tmp_path: Path, tool: str) -> None:
-        """A tool says when it is given no file, or one that is not there."""
+        """A tool says when it gets no file, or one that does not exist."""
         for argv, message in (
             ([tool], msg.TOOL_USAGE),
             ([tool, "missing.yml"], msg.INPUT_NOT_FOUND),
@@ -382,7 +382,7 @@ class TestBenchmarkReport:
     def test_steps(self) -> None:
         """Each step has a row, with its time and shares at the largest size.
 
-        A command whose peak memory is unknown is reported too.
+        A command whose peak memory is not known is reported too.
         """
         results, expected = [], []
         for command in ("hash", "link", "pack", "merge"):

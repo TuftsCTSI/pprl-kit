@@ -1,19 +1,10 @@
 """Draw the histogram of a linkage's best scores, as text and as SVG.
 
-The histogram shows the best scores of up to _quality.SAMPLE records per
-site, all sites together, on a log scale. It is drawn from the linkage's
-best scores alone, so it holds counts only.
+It shows the best scores of a sample of each site's records, all sites together, on a
+log scale. It is drawn only from the counts of the scores.
 
-pprl link writes it to the link agent's log, after the linkage
-summary, and the receipt carries it to the coordinator (see
-``histogram_text``). Each row is a range of scores, drawn as a bar of
-Unicode block characters, with its count. The rows around the review band
-are one bin wide, and the rest _COARSE bins wide.
-
-pprl report draws it as SVG for the coordinator's report, from the link
-agent's receipt (see ``histogram_svg``). The threshold is drawn as a line,
-and the review band is shaded. pprl writes the SVG itself from a few rectangles,
-lines and labels, so it needs no plotting library.
+pprl link writes the text to the link agent's log, and the receipt carries it to the
+coordinator. pprl report draws the SVG from that receipt.
 """
 
 import math
@@ -26,10 +17,9 @@ from ._shared import paired
 if TYPE_CHECKING:
     from ._facts import Linkage
 
-# The figure's size and the margins around its axes, in pixels.
+# In pixels. The margins are around the axes.
 WIDTH, HEIGHT = 720, 300
 LEFT, RIGHT, TOP, BOTTOM = 64, 20, 12, 48
-# Colors for the bars, the review band, the threshold, and the text and axes.
 BAR_COLOR, BAND_COLOR, THRESHOLD_COLOR, INK = (
     "#2b5a9e",
     "#f0b46a",
@@ -37,26 +27,22 @@ BAR_COLOR, BAND_COLOR, THRESHOLD_COLOR, INK = (
     "#1d1d1f",
 )
 
-# The bottom of the log scale. It is below 1, so a bin with one record still
-# gets a visible bar.
+# The bottom of the log scale. It is below 1, so that a bin with one record has a bar.
 FLOOR = 0.5
-# The text histogram's longest bar, in columns.
-TEXT_WIDTH = 40
-# A bar's last column, by the eighths of a column it fills.
+TEXT_WIDTH = 40  # The longest bar in the text, in columns
+# A bar's last column, by how many eighths of it are full.
 _EIGHTHS = " ▏▎▍▌▋▊▉"
-# How many bins each row of the text histogram holds, outside the review band
-# and this many bins on either side of it.
+# How many bins a row of the text holds, away from the review band. In the band, and for
+# this many bins on each side of it, a row holds one bin.
 _COARSE = 5
-# The text histogram's markers, for the threshold's row and the review band's.
 THRESHOLD_MARK, BAND_MARK = "»", "·"
 
 
 def histogram_text(quality: Linkage) -> str:
     """Draw a text histogram of a linkage's best scores, from its ``quality``.
 
-    Each row gives its lowest score, a marker, the bar and the count. The
-    threshold's row is marked with THRESHOLD_MARK, and the review band's
-    other rows with BAND_MARK. A key to the markers follows the rows.
+    Each row has its lowest score, a marker, the bar and the count. A key to the markers
+    follows the rows.
     """
     counts = [int(count) for count in quality["best"]]
     band_low, band_high = (float(edge) for edge in quality["review_band"])
@@ -100,9 +86,8 @@ def _index(score: float) -> int:
 def _ranges(counts: list[int], band: range) -> list[tuple[int, int]]:
     """Return each row's (first bin, bin after its last), for the text histogram.
 
-    The rows from _COARSE bins below the review ``band`` to _COARSE bins above
-    it hold one bin each. Below them, rows of _COARSE bins reach down to the
-    lowest score found; above them, they reach up to 1.
+    The rows reach down to the lowest score found, and always to just below the review
+    ``band``.
 
     >>> rows = _ranges([0] * 68 + [1] * 32, range(80, 90))
     >>> rows[:3], rows[-2:], len(rows)
@@ -129,8 +114,7 @@ def _decades(counts: list[int]) -> int:
 def _bar(count: int, decades: int) -> str:
     """Draw the bar for ``count``, on a log scale up to 10 ** ``decades``.
 
-    It is up to TEXT_WIDTH columns long, in eighths of a column. A count of
-    one or more always gets a visible bar, and a count of 0 none.
+    Only a count of 0 has no bar.
 
     >>> _bar(0, 2), _bar(1, 2), _bar(100, 2) == "█" * TEXT_WIDTH
     ('', '█████▎', True)
@@ -230,8 +214,7 @@ def histogram_svg(quality: Linkage) -> str:
 def _lowest(band_low: float, counts: list[int]) -> float:
     """Return where the axis starts.
 
-    The axis starts just below the lowest score found, or at the review band,
-    whichever is lower.
+    It is just below the lowest score found or the review band, whichever is lower.
 
     >>> _lowest(0.75, [0] * 60 + [3] + [0] * 39)
     0.58
@@ -240,15 +223,11 @@ def _lowest(band_low: float, counts: list[int]) -> float:
     return max(0.0, round(min(band_low, first * _quality.BIN) - 0.02, 2))
 
 
-# Axes up to this length (in score units) get a tick every 0.05. Longer axes
-# get a tick every 0.1.
-_SHORT_AXIS = 0.3
+_SHORT_AXIS = 0.3  # The longest axis, in score units, with a tick every 0.05
 
 
 def _ticks(low: float) -> list:
     """Return the tick marks for an axis from ``low`` to 1.
-
-    Ticks are every 0.05, or every 0.1 on a long axis.
 
     >>> _ticks(0.78)
     [0.8, 0.85, 0.9, 0.95, 1.0]

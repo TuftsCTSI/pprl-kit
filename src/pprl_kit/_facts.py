@@ -1,25 +1,18 @@
 """The data line that ends each run's record in the log.
 
-Each run's record in the log ends with one [INFO] line of data: a JSON
-object on a single line, after "facts: ". It holds whose workspace ran which command,
-with which release, when it started, how long it took, how it ended, and
-the counts the command knows. pprl destroy ends its record in the receipt
-with one too, which also names the workspace it destroyed. A report reads
-only these lines, never the prose of the other lines, whose wording may
-change.
+It is one [INFO] line, with a JSON object of what the run did and counted:
 
     [INFO] facts: {"participant": "site_a", "command": "hash", "release": ...}
 
-Every key the line can hold is defined once, in ``DEFINED``, and what it holds
-of a linkage in ``Linkage``. The counts that
-two participants both log are paired once, in ``equal_counts``, for the report
-to use one when the other was not received. The line holds no identifier, no
-hash, and no text the user supplied. Names in it come from pprl or the bundle:
-participants, roles, sites, tables, columns, partitions, rules' positions, and
-merge's strategies.
+The project's report reads only these lines, because the wording of the others can
+change.
 
-A reader checks ``release`` and ``code`` first, and treats a line from another
-build as one it cannot read, as every command does with a file.
+The line holds no identifier, no hash, and no text that the user supplied. The names in
+it come from pprl or the bundle: participants, roles, sites, tables, columns,
+partitions, the positions of rules, and merge's strategies.
+
+A reader checks ``release`` and ``code`` first. It cannot read a line from another
+build.
 """
 
 import json
@@ -35,8 +28,8 @@ if TYPE_CHECKING:
 # The start of the data line, after its [INFO] tag.
 LEAD = msg.INFO_FACTS.text[: msg.INFO_FACTS.text.index("{")]
 
-# Every key of the data line, with what it holds. Counts are numbers of rows
-# unless their definition says otherwise.
+# Every key that the data line can have, and what it holds. A count is a number of rows,
+# unless its definition says otherwise.
 DEFINED = {
     # Every run
     "participant": (
@@ -46,12 +39,10 @@ DEFINED = {
     "command": "the command that ran, or null if it was not one of pprl's",
     "release": "the release of pprl that ran",
     "started": "when the run started, in ISO 8601, with its offset from UTC",
-    "install": (
-        "how pprl was installed (see _system.install_method), or null if it is unknown"
-    ),
+    "install": "how pprl was installed, or null if it is unknown",
     "code": (
         "the SHA-256 of pprl's own files as installed, the same for the same "
-        "code however it was installed (see _shipped.code_fingerprint), or null"
+        "code however it was installed, or null if it is unknown"
     ),
     "packages": (
         "the version of each package that affects what pprl computes, null "
@@ -88,7 +79,7 @@ DEFINED = {
         "and hashed nothing"
     ),
     # pprl link
-    "linkage": "the linkage summary's figures, without its wording (see Linkage)",
+    "linkage": "the linkage summary's figures, as in Linkage",
     # pprl pack
     "packed": (
         "for each table, the site's patients with rows (with_rows) and with "
@@ -136,8 +127,8 @@ DEFINED = {
 class NearMisses(TypedDict):
     """The near misses among one site's records, at the other site of a pair.
 
-    They are records not linked to the other site, whose best score there is
-    in the part of the review band below the threshold.
+    They are records that are not linked to the other site, whose best score there is in
+    the review band, below the threshold.
     """
 
     sample: int  # the site's records sampled
@@ -148,8 +139,8 @@ class NearMisses(TypedDict):
 class FalsePairs(TypedDict):
     """A rough estimate of a pair of sites' false pairs, with its 95% range.
 
-    A value is None if no number of false pairs can explain the records with
-    several candidates.
+    A value is None if no number of false pairs can explain the records with several
+    candidates.
     """
 
     estimate: int | None
@@ -180,36 +171,32 @@ class RareCombinations(TypedDict):
 
 
 class Linkage(TypedDict):
-    """The linkage summary's figures: all that the data line holds of a linkage.
-
-    They are counts, estimates and scores, never a record.
-    """
+    """The linkage summary's figures: counts, estimates and scores, never a record."""
 
     threshold: float
     review_band: list[float]  # the band's lowest and highest score
     pairs: list[SitePair]
     rare_combinations: RareCombinations
-    # The patients at each number of sites, from 1 to every site, keyed by
-    # that number as text. Each group is one patient, and so is each record in
-    # no group.
+    # The patients at each number of sites, keyed by that number as text. Each group is
+    # one patient, and so is each record in no group.
     groups_by_sites: dict[str, int]
-    # How many sampled records' best scores fall in each bin, from 0 to 1, for
-    # all sites together
+    # How many sampled records have their best score in each bin, from 0 to 1, for all
+    # sites together
     best: list[int]
 
 
 class FactsError(KeyError):
-    """Raised when a command records a key that DEFINED leaves out."""
+    """Raised if a command records a key that DEFINED does not have."""
 
 
 def check(key: str) -> None:
-    """Refuse a key that is not defined (see DEFINED)."""
+    """Raise FactsError if ``key`` is not in DEFINED."""
     if key not in DEFINED:
         raise FactsError(key)
 
 
 def _plain(value: object) -> object:
-    """Turn a value json cannot write, such as a numpy number, into a plain one."""
+    """Turn a value that JSON cannot hold, such as a numpy number, into a plain one."""
     if hasattr(value, "tolist"):  # numpy's numbers and arrays
         return value.tolist()  # ty: ignore[call-non-callable]
     if isinstance(value, set | frozenset):
@@ -229,10 +216,10 @@ def _finite(value: object) -> object:
 
 
 def line(facts: dict) -> str:
-    """Write the data line for ``facts``, after its lead but without its tag.
+    """Write the data line for ``facts``, without its tag.
 
-    Text that is not ASCII is written as it is, so that text marked as
-    supplied is still withheld.
+    Text that is not ASCII is written as it is. If it was escaped, text that is marked
+    as supplied would not be withheld.
     """
     for key in facts:
         check(key)
@@ -243,10 +230,9 @@ def line(facts: dict) -> str:
 
 
 def read(lines: Iterable[str]) -> dict | None:
-    """Read the data line among a run's logged ``lines`` (see _log.logged_runs).
+    """Read the data line among a run's logged ``lines``.
 
-    Return None if the run has no data line, or if it is not a JSON object.
-    The dict may be from another build.
+    It can be from another build. Return None if there is none, or if it is damaged.
     """
     lead = f"{msg.INFO_TAG} {LEAD}"
     found = None
@@ -259,7 +245,7 @@ def read(lines: Iterable[str]) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-# The keys whose numbers are counts. Every whole number under them is one.
+# Every whole number under these keys is a count.
 COUNTED = (
     "select",
     "cohort",
@@ -278,9 +264,9 @@ COUNTED = (
 def counts(facts: Mapping[str, Mapping]) -> dict[tuple, int]:
     """Name each count in every participant's data lines.
 
-    ``facts`` holds each participant's data lines, merged into one dict. A
-    count's name is the participant, the key, and the path to it under the
-    key: a dict's key, or a list's position.
+    ``facts`` holds each participant's data lines, merged into one dict. A count's name
+    is the participant, the key, and the path to it under the key, by dict key or list
+    position.
 
     >>> counts({"site_a": {"records": 412, "seconds": 3.1}})
     {('site_a', 'records'): 412}
@@ -308,10 +294,11 @@ def _walk(name: tuple, value: object, found: dict[tuple, int]) -> None:
 
 
 def equal_counts(facts: Mapping[str, Mapping]) -> list[tuple[tuple, tuple]]:
-    """Pair each count of a site's that another participant also logged with it.
+    """Pair each count of a site's with the same count that another participant logged.
 
-    The counts are named as ``counts`` names them, the site's first. A site
-    whose data lines are missing from ``facts`` has its pairs too.
+    So the report can use one if the other was not received. The names are as in
+    ``counts``, the site's first. A site whose data lines are missing from ``facts`` has
+    its pairs too.
     """
     found = []
     for participant, known in facts.items():
@@ -331,7 +318,8 @@ def equal_counts(facts: Mapping[str, Mapping]) -> list[tuple[tuple, tuple]]:
                     (participant, "merge", table, n, "people_by_site", site),
                 )
                 for n, part in enumerate(parts)
-                # A table merged whole has the people that pack gave rows.
+                # Only a table that is merged whole has all the people that pack
+                # counted.
                 if part["partition"] is None
                 for site in part["people_by_site"]
             ]

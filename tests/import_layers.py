@@ -1,8 +1,8 @@
 """Check that pprl's modules import each other only as the layers allow.
 
-The conventions put each module in a layer, and say what the modules of a
-layer may import. A module that they leave out is a problem, so each new
-module needs a place in the design.
+The conventions put each module in a layer, and say what the modules of a layer may
+import. A module that is in no layer is a problem, so each new module needs a place in
+the design.
 """
 
 import ast
@@ -19,13 +19,13 @@ CONVENTIONS = TEST_DIR / "conventions.yml"
 PACKAGE = "pprl_kit"
 # The packages of this repository. pprl may import only its own modules.
 _OWN_PACKAGES = (PACKAGE, "tests", "tools")
-# The settings of each entry in the conventions on imports. All are required.
+# The settings of each entry in the conventions on imports, all of them required.
 _KEYS = {
     "layers": {"name", "purpose", "within", "modules"},
     "exceptions": {"module", "imports", "reason"},
     "dynamic": {"module", "reason"},
 }
-# What the modules of one layer may import from it (see the conventions).
+# What the modules of a layer may import from that layer.
 _WITHIN = ("above", "none")
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 
@@ -33,7 +33,7 @@ _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 class Import(NamedTuple):
     """One import of a module in this repository."""
 
-    target: str | None  # None if the name is worked out as pprl runs
+    target: str | None  # None if the name is worked out as pprl runs.
     line: int
     in_function: bool
 
@@ -46,7 +46,7 @@ def conventions(subject: str) -> dict:
 
 
 def sources() -> dict[str, str]:
-    """Return the source of each module of pprl, by its dotted name in the package."""
+    """Return the source of each module of pprl, by its name in the package."""
     root = SOURCE_ROOT / "src" / PACKAGE
     return {
         ".".join(path.relative_to(root).with_suffix("").parts): read_text(path)
@@ -55,10 +55,10 @@ def sources() -> dict[str, str]:
 
 
 def imports_of(module: str, source: str, modules: Collection[str]) -> list[Import]:
-    r"""List the imports in ``source``, ``module``'s, of this repository's modules.
+    r"""List what ``module``, with this ``source``, imports from this repository.
 
-    ``modules`` names every module of pprl. Every import counts, including one
-    inside a function, and one for types alone.
+    ``modules`` has the name of every module of pprl. An import inside a function
+    counts, and so does one only for types.
 
     >>> source = "from . import _a, _b as b\ndef f():\n    from ._c import x"
     >>> [tuple(i) for i in imports_of("_d", source, ["_a", "_b", "_c"])]
@@ -79,7 +79,7 @@ def imports_of(module: str, source: str, modules: Collection[str]) -> list[Impor
 def _imports(
     node: ast.AST, *, in_function: bool = False
 ) -> Iterator[tuple[ast.Import | ast.ImportFrom | ast.Call, bool]]:
-    """Find the imports and calls below ``node``, and whether a function holds each."""
+    """Find the imports and calls below ``node``, and whether each is in a function."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.Import, ast.ImportFrom, ast.Call)):
             yield child, in_function
@@ -111,7 +111,7 @@ def _targets(
 
 
 def _module(name: str, modules: Collection[str]) -> str:
-    """Shorten ``name``, of a module or a package, to the module's name in pprl.
+    """Return the name in the package of the module or package ``name``.
 
     >>> _module("pprl_kit._a", ["_a"]), _module("pprl_kit", ["__init__"])
     ('_a', '__init__')
@@ -124,8 +124,8 @@ def _module(name: str, modules: Collection[str]) -> str:
 def problems(rules: dict, code: dict[str, str]) -> list[str]:
     """List every way that ``code`` breaks ``rules``, the conventions on imports.
 
-    ``code`` holds each module's source, by its name. An exception that the
-    code no longer needs is a problem too.
+    ``code`` has each module's source, by its name. An exception that the code does not
+    need is a problem too.
     """
     if found := [*_form_problems(rules)] or [*_listing_problems(rules, code)]:
         return found
@@ -160,7 +160,7 @@ def problems(rules: dict, code: dict[str, str]) -> list[str]:
 
 
 def _form_problems(rules: dict) -> Iterator[str]:
-    """Find the settings that ``rules`` leaves out, leaves empty or does not have."""
+    """Find the settings that are missing, empty or unknown."""
     if rules.keys() != _KEYS.keys():
         yield f"imports: should have exactly the settings {', '.join(_KEYS)}"
         return
@@ -173,7 +173,7 @@ def _form_problems(rules: dict) -> Iterator[str]:
 
 
 def _listing_problems(rules: dict, code: Collection[str]) -> Iterator[str]:
-    """Find the modules of ``code`` that are not in exactly one layer of ``rules``."""
+    """Find the modules that are not in exactly one layer."""
     listed = Counter(m for layer in rules["layers"] for m in layer["modules"])
     for module in sorted({*code, *listed}):
         if module not in code:
@@ -185,7 +185,7 @@ def _listing_problems(rules: dict, code: Collection[str]) -> Iterator[str]:
 def _allowed(
     importer: tuple[int, int], imported: tuple[int, int], layers: list[dict]
 ) -> bool:
-    """Tell whether the module placed at ``importer`` may import that at ``imported``.
+    """Tell whether the module at ``importer`` may import the one at ``imported``.
 
     Each place is a layer's number, and a position in the layer.
     """

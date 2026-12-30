@@ -1,8 +1,6 @@
 """Define the selection rules that decide which rows of each table are in the study.
 
-Each table a site sends has an entry in the site's bundle. The entry gives
-the table's columns, its primary key, and the rules that pprl hash
-applies to it, as the coordinator wrote them in project.yml:
+A site's bundle has an entry for each table:
 
     {"columns": ["person_id", "year", "neighborhood"],
      "primary_key": ["person_id", "year"],
@@ -12,38 +10,22 @@ applies to it, as the coordinator wrote them in project.yml:
      "compared": [{"partition": None,
                    "compare": {"latest": "year"}}]}
 
-``keep`` lists the rules a row must meet to be kept. They are applied in
-order, so pprl hash can report how many rows each rule left out. The kinds of
-rule are:
+``keep`` lists the rules that a row must meet. They are applied in order, so that
+pprl hash can report how many rows each rule left out. The kinds of rule are:
 
-* ``not_empty: <column>``: the column has a value. An empty cell is NULL.
-* ``one_of: {<column>: [<value>, ...]}``: the column's value exactly
-  matches one of these values, compared as text.
-* ``found_in: {table: <table>, on: [<column>, ...]}``: the other table, as
-  pprl hash kept it, has a row with the same values in these columns. The id
-  column must be one of them.
+* ``not_empty: <column>``: the column has a value.
+* ``one_of: {<column>: [<value>, ...]}``: the column has one of these values,
+  compared as text.
+* ``found_in: {table: <table>, on: [<column>, ...]}``: the other table kept a row
+  with the same values in these columns, which include the id column.
 
-Each table's primary key must be unique among the kept rows, with a value
-in each of its columns.
+``partitions`` and ``compared`` say what merge will compare, so that pprl hash can
+refuse a value that merge cannot use. ``partitions`` maps the column that splits
+the table, if any, to its values. ``compared`` lists each comparison, with the
+partition that it applies to, or None for every row.
 
-``partitions`` and ``compared`` say what merge will compare, so that pprl hash
-can refuse a value that merge could not use (see ``requirements``).
-``partitions`` maps the column that splits the table, if one does, to the
-values it may have. ``compared`` lists each comparison, as the merge rules
-write it, with the partition whose rows it applies to, or None for every
-row. pprl bundles derives both from the merge rules.
-
-pack checks everything again on the rows that pprl hash kept (see
-``violations``).
-
-Each kind of rule is a class, listed in ``KINDS``. The class says what can
-be wrong with the rule's settings, which rows it keeps, how to describe a
-row it leaves out (for pprl hash's summary), and how a guide shows it (for
-pprl invite).
-
-All rows of one patient share the patient's id, and ``found_in`` always
-matches on the id. So a command can apply every rule to one subset of
-patients at a time, using the rows of those patients from each table.
+Every rule can be applied to a subset of the patients at a time, with those
+patients' rows from each table, because ``found_in`` always matches on the id.
 """
 
 from dataclasses import dataclass
@@ -71,6 +53,10 @@ if TYPE_CHECKING:
 MOST_KEEP = 50
 MOST_ONE_OF = 10_000
 
+# Returns the values in some columns of the rows that another table kept, for the
+# same patients.
+type Keys = Callable[[str, list[str]], pd.MultiIndex]
+
 # The settings for each table in a site's bundle.
 SETTINGS_KEYS = (
     "columns",
@@ -97,10 +83,7 @@ def parts(rule: dict) -> tuple[str, Any]:  # rule: a rule's settings as YAML giv
 
 
 class _Kind[S]:
-    """A kind of rule, identified by the name used in ``keep``.
-
-    The kind's wording is in RULE_PROBLEMS and RULE_DESCRIPTIONS.
-    """
+    """A kind of rule. ``name`` is its name in ``keep``."""
 
     name: str
 
@@ -109,22 +92,21 @@ class _Kind[S]:
     ) -> str | None:
         """Find what is wrong with ``setting``, from a rule of the table ``name``.
 
-        Return the problem as the end of a RULE_INVALID message (see
-        ``check_site_tables``), or None if nothing is wrong. The values that
-        the rule lists are checked by ``listed_problem``.
+        Return the end of a RULE_INVALID message, or None if nothing is wrong. This
+        does not check the values that the rule lists.
         """
         raise NotImplementedError
 
     def listed_problem(self, setting: S, place: str) -> str | None:  # noqa: ARG002 (subclasses may use it)
         """Find what is wrong with the values that ``setting`` lists, if any.
 
-        ``setting`` has no other problem. ``place`` names the rule, at the
-        start of the message. Return None if nothing is wrong.
+        ``setting`` has no other problem. ``place`` names the rule, at the start of
+        the message. Return None if nothing is wrong.
         """
         return None
 
-    def kept(self, setting: S, rows: pd.DataFrame, keys: Callable) -> pd.Series:
-        """Return which ``rows`` meet the rule, as a boolean Series (see ``kept``)."""
+    def kept(self, setting: S, rows: pd.DataFrame, keys: Keys) -> pd.Series:
+        """Tell which ``rows`` meet the rule."""
         raise NotImplementedError
 
     def described(self, setting: S) -> str:
@@ -142,15 +124,11 @@ class _Kind[S]:
         return setting
 
     def key(self, setting: S) -> Hashable:
-        """Return what decides the rows the rule keeps.
-
-        Two rules of a kind with the same key keep the same rows, however
-        they list their values.
-        """
+        """Return a key that is the same for two rules that keep the same rows."""
         raise NotImplementedError
 
     def looks_in(self, setting: S) -> list:  # noqa: ARG002 (subclasses may use it)
-        """List the other tables the rule looks in."""
+        """List the other tables that the rule looks in."""
         return []
 
 
@@ -168,7 +146,7 @@ class _NotEmpty(_Kind[str]):
         return _column_problem(setting, name, tables)
 
     @override
-    def kept(self, setting: str, rows: pd.DataFrame, keys: Callable) -> pd.Series:
+    def kept(self, setting: str, rows: pd.DataFrame, keys: Keys) -> pd.Series:
         return rows[setting] != ""
 
     @override
@@ -225,7 +203,7 @@ class _OneOf(_Kind[dict]):
         return column, frozenset(value_texts(values))
 
     @override
-    def kept(self, setting: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
+    def kept(self, setting: dict, rows: pd.DataFrame, keys: Keys) -> pd.Series:
         ((column, values),) = setting.items()
         return rows[column].isin(values)
 
@@ -281,7 +259,7 @@ class _FoundIn(_Kind[dict]):
         return setting["table"], frozenset(setting["on"])
 
     @override
-    def kept(self, setting: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
+    def kept(self, setting: dict, rows: pd.DataFrame, keys: Keys) -> pd.Series:
         on = setting["on"]
         found = _key_index(rows, on).isin(keys(setting["table"], on))
         return pd.Series(found, index=rows.index)
@@ -305,16 +283,11 @@ class _FoundIn(_Kind[dict]):
         return [setting["table"]]
 
 
-# Every kind of rule, keyed by its name.
 KINDS = {kind.name: kind for kind in (_NotEmpty(), _OneOf(), _FoundIn())}
 
 
 def _column_problem(column: str, name: str, tables: dict) -> str | None:
-    """Report a rule of the table ``name`` that names a column the table lacks.
-
-    Return a message if ``column`` is not one of the table's columns, or None
-    if it is.
-    """
+    """Return a message if the table ``name`` does not have ``column``, or None."""
     if column in tables[name]["columns"]:
         return None
     return msg.RULE_PROBLEMS["column"](column=column, table=name)
@@ -331,11 +304,10 @@ def check_site_tables(
     id_column: str | None = None,
     label: str = Label.TABLES,
 ) -> bool:
-    """Check `tables` as a site's bundle holds it, and return whether all are usable.
+    """Check `tables` as a site's bundle holds it, and return whether it is valid.
 
-    The check covers each table's columns, primary key and rules (see the
-    module docstring). If ``id_column`` is given, every table must have that
-    column in its primary key. The checks are reported under ``label``.
+    If ``id_column`` is given, every table must have it in its primary key. Report
+    each problem under ``label``.
     """
     if not _well_formed(tables):
         ctx.fail(label, msg.SITE_TABLES_INVALID())
@@ -363,10 +335,7 @@ def check_site_tables(
 
 
 def _well_formed(tables: object) -> TypeIs[dict]:
-    """Tell whether each table has its columns, its primary key and its comparisons.
-
-    The rules are checked separately, by ``_table_problems``.
-    """
+    """Tell whether every setting but ``keep`` has the right form."""
 
     def names(value: object) -> bool:
         return (
@@ -391,7 +360,7 @@ def _well_formed(tables: object) -> TypeIs[dict]:
 
 
 def _comparisons_well_formed(settings: dict) -> bool:
-    """Tell whether a table's ``partitions`` and ``compared`` can be used."""
+    """Tell whether a table's ``partitions`` and ``compared`` have the right form."""
     partitions, compared = settings["partitions"], settings["compared"]
     if not (
         isinstance(partitions, dict)
@@ -413,7 +382,7 @@ def _comparisons_well_formed(settings: dict) -> bool:
 
 
 def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]:
-    """List the problems with the rules of the table ``name``, as messages."""
+    """List the problems with the rules of the table ``name``."""
     settings = tables[name]
     keep = settings["keep"]
     if not isinstance(keep, list):
@@ -421,7 +390,7 @@ def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]
     if len(keep) > MOST_KEEP:
         return [msg.KEEP_TOO_MANY(table=name, most=MOST_KEEP, count=len(keep))]
     problems = []
-    first = {}  # The position of the first rule with each key
+    first = {}  # The number of the first rule with each key
     for n, rule in enumerate(keep, start=1):
         if problem := _rule_problem(rule, name, tables, id_column):
             problems.append(msg.RULE_INVALID(n=n, table=name, problem=problem))
@@ -440,11 +409,7 @@ def _table_problems(name: str, tables: dict, id_column: str | None) -> list[str]
 def _rule_problem(
     rule: object, name: str, tables: dict, id_column: str | None
 ) -> str | None:
-    """Find what is wrong with one of a table's rules.
-
-    Return the problem as the end of a RULE_INVALID message, or None if
-    nothing is wrong.
-    """
+    """Return the end of a RULE_INVALID message, or None if nothing is wrong."""
     if not (isinstance(rule, dict) and len(rule) == 1 and next(iter(rule)) in KINDS):
         return msg.RULE_PROBLEMS["form"]()
     kind, setting = parts(rule)
@@ -454,7 +419,7 @@ def _rule_problem(
 def keep_as_text(keep: object) -> object:
     """Return ``keep``, which may be wrong, with each rule's listed values as text.
 
-    A bundle holds them only as text, since it can't hold a date.
+    A bundle cannot hold a date.
 
     >>> keep_as_text([{"one_of": {"year": [2024, "2025"]}}, {"not_empty": "year"}])
     [{'one_of': {'year': ['2024', '2025']}}, {'not_empty': 'year'}]
@@ -482,14 +447,14 @@ def _looks_in(settings: dict) -> list[str]:
 
 
 def _sorter(tables: dict) -> TopologicalSorter:
-    """Sort the tables so each comes after the tables its ``found_in`` rules use."""
+    """Sort the tables so that each comes after the tables its rules look in."""
     return TopologicalSorter(
         {name: _looks_in(settings) for name, settings in tables.items()}
     )
 
 
 def _loop(tables: dict) -> list[str] | None:
-    """Find a loop of ``found_in`` rules and return its tables, or None."""
+    """Return the tables whose ``found_in`` rules form a loop, or None."""
     try:
         _sorter(tables).prepare()
     except CycleError as error:
@@ -498,9 +463,9 @@ def _loop(tables: dict) -> list[str] | None:
 
 
 def in_order(tables: dict) -> list:
-    """Order the table names so each comes after the tables its rules look in.
+    """Order the tables so that each comes after the tables its rules look in.
 
-    A table's ``found_in`` rules need those other tables to be selected first.
+    A ``found_in`` rule needs the other table's kept rows.
 
     >>> in_order({
     ...     "people": {"keep": [{"found_in": {"table": "years", "on": ["id"]}}]},
@@ -516,19 +481,14 @@ def in_order(tables: dict) -> list:
 # ---------------------------------------------------------------------------
 
 
-def kept(rule: dict, rows: pd.DataFrame, keys: Callable) -> pd.Series:
-    """Tell which ``rows`` meet ``rule``, as a boolean Series.
-
-    ``rows`` is a DataFrame of strings. ``keys(table, on)`` returns, as a
-    MultiIndex, the values in the columns ``on`` from the rows that another
-    table kept for the same patients.
-    """
+def kept(rule: dict, rows: pd.DataFrame, keys: Keys) -> pd.Series:
+    """Tell which ``rows``, all of them text, meet ``rule``."""
     kind, setting = parts(rule)
     return KINDS[kind].kept(setting, rows, keys)
 
 
 def looked_in(tables: dict) -> set[str]:
-    """List the tables that any of ``tables``' ``found_in`` rules look in.
+    """Return the tables that any table's ``found_in`` rules look in.
 
     >>> looked_in({
     ...     "people": {"keep": [{"found_in": {"table": "years", "on": ["id"]}}]},
@@ -544,10 +504,8 @@ def bucket_rows(
 ) -> Callable[[str], pd.DataFrame]:
     """Make a function that returns a table's rows from bucket ``b``.
 
-    ``buckets`` maps each table's name to its Buckets. The bucket of a
-    table in ``kept`` is read at most once, and kept only as long as the
-    function is. Any other table's bucket is read each time, and never kept,
-    so that only the tables that rules look in are held at once.
+    To save memory, the function holds only the rows of the tables in ``kept``. It
+    reads any other table's bucket again each time.
     """
     read: dict[str, pd.DataFrame] = {}
 
@@ -561,12 +519,8 @@ def bucket_rows(
     return rows
 
 
-def keys_from(rows: Callable[[str], pd.DataFrame]) -> Callable:
-    """Make the ``keys`` function for ``kept`` and ``violations`` from ``rows``.
-
-    ``rows(table)`` returns the rows that another table kept for the same
-    patients (see bucket_rows).
-    """
+def keys_from(rows: Callable[[str], pd.DataFrame]) -> Keys:
+    """Make ``Keys`` from a function that returns the rows that a table kept."""
 
     def keys(table: str, on: list[str]) -> pd.MultiIndex:
         return _key_index(rows(table), on)
@@ -574,17 +528,13 @@ def keys_from(rows: Callable[[str], pd.DataFrame]) -> Callable:
     return keys
 
 
-def bucket_keys(buckets: dict[str, Buckets], b: int) -> Callable:
-    """Make the ``keys`` function for ``kept`` and ``violations`` from bucket ``b``.
-
-    ``buckets`` maps each table's name to its Buckets. Each table's
-    bucket is read at most once, and kept only as long as the function is.
-    """
+def bucket_keys(buckets: dict[str, Buckets], b: int) -> Keys:
+    """Make ``Keys`` from bucket ``b``, and read each table's bucket at most once."""
     return keys_from(bucket_rows(buckets, b, buckets))
 
 
 def _key_index(rows: pd.DataFrame, on: list[str]) -> pd.MultiIndex:
-    """Index the values of ``rows`` in the columns ``on``, in the form ``kept`` uses."""
+    """Index the values of ``rows`` in the columns ``on``."""
     return pd.MultiIndex.from_frame(rows[on])
 
 
@@ -597,9 +547,9 @@ def _key_index(rows: pd.DataFrame, on: list[str]) -> pd.MultiIndex:
 class Requirement:
     """Something that merge needs of every kept row of a table.
 
-    ``bad`` finds the rows that don't meet it, as a boolean Series, and
-    ``problem`` says so, given the table's file ``name`` and the ``rows``'
-    numbers. ``listed`` says whether a value must be one of a list.
+    ``bad`` finds the rows that do not meet it. ``problem`` makes the message, from
+    the name of the table's file and the numbers of those rows. ``listed`` says
+    whether the value must be one of a list.
     """
 
     column: str
@@ -611,10 +561,10 @@ class Requirement:
 def requirements(settings: dict) -> list[Requirement]:
     """List what merge needs of a table's kept rows.
 
-    Every primary key column has a value: rows whose key is incomplete could
-    be merged with rows they have nothing to do with. The partition column
-    has one of the partitions' values. Every value that merge compares is
-    one that its strategy can compare, or is empty.
+    - Each primary key column has a value. If not, merge could combine rows that
+      have nothing to do with each other.
+    - The partition column has one of the partitions' values.
+    - Each value that merge compares is empty, or is one that it can compare.
     """
     return [
         *(_key_filled(column) for column in settings["primary_key"]),
@@ -627,7 +577,7 @@ def requirements(settings: dict) -> list[Requirement]:
 
 
 def _key_filled(column: str) -> Requirement:
-    """Require a value in a primary key ``column``."""
+    """Require a value in a primary key column."""
     return Requirement(
         column,
         lambda rows: ~has_value(rows[column]),
@@ -655,7 +605,7 @@ def _values_listed(column: str, values: list[str]) -> Requirement:
 
 
 def _comparable(item: dict, partitions: dict) -> Requirement:
-    """Require the values that an item of ``compared`` compares to be comparable."""
+    """Require values that merge can compare, for an item of ``compared``."""
     strategy, compare = strategy_of(item["compare"])
     column, partition, where = compare["column"], item["partition"], ""
     if partition is not None:
@@ -685,18 +635,14 @@ def _comparable(item: dict, partitions: dict) -> Requirement:
 def repeats_key(settings: dict, rows: pd.DataFrame) -> pd.Series:
     """Tell which ``rows`` share their primary key with another row.
 
-    A row whose key is incomplete doesn't count (see ``requirements``).
+    A row whose key is incomplete does not count.
     """
     key = rows[settings["primary_key"]]
     return key.duplicated(keep=False) & (key != "").all(axis="columns")
 
 
-def violations(settings: dict, rows: pd.DataFrame, keys: Callable) -> int:
-    """Count the ``rows`` that a table's settings would not have let pprl hash keep.
-
-    Such a row fails a rule, shares its primary key with another row, or
-    lacks what merge needs.
-    """
+def violations(settings: dict, rows: pd.DataFrame, keys: Keys) -> int:
+    """Count the ``rows`` that pprl hash would not have kept or accepted."""
     bad = pd.Series(data=False, index=rows.index)
     for rule in settings["keep"]:
         bad |= ~kept(rule, rows, keys)
@@ -707,13 +653,13 @@ def violations(settings: dict, rows: pd.DataFrame, keys: Callable) -> int:
 
 
 def described(rule: dict) -> str:
-    """Describe a row that does not meet ``rule``, for pprl hash's summary."""
+    """Describe a row that does not meet ``rule``."""
     kind, setting = parts(rule)
     return KINDS[kind].described(setting)
 
 
 def rendered(rule: dict, code: Callable[..., str], listed: Callable[..., str]) -> str:
-    """Describe what a row must have to meet ``rule``, for a guide.
+    """Describe what a row needs to meet ``rule``, for a guide.
 
     ``code`` formats a column, table or value, and ``listed`` joins the
     formatted values into a phrase.

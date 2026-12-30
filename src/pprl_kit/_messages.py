@@ -1,31 +1,20 @@
 """Hold every message that pprl can show a user, in one place.
 
-pprl says what it is doing, what it did, and what is wrong. It says each
-fact once, and repeats no instruction that the guide already gives. A
-problem has a ``text`` (what is wrong) and a ``fix`` (what to do). A result
-(an ``[OK]`` line) has no fix.
+pprl says each fact once, and does not repeat an instruction from the guide. A problem
+has a ``text`` (what is wrong) and a ``fix`` (what to do). A result has a ``fix`` only
+if there is a next step.
 
 Rules for every message:
 
-* No patient information. Never show a value from a patient, hash, linkage
-  or site data file. Instead, name the file, the column and the study_id
-  (study_ids are made by pprl hash, for the study only). Identify rows of
-  a file the site exported by their row number, never by the site's own
-  id. Counts, column names, site names and measurements (such as the
-  secret check's agreement) are fine.
+* Never show a value from a patient, hash, linkage or site data file. Name the file, the
+  column and the study_id instead. Name the rows of a site's export by row number, and
+  never by the site's own id. Counts, column names, site names and measurements are
+  fine.
 * Never show the secret or a key.
-* Name files as they are inside the workspace (``site_a/patients.csv``),
-  never by a full path.
+* Name files as they are inside the workspace (``site_a/patients.csv``), and never by a
+  full path.
 * Write settings in backticks (`threshold`), as in the config file.
-* Write a count with its noun as the placeholder's format,
-  ``{count:row(s)}``, so that no message shows "row(s)" to a user.
-
-Every template (text with {placeholders}) is a ``Message``, which is called
-with values for its placeholders. Text with no placeholders is a plain
-string. The wording module fills in the templates.
-
-A generated document lists every message, so the wording can be reviewed
-there.
+* Write a count with its noun as the placeholder's format, ``{count:row(s)}``.
 """
 
 from typing import TYPE_CHECKING
@@ -36,7 +25,7 @@ from ._wording import ESCALATES, SETTINGS, Message, begin_section, listed, liste
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-# How a sentence names each role except a site, which it names by the site.
+# How a sentence names each role. It names a site by its own name.
 ROLE_NAMES = {
     "coordinator": "the coordinator",
     "link": "the link agent",
@@ -47,8 +36,6 @@ ROLE_NAMES = {
 
 def owner(role: str, site: str | None = None) -> str:
     """Say whose workspace it is, for use in a sentence.
-
-    A site with no name given is "a site participant".
 
     >>> owner("site", "site_a"), owner("site"), owner("link")
     ('the site_a participant', 'a site participant', 'the link agent')
@@ -85,21 +72,19 @@ LINKED = Message(
     "Linked the sites' hashes. The linkage summary is in the log, for the "
     "report. No linkage file was written."
 )
-# pprl hash before the bundle arrives, once it has found no problem.
+# pprl hash found no problem, before the bundle arrived.
 HASH_CHECKED = Message(
     "Checked the exports: they can be hashed. Nothing was written.",
     "Once your bundle is saved in this workspace, run pprl hash again to hash "
     "the study's patients.",
 )
-# Link, pack and unpack delete their inputs once no later command can need
-# them.
+# Link, pack and unpack delete the inputs that no later command can need.
 DELETED_SPENT = Message("Deleted {names}, which are no longer needed.")
 SPENT_LEFT = Message(
     "Could not delete {names}, which are no longer needed.",
     "Close any program that has them open, and delete them permanently.",
 )
-# Findings about a linkage, which link writes into the linkage summary for the
-# coordinator, who weighs them. They are informational only and have no fix.
+# The findings in the linkage summary. The coordinator judges them, so they have no fix.
 LINK_MOST = Message(
     "{first} and {second} linked {share:.0%} of the records of {smaller}, the "
     "smaller site. This can be right, if nearly every patient of one site is the "
@@ -140,15 +125,15 @@ MERGE_COLUMN_REPORT = Message(
     "{changed:site value(s)} not kept; {empty:merged row(s)} with no value"
     "{no_lead}."
 )
-# Merged rows from two or more sites, none with a value in the column, whose
-# row the column's other criteria chose.
+# Merged rows from two or more sites where no site has a value in the column, so that
+# its other criteria chose the row.
 MERGE_NO_LEAD = Message("{count:merged row(s)} where two or more sites had no value")
 # What decided a column's value where the sites differed, shown in brackets.
 MERGE_DECIDED = Message("{count:,} by {criterion}")
 MERGE_BY_STRATEGY = Message("{strategy} on {column}")
 MERGE_BY_SITES = "the order of the sites"
 MERGE_SAME_ROW = Message("each from the row its {lead} came from")
-# A check of merge's own counts. Only a fault in pprl can make it fail.
+# Merge's checks of its own counts. Only a fault in pprl can make one fail.
 MERGE_INCONSISTENT = Message(
     "pprl's own check of the merged {table} failed: {check}. Nothing was written.",
     kind=ESCALATES,
@@ -214,7 +199,7 @@ UNEXPECTED = Message(
     "(incident {code}, pprl-kit {version}). Nothing it was writing was kept.",
     kind=ESCALATES,
 )
-# A crash while no log is open: the message itself says what the log would.
+# A crash while no log is open. The message says what the log would.
 UNEXPECTED_UNLOGGED = Message(
     "pprl stopped because of an unexpected problem (incident {code}, pprl-kit "
     "{version}): {trace}.",
@@ -225,10 +210,9 @@ UNEXPECTED_UNLOGGED = Message(
 begin_section("pprl's installation")
 # ---------------------------------------------------------------------------
 
-# pprl's release comes from the metadata that installing it left on Python's
-# path. Before any command, pprl checks that this metadata belongs to the code
-# that is running, and refuses to run if not. Each fix removes the copy that
-# is left over, or runs pprl from the checkout that is running.
+# Before any command, pprl checks that the metadata of the installed release belongs to
+# the code that is running. Each fix removes the copy that is left over, or runs pprl
+# from the checkout that is running.
 RELEASE_UNKNOWN = "an unknown release"
 _OTHER_METADATA = (
     "pprl is running from {code}, which is {code_release}, but the metadata "
@@ -248,7 +232,7 @@ OTHER_METADATA_COPY = Message(
     "Remove the copy of pprl at {code}, so that the pprl-kit installed in "
     "{described} runs.",
 )
-# The code the metadata was installed with has gone.
+# The code that the metadata was installed with is gone.
 STALE_METADATA = Message(
     _OTHER_METADATA,
     "Remove {metadata}: {described} no longer holds the pprl it was installed with.",
@@ -279,15 +263,15 @@ MARKER_DAMAGED = Message(
     kind=ESCALATES,
 )
 # A build of pprl: its release, the start of its code's fingerprint, how it was
-# installed (see installed), in BUILD_AT, the folder that holds it, and any
-# packages whose versions differ from the other build's (see BUILD_PACKAGES).
+# installed, the folder that holds it, and any packages whose versions differ from the
+# other build's.
 BUILD = Message("pprl-kit {release} (code {code}, installed {how}{packages})")
 BUILD_AT = Message(
     "pprl-kit {release} (code {code}, installed {how}, in {location}{packages})"
 )
 BUILD_PACKAGES = Message(", with {packages}")
-# What differs between two builds of the same release, by whether their code
-# does and whether their packages do.
+# What differs between two builds of one release, by (their code differs, their packages
+# do).
 BUILD_DIFFERENCES = {
     (True, False): "different code",
     (False, True): "different packages",
@@ -375,7 +359,7 @@ INVITE_HASHES = Message(
     "The link agent will compare hashes of {length} bits, of which a record "
     "with every field sets about {share}."
 )
-# Each file that invite makes, as init lists them (see INIT_FILE).
+# Each file that invite makes, as in INIT_FILE.
 INVITE_WHAT = {
     "key": "your private key, which signs every bundle and never leaves this folder",
     "guide": "your guide",
@@ -399,8 +383,7 @@ DESTROY_HOLDS = Message(
     "This folder, {folder}, the workspace for {owner}, holds {count:file(s)}, "
     "{size} in all:"
 )
-# Notes on anything unusual about the workspace being destroyed. They are
-# shown, and so also recorded in the receipt.
+# Notes on anything unusual about the workspace. The receipt records them too.
 DESTROY_NOTE_MARKER = (
     "pprl-workspace.yml in this folder is damaged, so whose workspace it is "
     "is not known."
@@ -453,8 +436,8 @@ PROJECT_NAME_TOO_LONG = Message(
     "`name` should have {longest} or fewer characters, but has {count}.",
     "Shorten the project's name.",
 )
-# A character that a name or an email address may not hold: one that a
-# terminal would act on, or that would change how the text after it is shown
+# A name or an email address cannot hold a character that a terminal would act on, or
+# that would change how the text after it is shown.
 _HIDDEN = (
     "a control character or one that changes the direction of text, which "
     "may not be shown as it is"
@@ -475,8 +458,7 @@ OUTPUT_SETTINGS_UNUSED = Message(
     "Remove them, or write another `output`.",
     kind=SETTINGS,
 )
-# The participants in `people`, and what each holds. A person is named by
-# what they hold, never by their name or email address.
+# These name a person by what they hold, and never by their name or email address.
 PEOPLE_NOT_LIST = Message(
     "`people` should list each participant, with what they hold, but is {value}.",
     "Write one entry for each, such as "
@@ -600,8 +582,7 @@ WAIVE_RISKY = Message(
     "To accept this risk, add `waive_role_separation: true`.",
     kind=SETTINGS,
 )
-# The risk of each combination that adds one, which pprl invite explains, and
-# which the coordinator accepts at a prompt.
+# The risk that each combination of roles adds. The coordinator accepts it at a prompt.
 RISK_COORDINATOR_SITE = Message(
     "The coordinator is also the participant for {site}. This person will hold "
     "the secret that protects every site's hashes, and choose the key that "
@@ -633,7 +614,7 @@ PPRL_VERSION_INVALID = Message(
     "`pprl_version: {release}` to use this version.",
     kind=SETTINGS,
 )
-# What is wrong with the names of sites or tables, which become part of paths.
+# What is wrong with the names of sites or tables, which are used in paths.
 NAMES_NOT_TEXT = Message(
     "A {what} name should be text, which these are not: {names}.",
     'Write each name in quotes, such as "1".',
@@ -746,8 +727,7 @@ BUNDLE_UNUSABLE = Message(
     "The bundle {name} cannot be used: {reason}.",
     _PUT_BUNDLE_BACK,
 )
-# A command whose bundle lacks a setting it needs, such as pprl link run in
-# a site's workspace.
+# A command that this bundle is not for, such as pprl link in a site's workspace.
 SETTING_MISSING = Message(
     "{command} needs the setting `{setting}`, which the bundle {name} does not have.",
     "Run {command} in a workspace whose bundle has it.",
@@ -767,12 +747,10 @@ REPORT_EXISTS = Message(
     "To write it again, first delete the earlier report.",
 )
 WROTE_REPORT = Message("Wrote the final report, {name}.")
-# The words the report fills in around its counts. Its other words are in
-# its template, templates/report.typ.
+# The report's words that depend on its counts. The others are in its template.
 REPORT_TITLE = Message("{project}: final report")
 REPORT_NONE = "none"
-# Why a receipt the coordinator saved was not used, by the participant it
-# is named for.
+# Why a receipt was not used, by the participant that it is named for.
 REPORT_UNUSED = {
     "other project": Message("{owner}, from another project or bundle set"),
     "other workspace": Message(
@@ -907,9 +885,8 @@ REPORT_MINUTES = Message("{minutes} min {seconds} s")
 begin_section("Run log")
 # ---------------------------------------------------------------------------
 
-# Each run is one section of the workspace's log (such as site_a.log): a
-# header, what the terminal showed, and a footer. A section without a
-# footer means the run was killed.
+# Each run is one section of the workspace's log. A section with no footer means that
+# the run was killed.
 LOG_HEADER = Message("===== {time} · pprl-kit {version} · {role} · {command} =====")
 LOG_SYSTEM = Message("{system} · Python {python}")
 LOG_FOOTER = Message("----- exit code {code} -----")
@@ -942,8 +919,8 @@ LOG_WRITE_FAILED = Message(
     "Nothing it was writing was kept.",
     "Free some space, or reconnect the drive, then run the command again.",
 )
-# Why a log file could not be used, by kind of error. The error's own text is
-# never used, because it can quote paths.
+# Why a log file could not be used. The error's own text can quote paths, so it is not
+# used.
 LOG_REASONS = {
     "full": "the disk is full",
     "read-only": "the drive is read-only",
@@ -969,10 +946,9 @@ LIBRARY_WARNING = Message(
 begin_section("Run log: [INFO] lines (logged, never shown)")
 # ---------------------------------------------------------------------------
 
-# The log's [INFO] lines, for troubleshooting. They are written to the
-# log only, never shown, each after this tag. They hold measurements,
-# versions, and names that pprl and the bundle give things. They never hold
-# text the user supplied or anything from a data file.
+# The log's [INFO] lines are never shown. They hold measurements, versions, and names
+# that pprl or the bundle gives. They never hold text that the user supplied, or
+# anything from a data file.
 INFO_TAG = "[INFO]"
 INFO_INSTALL = Message("installed: {how}")
 # How pprl was installed.
@@ -1000,8 +976,7 @@ INSTALL_SOURCES = {
 def installed(method: object) -> str:
     """Say how pprl was installed, for use in a sentence after "installed".
 
-    ``method`` is what _system.install_method found, or what a file recorded
-    of it. If it isn't such a method, the way is unknown.
+    ``method`` can come from a file, so it can be anything.
 
     >>> installed({"kind": "uv", "source": "git", "commit": "1a2b3c"})
     'with uv, from git, at commit 1a2b3c'
@@ -1019,7 +994,7 @@ def installed(method: object) -> str:
 
 
 def versions(packages: dict[str, str | None]) -> str:
-    """List packages with their versions, as _shared.packages gives them.
+    """List packages with their versions.
 
     >>> versions({"numpy": "2.5.4", "pandas": None})
     'numpy 2.5.4, pandas unknown'
@@ -1048,7 +1023,7 @@ CRASH_ERROR = Message("{kind} at {places}")
 CRASH_PLACE = Message("{module}, line {line}, in {function}")
 CRASH_HANDLING = " · raised while handling "
 INFO_OTHER_BUNDLES = Message("other bundles here: {names}")
-# The data line that ends every run's record: a JSON object (see _facts).
+# The data line that ends every run's record.
 INFO_FACTS = Message("facts: {data}")
 INFO_UNKNOWN = "unknown"
 ENCODINGS = {
@@ -1410,7 +1385,7 @@ _USE_ID = (
     "tables that holds the site's own id for each patient, such as "
     "`patient_id: person_id`."
 )
-# The names that no column of a project may have (see _shared.is_own_column)
+# The names that no column of a project can have
 _OWN_NAMES = (
     f"pprl keeps the names {listed(sorted(OWN_COLUMNS))}, and every name that "
     "starts and ends with `__`, for columns of its own."
@@ -1593,8 +1568,8 @@ HASH_AFTER_PACK = Message(
 begin_section("Checking the patient file")
 # ---------------------------------------------------------------------------
 
-# The patients who are not hashed, by reason, and what to do about them. To
-# redo the run, a run that hashed deletes its hash file first.
+# The patients who are not hashed, by reason. After a run that hashed, the user must
+# delete the hash file before they run it again.
 _NOT_LINKED = (
     "If your records have what is missing, {redo}. Otherwise, carry on: their "
     "rows in the tables are kept."
@@ -2102,8 +2077,8 @@ STOPPABLE = Message("Ctrl+C to cancel (all progress will be lost)")
 # The line a command's bar leaves in a terminal when its work is done.
 PROGRESS_DONE = Message("{command} ({time})")
 
-# The words on each command's bar, one per step. Each is at most 24
-# characters and never changes: no file name, site name, table name or count.
+# The words of each step on a command's bar, at most 24 characters. They never hold a
+# name or a count.
 STEP_READING_TABLES = "Reading tables"
 STEP_SELECTING = "Selecting rows"
 STEP_READING_PATIENTS = "Reading patient file"
@@ -2164,8 +2139,7 @@ begin_section("Help")
 HELP_TITLE = Message(
     "pprl-kit {version} · Privacy-Preserving Record Linkage and Merging"
 )
-# Every command, on one line for each role that runs it, in the order the
-# role runs them. Every role runs the workspace's commands.
+# Every command, by the role that runs it, in the order that the role runs them.
 HELP_GROUPS = (
     ("Workspace", ("init", "inspect <file>", "destroy")),
     ("Coordinator", ("invite", "bundles", "report")),
@@ -2189,9 +2163,7 @@ HELP_DESCRIPTIONS = {
     "link": "Link the sites' hash files",
     "merge": "Merge the sites' data based on linkages",
 }
-# A command's own help (pprl <command> --help): its usage, and the files it
-# reads and writes, by their names in the workspace. {site} is this
-# workspace's site, or <site> outside a workspace.
+# A command's own help. {site} is this workspace's site, or <site> outside a workspace.
 HELP_LABELS = {
     "usage": "Usage:",
     "reads": "Reads:",
@@ -2209,9 +2181,8 @@ HELP_USAGES = {
     "invite": ("pprl invite, in a new folder holding project.yml",),
     "destroy": ("pprl destroy, in your workspace folder",),
 }
-# A role command's files, as its help lists them. {name} is what it reads: a
-# folder of tables, or each site's file by name. {names} is what it writes:
-# files kept in the workspace, or sent from the outbox.
+# A role command's files, as its help lists them. {name} is what it reads, and {names}
+# is what it writes.
 HELP_READS = {
     "folder": Message("each table in {name}"),
     "each site": Message("each site's {name}"),
@@ -2258,15 +2229,14 @@ HELP_INSPECT_ARGUMENT = "A pprl file or CSV file in the workspace"
 ARGUMENT_NAMES = {
     "file": "the file to describe",
 }
-# How each command is written. Where it takes a name, the name is given in
-# words, so that no example can be typed in as it is.
+# How each command is written. A name is given in words, so that nobody types an example
+# in as it is.
 HELP_EXAMPLES = {
     "inspect": Message("pprl inspect, then the file's name"),
     "default": Message("pprl {command}"),
 }
 
-# The linkage summary, a checklist that pprl link writes to the link agent's
-# log only, after this heading. The receipt carries it to the coordinator.
+# The heading of the linkage summary, which pprl link writes only to the log.
 LINKAGE_SUMMARY = "Linkage summary, for the coordinator:"
 REPORT_SAME_SECRET = Message(
     "Same secret: {first}-{second}, bit correlation {correlation:.2f}."
@@ -2306,8 +2276,7 @@ REPORT_RARE = Message(
 # The axes of the histogram in the coordinator's final report.
 HISTOGRAM_SCORE = "Best score"
 HISTOGRAM_RECORDS = Message("Records (≤{sample:,} per site, log scale)")
-# The text histogram that link writes to the link agent's log, after
-# the linkage summary.
+# The text histogram that link writes to the log after the linkage summary.
 HISTOGRAM_TEXT_TITLE = (
     "Best scores, every site, by the lowest score in each row (log scale):"
 )

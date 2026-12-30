@@ -1,8 +1,4 @@
-"""Test pprl file headers.
-
-Only valid headers are written, and invalid headers are handled without
-crashing.
-"""
+"""Test what a pprl file's header and members can be, and how a bad file is refused."""
 
 import copy
 import io
@@ -61,7 +57,7 @@ if TYPE_CHECKING:
 LENGTH = struct.Struct(">Q")
 ID = "11111111-1111-4111-8111-111111111111"
 LONG = "x" * 10_000
-# The value each header key is set to, keyed by the name of the test case.
+# The value that each header key is set to, by the name of the test case.
 VALUES = {
     "none": None,
     "true": True,
@@ -89,9 +85,9 @@ HEADER_KEYS = (
 CSV_MEMBER_KEYS = ("name", "type", "rows", "columns")
 JSON_MEMBER_KEYS = ("name", "type")
 INPUT_KEYS = ("kind", "id", "site", "inputs")
-# The names in VALUES of the wrong values each key is set to: one for each
-# check of that key that no hand-written case in BROKEN or BROKEN_JSON
-# reaches, and at least one for each key that no hand-written case covers.
+# The names in VALUES of the wrong values that each key is set to. There is one for each
+# check of that key that no case in BROKEN or BROKEN_JSON reaches, and at least one for
+# each key that those cases leave out.
 WRONG = {
     "header": {
         "id": ("none",),
@@ -116,10 +112,9 @@ WRONG = {
 
 
 def _valid(folder: Path, kind: str = "linkage") -> tuple[dict, list[bytes]]:
-    """Make the header and member bytes of a valid file of ``kind``.
+    """Make the header and member bytes of a valid file of ``kind``, with an input.
 
-    The file is as pprl writes it, with an input: a linkage file, with a CSV
-    member; or a bundle, with a JSON member.
+    A linkage file has a CSV member, and a bundle has a JSON member.
     """
     path = folder / "valid.pprl"
     source = {
@@ -149,10 +144,9 @@ def _valid(folder: Path, kind: str = "linkage") -> tuple[dict, list[bytes]]:
 
 
 def _framed(path: Path, header: dict | bytes, parts: Iterable[bytes]) -> Path:
-    """Write ``header`` and ``parts`` at ``path``, framed the way pprl frames a file.
+    """Write ``header`` and ``parts`` at ``path``, framed as pprl frames a file.
 
-    ``header`` is either bytes, or a value to write as JSON. The framing
-    matches the way pprl writes one.
+    ``header`` is bytes, or a value to write as JSON.
     """
     data = header if isinstance(header, bytes) else json.dumps(header).encode("utf-8")
     body = b"".join(LENGTH.pack(len(part)) + part for part in (data, *parts))
@@ -162,7 +156,7 @@ def _framed(path: Path, header: dict | bytes, parts: Iterable[bytes]) -> Path:
 
 
 def _readers(path: Path) -> tuple[Callable[[], object], ...]:
-    """Return each way of reading the file at ``path``, as a no-argument function."""
+    """Return each way to read the file at ``path``, as a function with no arguments."""
     return (
         lambda: _pprl_file.read(path),
         lambda: _pprl_file.read(path, lazy=True),
@@ -171,7 +165,7 @@ def _readers(path: Path) -> tuple[Callable[[], object], ...]:
 
 
 def _assert_damaged(path: Path) -> None:
-    """Assert that every way of reading the file at ``path`` says it is damaged."""
+    """Check that every way of reading the file at ``path`` says that it is damaged."""
     for reader in _readers(path):
         with pytest.raises(PprlFileError) as problem:
             reader()
@@ -179,7 +173,7 @@ def _assert_damaged(path: Path) -> None:
 
 
 def _assert_reads(path: Path) -> None:
-    """Assert that every way of reading the file at ``path`` succeeds."""
+    """Check that every way of reading the file at ``path`` succeeds."""
     for reader in _readers(path):
         reader()
 
@@ -209,7 +203,7 @@ def _csv_member(header: dict) -> dict:
 
 
 def _json_member(header: dict) -> dict:
-    """Return a bundle's JSON member (see BROKEN_JSON)."""
+    """Return a bundle's JSON member."""
     return header["members"][0]
 
 
@@ -220,7 +214,7 @@ def _input(header: dict) -> dict:
 def _broken_keys(
     what: str, keys: Iterable[str], where: Callable[[dict], dict]
 ) -> Iterator[tuple[str, Callable[[dict], None]]]:
-    """Make test cases that remove each of ``keys``, or set it to its WRONG values.
+    """Make cases that remove each of ``keys``, or set it to each of its WRONG values.
 
     Each case is (test id, change to make to a header).
     """
@@ -231,7 +225,7 @@ def _broken_keys(
 
 
 def _nested(depth: int) -> list:
-    """Make an ``inputs`` list nested ``depth`` levels deep, one input per level."""
+    """Make an ``inputs`` list ``depth`` levels deep, with one input at each level."""
     inputs = []
     for _ in range(depth):
         inputs = [{"kind": "prepared", "id": ID, "site": "site_a", "inputs": inputs}]
@@ -301,7 +295,7 @@ BROKEN = {
     "an input's id not an id": _set("id", "other", _input),
     "inputs too deep": _set("inputs", _nested(MAX_LINEAGE + 1), _header),
 }
-# These two cases raised a KeyError before headers were checked strictly.
+# These two cases once raised a KeyError.
 assert {"csv member no_name", "csv member no_columns"} <= set(BROKEN)
 # Broken headers of a bundle, whose only member is JSON.
 BROKEN_JSON = {
@@ -317,11 +311,7 @@ class TestBrokenHeaders:
 
     @pytest.mark.parametrize("change", BROKEN.values(), ids=BROKEN.keys())
     def test_is_damaged(self, tmp_path: Path, change: Callable[[dict], None]) -> None:
-        """A header that differs from what pprl writes counts as damaged.
-
-        This covers a missing key, a value of the wrong type, and any other
-        difference.
-        """
+        """A header that differs in any way from what pprl writes is damaged."""
         header, parts = _valid(tmp_path)
         change(header)
         _assert_damaged(_framed(tmp_path / "broken.pprl", header, parts))
@@ -330,16 +320,16 @@ class TestBrokenHeaders:
     def test_json_is_damaged(
         self, tmp_path: Path, change: Callable[[dict], None]
     ) -> None:
-        """A JSON member that differs from what pprl writes counts as damaged."""
+        """A JSON member that differs from what pprl writes is damaged."""
         header, parts = _valid(tmp_path, "bundle")
         change(header)
         _assert_damaged(_framed(tmp_path / "broken.pprl", header, parts))
 
     @pytest.mark.parametrize("kind", ["linkage", "bundle"])
     def test_valid_is_read(self, tmp_path: Path, kind: str) -> None:
-        """These tests frame files the way pprl does: a valid header reads back.
+        """A valid header, framed by these tests, is read.
 
-        This way each broken header fails only because of what is broken.
+        So each broken header fails only because of what is broken.
         """
         header, parts = _valid(tmp_path, kind)
         _assert_reads(_framed(tmp_path / "valid.pprl", header, parts))
@@ -368,7 +358,7 @@ class TestBrokenHeaders:
         ],
     )
     def test_allowed(self, tmp_path: Path, key: str, value: object, kind: str) -> None:
-        """Values that a header of ``kind`` may hold are not refused.
+        """A value that a header of ``kind`` may have is not refused.
 
         A bundle may belong to no single site, as an agent's does.
         """
@@ -385,10 +375,10 @@ class TestBrokenHeaders:
     @pytest.mark.parametrize("release", ["0.0.1", RELEASE])
     @pytest.mark.parametrize("kind", ["linkage", "bundle"])
     def test_other_build(self, tmp_path: Path, kind: str, release: str) -> None:
-        """A file that another build wrote is refused, even one of this release.
+        """A file that another build wrote is refused, even a build of this release.
 
-        The message names both builds, with how each was installed. The
-        file is read all the same when its build is not to be checked.
+        The message names both builds, and how each was installed. If the build is not
+        to be checked, the file is read.
         """
         header, parts = _valid(tmp_path, kind)
         header |= {"release": release, "code": OTHER_CODE, "install": OTHER_INSTALL}
@@ -410,10 +400,10 @@ class TestBrokenHeaders:
             assert read.build == Build(release, OTHER_CODE, header["packages"])
 
     def test_other_packages(self, tmp_path: Path) -> None:
-        """A file from the same code with another package version is refused.
+        """A file from the same code, but another version of a package, is refused.
 
-        The message gives both versions of that package, and no others. The
-        other build need not record the same packages as this one.
+        The message gives both versions of that package, and no others. The other build
+        may have recorded other packages than this one.
         """
         header, parts = _valid(tmp_path)
         ours = running_build().packages
@@ -447,9 +437,9 @@ class TestBrokenHeaders:
         _assert_reads(path)
 
     def test_no_columns(self, tmp_path: Path) -> None:
-        """A CSV member with no columns is damaged, as it would have no header row.
+        """A CSV member with no columns is damaged, because it would have no header row.
 
-        This holds even for a member that the file does not need.
+        This is so even if the file does not need the member.
         """
         header, parts = _valid(tmp_path)
         other = {"name": "other", "type": "csv", "rows": 0, "columns": []}
@@ -457,7 +447,7 @@ class TestBrokenHeaders:
         _assert_damaged(_framed(tmp_path / "broken.pprl", header, [*parts, b""]))
 
     def test_name_supplied(self, tmp_path: Path) -> None:
-        """A message names the file, withheld from the log if the user supplied it."""
+        """A message names the file. If the user gave the name, the log withholds it."""
         path = _framed(tmp_path / "broken.pprl", b"{", [])
         readers = {
             False: lambda: _pprl_file.read(path),
@@ -483,21 +473,21 @@ class TestFraming:
     """Files whose parts are not framed as pprl frames them."""
 
     def _refused(self, path: Path) -> None:
-        """Check that reading the file at ``path``, whole or lazily, finds damage."""
+        """Check that the file at ``path`` is damaged, whether read whole or lazily."""
         for lazy in (False, True):
             with pytest.raises(PprlFileError) as problem:
                 _pprl_file.read(path, lazy=lazy)
             assert shows(msg.FILE_DAMAGED, str(problem.value)), lazy
 
     def test_part_after_the_members(self, tmp_path: Path) -> None:
-        """A file with a part after the members its header describes is damaged."""
+        """A file with a part after the members that its header describes is damaged."""
         header, parts = _valid(tmp_path)
         self._refused(_framed(tmp_path / "longer.pprl", header, [*parts, b"more"]))
 
     def test_part_past_the_end(self, tmp_path: Path) -> None:
         """A file whose last part is said to be longer than what is left is damaged.
 
-        Its compressed stream is whole, so the file is not merely cut short.
+        Its compressed stream is whole, so the file was not merely cut short.
         """
         header, [part] = _valid(tmp_path)
         data = json.dumps(header).encode("utf-8")
@@ -517,13 +507,13 @@ class TestMemberReading:
         return _framed(folder / "linkage.pprl", header, parts)
 
     def _damaged(self, reading: Callable[[], Iterator[object]]) -> None:
-        """Check that ``reading`` says the file is damaged once read to the end."""
+        """Check that ``reading`` finds the file damaged, once read to the end."""
         with pytest.raises(PprlFileError) as problem:
             list(reading())
         assert shows(msg.FILE_DAMAGED, str(problem.value))
 
     def test_member_not_there(self, tmp_path: Path) -> None:
-        """Members the header does not describe can't be read, nor JSON ones as CSV."""
+        """No member that the header leaves out can be read, nor JSON as CSV."""
         pprl_file = _pprl_file.read(self._written(tmp_path), lazy=True)
         self._damaged(lambda: pprl_file.chunks("absent", 1))
         self._damaged(lambda: pprl_file.blocks("absent"))
@@ -535,8 +525,8 @@ class TestMemberReading:
     def test_not_as_described(self, tmp_path: Path, change: str) -> None:
         """A CSV member with other rows, or columns in another order, is damaged.
 
-        A lazy read finds this only once the member is read, and a whole read
-        at once.
+        A lazy read finds this only when it reads the member. A whole read finds it at
+        once.
         """
         header, parts = _valid(tmp_path)
         described = header["members"][0]
@@ -552,7 +542,7 @@ class TestMemberReading:
         assert shows(msg.FILE_DAMAGED, str(problem.value))
 
     def test_cut_short_since_read(self, tmp_path: Path) -> None:
-        """A file cut short after it was read is damaged when a member is read."""
+        """A file that is cut short after it was read is damaged at the next read."""
         path = self._written(tmp_path)
         pprl_file = _pprl_file.read(path, lazy=True)
         path.write_bytes(path.read_bytes()[:-20])
@@ -561,20 +551,20 @@ class TestMemberReading:
 
 
 class TestHeaderSize:
-    """A header's declared size."""
+    """The size that a header is said to have."""
 
     def _padded(self, folder: Path, size: int) -> Path:
-        """Pad a valid header with spaces to ``size`` bytes, as a file."""
+        """Make a file whose valid header is padded with spaces to ``size`` bytes."""
         header, parts = _valid(folder)
         data = json.dumps(header).encode("utf-8")
         return _framed(folder / "padded.pprl", data + b" " * (size - len(data)), parts)
 
     def test_over_the_limit(self, tmp_path: Path) -> None:
-        """A header over the limit counts as damaged, even if otherwise valid."""
+        """A header over the limit is damaged, even if it is otherwise valid."""
         _assert_damaged(self._padded(tmp_path, MAX_HEADER + 1))
 
     def test_first_line_never_ends(self, tmp_path: Path) -> None:
-        """A file whose first line has no end in reach is not a pprl file."""
+        """A file whose first line has no end within reach is not a pprl file."""
         path = tmp_path / "endless.pprl"
         path.write_bytes(MAGIC + b"x" * 10_000)
         for reader in _readers(path):
@@ -583,15 +573,14 @@ class TestHeaderSize:
             assert shows(msg.NOT_A_PPRL_FILE, str(problem.value))
 
     def test_at_the_limit(self, tmp_path: Path) -> None:
-        """A header exactly as long as the limit is read."""
+        """A header exactly at the limit is read."""
         _assert_reads(self._padded(tmp_path, MAX_HEADER))
 
     def test_most_sites(self, tmp_path: Path) -> None:
         """The merged file of the largest project is read.
 
-        It has the most sites, with the longest names. Each site's tables
-        file came from its linkage file, which came from every site's hash
-        file.
+        It has the most sites, with the longest names. Each site's tables file came from
+        its linkage file, and each linkage file from every site's hash file.
         """
 
         def source(kind: str, site: str, *inputs: dict) -> dict:
@@ -610,7 +599,7 @@ class TestHeaderSize:
     def test_writing(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A header is written only if it can be read back.
 
-        One at the limit is, and one over it is refused, leaving no file.
+        One at the limit is written. One over it is refused, and leaves no file.
         """
         path = tmp_path / "bundle.pprl"
 
@@ -630,7 +619,7 @@ class TestHeaderSize:
         _assert_reads(path)
 
     def test_declared_not_read(self, tmp_path: Path) -> None:
-        """A file that declares an enormous header length counts as damaged.
+        """A file that says its header is enormous is damaged.
 
         Nothing is read to fill it.
         """
@@ -644,16 +633,16 @@ class TestJsonMemberSize:
     """The size of a JSON member."""
 
     def _padded(self, folder: Path, size: int) -> Path:
-        """Pad a valid bundle's JSON member with spaces to ``size`` bytes."""
+        """Return a valid bundle's JSON member, padded with spaces to ``size`` bytes."""
         header, (data,) = _valid(folder, "bundle")
         return _framed(folder / "padded.pprl", header, [data.ljust(size)])
 
     def test_at_the_limit(self, tmp_path: Path) -> None:
-        """A JSON member exactly as long as the limit is read."""
+        """A JSON member exactly at the limit is read."""
         _assert_reads(self._padded(tmp_path, MAX_JSON))
 
     def test_over_the_limit(self, tmp_path: Path) -> None:
-        """A JSON member over the limit counts as damaged."""
+        """A JSON member over the limit is damaged."""
         _assert_damaged(self._padded(tmp_path, MAX_JSON + 1))
 
     def test_not_read_into_memory(self, tmp_path: Path) -> None:
@@ -671,7 +660,7 @@ class TestJsonMemberSize:
     def test_writing(self, tmp_path: Path) -> None:
         """A JSON member is written only if it can be read back.
 
-        One at the limit is, and one over it is refused, leaving no file.
+        One at the limit is written. One over it is refused, and leaves no file.
         """
         path = tmp_path / "bundle.pprl"
         room = MAX_JSON - len(json.dumps({"locked": ""}))
@@ -710,14 +699,14 @@ def _csv(name: str, columns: Sequence[str] = ("a",)) -> dict:
 
 
 def _member(name: str, needed: str | Sequence[str]) -> dict:
-    """Describe a member of the type ``needed``, or a CSV member with its columns."""
+    """Describe a member of the type ``needed``, with its columns if it is CSV."""
     if isinstance(needed, str) and needed != "csv":
         return {"name": name, "type": needed}
     return _csv(name) if isinstance(needed, str) else _csv(name, needed or ("a",))
 
 
 class TestMembersOfEachKind:
-    """The members a file of each kind must have."""
+    """The members that a file of each kind must have."""
 
     def _written(self, folder: Path, kind: str, members: list) -> Path:
         """Write a file of ``kind`` whose header describes ``members``.
@@ -754,7 +743,7 @@ class TestMembersOfEachKind:
     def test_other_members(self, tmp_path: Path, kind: str, layout: dict) -> None:
         """A file may have other members, all of one type.
 
-        They are locked in a file with a seal, and CSV in any other.
+        They are locked if the file has a seal, and otherwise CSV.
         """
         needed = [_member(name, kept) for name, kept in layout.items()]
         _assert_reads(self._written(tmp_path, kind, needed))
@@ -767,9 +756,9 @@ class TestMembersOfEachKind:
     def test_needed_member(
         self, tmp_path: Path, kind: str, layout: dict, name: str
     ) -> None:
-        """A file counts as damaged if a member it needs is missing or of another type.
+        """A file is damaged if a member that it needs is missing, or of another type.
 
-        A file with no members at all also counts as damaged.
+        A file with no members at all is also damaged.
         """
         others = [_member(n, kept) for n, kept in layout.items() if n != name]
         _assert_damaged(self._written(tmp_path, kind, others))
@@ -789,11 +778,26 @@ class TestMembersOfEachKind:
     def test_without_its_columns(
         self, tmp_path: Path, kind: str, name: str, columns: list[str]
     ) -> None:
-        """A member missing the columns that commands read counts as damaged."""
+        """A member without the columns that commands read is damaged."""
         _assert_damaged(self._written(tmp_path, kind, [_csv(name, columns)]))
 
+    @pytest.mark.parametrize("odd", ["", "\x1b[2J", "\x07", "\n", "\u202e"])
+    @pytest.mark.parametrize("where", ["name", "column"])
+    def test_names_that_control_the_terminal(
+        self, tmp_path: Path, where: str, odd: str
+    ) -> None:
+        """A member's name or column that could change what is shown is damage."""
+        needed = [_member(name, ()) for name in (Member.STUDY_IDS, Member.NOT_HASHED)]
+        added = _member("more" + odd if where == "name" else "more", ())
+        added["columns"] = ["a" + odd if where == "column" else "a"]
+        path = self._written(tmp_path, "prepared", [*needed, added])
+        if odd:
+            _assert_damaged(path)
+        else:
+            _assert_reads(path)
+
     def test_link_says_damaged(self, tmp_path: Path) -> None:
-        """Pprl link refuses a hash file without its hashes as damaged.
+        """Pprl link says that a hash file without its hashes is damaged.
 
         It does not fail with an unexpected error.
         """
@@ -813,7 +817,7 @@ class TestMembersOfEachKind:
         assert not shows(msg.UNEXPECTED, output), output
 
     def test_pack_says_damaged(self, tmp_path: Path) -> None:
-        """Pprl pack refuses a prepared file without its study ids as damaged.
+        """Pprl pack says that a prepared file without its study ids is damaged.
 
         It does not fail with an unexpected error.
         """
@@ -840,7 +844,7 @@ class TestDecompression:
     def test_small_file_of_much_data(self, tmp_path: Path) -> None:
         """A small file that expands to far more is read one block at a time.
 
-        So rejecting it takes little memory.
+        So it takes little memory to refuse it.
         """
         expanded = 64 * BLOCK
         path = tmp_path / "expands.pprl"
@@ -869,7 +873,7 @@ class TestDecompression:
     def test_reads_all(self, data: bytes, step: int) -> None:
         """A payload reads back as what was compressed, and then ends.
 
-        This holds however much it expands, and for reads of any size.
+        This is so however much it expands, and for reads of any size.
         """
         payload = self._payload(data)
         read = bytearray()
@@ -887,7 +891,7 @@ class TestDecompression:
 
 
 def _depth(inputs: list) -> int:
-    """Return how deeply a file's ``inputs`` are nested."""
+    """Return how many levels deep a file's ``inputs`` are."""
     return max((1 + _depth(entry["inputs"]) for entry in inputs), default=0)
 
 
@@ -909,7 +913,7 @@ def _site_workspace(folder: Path, site: str) -> None:
 def written(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
     """Return every pprl file that a project's roles write, as the commands write it.
 
-    A copy is kept of each file that a later command deletes.
+    Keep a copy of each file that a later command deletes.
     """
     root = tmp_path_factory.mktemp("project")
     kept = root / "kept"
@@ -945,16 +949,15 @@ def written(tmp_path_factory: pytest.TempPathFactory) -> list[Path]:
     return sorted(root.rglob("*.pprl"))
 
 
-# One worker runs these, so it writes the project's files once.
+# One worker runs these, so that it writes the project's files once.
 @pytest.mark.xdist_group("round_trip")
 class TestRoundTrip:
     """A pprl file reads back as it was written."""
 
     def test_every_kind(self, written: list[Path]) -> None:
-        """Every kind of file pprl writes reads back.
+        """Every kind of file that pprl writes reads back.
 
-        Its first line says, as text, what kind of file it is and which
-        release of pprl wrote it.
+        Its first line says in plain text its kind, and the release that wrote it.
         """
         kinds = set()
         for path in written:
@@ -968,10 +971,10 @@ class TestRoundTrip:
         assert kinds == set(KINDS) == set(msg.FILE_KINDS)
 
     def test_lineage_within_the_limit(self, written: list[Path]) -> None:
-        """The longest real chain of files is 5 long, ending in a merged dataset file.
+        """The longest real chain of files is within the limit for ``inputs``.
 
-        The chain is prepared, hashes, linkage, tables and merged, so the
-        merged dataset file's ``inputs`` are 4 deep, within the limit.
+        It is prepared, hashes, linkage, tables and merged. So the merged dataset file's
+        ``inputs`` are 4 deep.
         """
         depths = [_depth(_pprl_file.read_header(p)["inputs"]) for p in written]
         assert max(depths) == 4 < MAX_LINEAGE

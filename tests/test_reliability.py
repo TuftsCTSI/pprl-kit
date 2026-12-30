@@ -1,16 +1,9 @@
-"""Test reliability.
+"""Test that commands give the same results every time, and results that are right.
 
-These tests verify that commands produce consistent, deterministic output,
-and that each command's output is a valid input to the next.
-
-The PPRL test cases (exact, capitalization, missing, typos, shuffled,
-disjoint) are small synth scenarios, one config file per case. Each case
-runs through synth, then hash, then link. Synth output is compared with
-stored files (regenerate them with UPDATE_FIXTURES=1). Linkage results are
-checked against the scenario's ground truth: matching records share a
-person_id. The example scenarios are also compared with stored output, and
-generated histories are checked to be split between sites as their
-scenario says.
+The output of one command is a valid input to the next. The test cases and the example
+scenarios are synth scenarios. Synth's output is compared with stored files, which
+UPDATE_FIXTURES=1 writes again. Links are compared with the scenario's ground truth:
+records of one person have the same person_id.
 """
 
 import contextlib
@@ -139,7 +132,7 @@ if TYPE_CHECKING:
     from pprl_kit._wording import Message
     from tests.helpers.output import Said
 
-# Each test case, and the threshold its linkage runs at.
+# Each test case, and the threshold of its linkage.
 CASES = {
     "exact": 0.975,
     "caps_full": 0.975,
@@ -153,38 +146,35 @@ CASES = {
 def _with_pipeline(case: str) -> pytest.MarkDecorator:
     """Run a test on the worker that runs ``case`` through the pipeline fixture.
 
-    Each worker runs a case through the pipeline the first time one of its
-    tests asks for it, so the tests of one case share one run this way.
+    So the tests of one case share one run.
     """
     return pytest.mark.xdist_group(f"pipeline_{case}")
 
 
 # CASES as test parameters, each run with the other tests of its case.
 CASE_PARAMS = [pytest.param(case, marks=_with_pipeline(case)) for case in CASES]
-# Each example scenario (in examples/scenarios), and the folder its dataset is
-# written to and stored under (in expected/examples).
+# Each example scenario, and the folder that its dataset is written to and stored under.
 EXAMPLE_OUTPUTS = {
     "boston": "boston_output",
     "linkage_3_sites.yml": "linkage_3_sites",
     "histories_3_sites.yml": "histories_3_sites",
 }
-# Cases whose sites record every shared individual identically, apart from
-# letter case and row order. Linkage must find exactly the true pairs.
+# Cases whose sites record every shared individual the same, except for letter case and
+# row order. Linkage must find exactly the true pairs.
 CLEAN_CASES = ("exact", "caps_full", "shuffled")
-# The minimum (precision, recall) that each case with noisy records must reach
-# at its threshold. They are set a little below what pprl reached when they
-# were chosen (2026-10-27: precision 1.00 for every case; recall 0.93 with
-# missing values and 1.00 with typos). This way a change that links worse is
-# caught.
+# The minimum (precision, recall) for each case with noisy records, at its threshold.
+# They are a little below what pprl reached when they were chosen, so that a change that
+# links worse is found (2026-10-27: precision 1.00 for every case; recall 0.93 with
+# missing values and 1.00 with typos).
 CRITERIA = {
     "missing_heavy": (0.95, 0.85),
     "typo_heavy": (0.95, 0.95),
 }
 PATIENT_COLUMNS = ["person_id", "name", "city", "state", "zip", "dob"]
-# Any modules would do. These ones write conditions and measurements.
+# Any modules would do. These write conditions and measurements.
 HISTORY_MODULES = ("hypertension", "blood_pressure", "fobt", "fit_dna")
 
-# Person-level tables that hold events, as opposed to rows synth builds itself.
+# Person-level tables that have events, and not rows that synth builds itself.
 EVENT_TABLES = [
     table
     for table in OMOP_TABLES
@@ -196,13 +186,11 @@ EVENT_TABLES = [
 def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
     """Run a test case through synth, hash and link in ``folder``.
 
-    Each site's patient file is hashed as pprl hash hashes it, but with
-    its person_ids as study_ids. This keeps the
-    hashes and linkage the same every time, and the person_ids give the
-    ground truth.
+    Each site's patient file is hashed as pprl hash does it, but with its person_ids as
+    study_ids. So the hashes and the linkage are the same every time, and the person_ids
+    give the ground truth.
 
-    Return the dataset folder, the hash file names and the records that link
-    (see linked_records).
+    Return the dataset folder, the hash file names and the records that link.
     """
     shutil.copy(CONFIG_DIR / f"synth_{case}.yml", folder)
     rc = synthesize(f"synth_{case}.yml", folder=folder)
@@ -234,9 +222,8 @@ def _run_case(folder: Path, case: str) -> tuple[Path, list[str], pd.DataFrame]:
 def _numbered(linked: pd.DataFrame) -> str:
     """Write the records that link as CSV text, with their groups numbered from 1.
 
-    Group ids are drawn at random, so the groups are numbered in the order
-    of their records, by site and then study_id, so that the text is the
-    same on every run.
+    Group ids are random. So the groups are numbered in the order of their records, by
+    site and then study_id, and the text is the same on every run.
     """
     order = linked.assign(
         place=linked["site"].map(SITES.index), number=linked[STUDY_ID].astype(int)
@@ -253,8 +240,7 @@ def pipeline(
 ) -> Callable[[str], tuple[Path, list[Path], pd.DataFrame]]:
     """Run each test case through synth, hash and link once per test module.
 
-    Return a function that takes a case name and returns the case's dataset
-    folder, hash file paths and the records that link.
+    Return a function that takes a case's name, and returns what ``_run_case`` does.
     """
     folder = tmp_path_factory.mktemp("cases")
     runs = {}
@@ -293,9 +279,9 @@ def _history_scenario(
 def _events(dataset: Path, site: str, individual_of: dict | None = None) -> list:
     """List every event at ``site`` as (person, table, start date, other columns).
 
-    The list is sorted. Ids that synth numbers per site (the row's own id and
-    its visit) are left out. ``individual_of`` maps the site's person_ids to
-    individual ids.
+    The list is sorted, without the ids that synth numbers for each site: the row's own
+    and its visit's. ``individual_of`` gives the individual for each of the site's
+    person_ids.
     """
     events = []
     for table in EVENT_TABLES:
@@ -311,8 +297,8 @@ def _events(dataset: Path, site: str, individual_of: dict | None = None) -> list
     return sorted(events)
 
 
-# Each limit on a setting: the block that holds it, changes to that block's
-# test settings that are at the limit, and changes just past it.
+# Each limit on a setting: its block, changes to that block's test settings that are at
+# the limit, and changes just past it.
 LIMITS = {
     "fewest bits": (
         "hashing",
@@ -351,7 +337,7 @@ class TestReliability:
         pipeline: Callable[[str], tuple[Path, list[Path], pd.DataFrame]],
         case: str,
     ) -> None:
-        """Each test-case scenario produces the same patient files every time."""
+        """Each test case's scenario gives the same patient files every time."""
         dataset, _, _ = pipeline(case)
         for site in SITES:
             df = read_csv_frame(dataset / site / "patients.csv")
@@ -364,10 +350,10 @@ class TestReliability:
     def test_same_hashes(self, tmp_path: Path) -> None:
         """The same records, hashed with the same secret, give the stored hashes.
 
-        They match bit for bit. Hashing must not change with any library's
-        release (bitarray, cryptography), so every site's hashes
-        match whichever release each site installed. The records include
-        names with accents and punctuation, and empty fields.
+        They are the same bit for bit. Hashing must not change with a library's release
+        (bitarray, cryptography), so that every site's hashes match, whichever release
+        each installed. The records include names with accents and punctuation, and
+        empty fields.
         """
         rows = pd.DataFrame(
             {
@@ -416,7 +402,7 @@ class TestReliability:
         pipeline: Callable[[str], tuple[Path, list[Path], pd.DataFrame]],
         case: str,
     ) -> None:
-        """Each site's patient file hashes into one hash per record."""
+        """Each site's patient file gives one hash for each record."""
         dataset, hashes, _ = pipeline(case)
         for site, name in zip(SITES, hashes, strict=True):
             hash_file = _pprl_file.read(name, "hashes", site=site)
@@ -435,7 +421,7 @@ class TestReliability:
         pipeline: Callable[[str], tuple[Path, list[Path], pd.DataFrame]],
         case: str,
     ) -> None:
-        """Linkage finds the true pairs, judged by the scenario's ground truth."""
+        """Linkage finds the true pairs, by the scenario's ground truth."""
         _, hashes, linkages = pipeline(case)
         n_true = count_true_pairs([read_hashes(h) for h in hashes])
         if case == "disjoint":
@@ -479,8 +465,7 @@ class TestReliability:
     ) -> None:
         """A step that may take a while says how to stop it with Ctrl+C.
 
-        Link also says roughly how long it will take. A short step says
-        neither.
+        Link also says roughly how long it will take. A short step says neither.
         """
         _, hashes, _ = pipeline("exact")
         for path in hashes:
@@ -510,8 +495,8 @@ class TestReliability:
     ) -> None:
         """Linkage in chunks and processes finds the same pairs, in the same order.
 
-        The pairs match those of one chunk in this process. The progress bar
-        counts each comparison once, whatever the chunks.
+        They are the pairs that one chunk in this process finds. The progress bar counts
+        each comparison once, whatever the chunks are.
         """
         _, hashes, _ = pipeline("typo_heavy")
         clks = [[hash_from_text(c) for c in read_hashes(h)["hash"]] for h in hashes]
@@ -534,10 +519,10 @@ class TestReliability:
     def test_accepted_settings_hash(self) -> None:
         """Every number of bits and of folds that the checks accept can be hashed.
 
-        Folded, a hash keeps at least the fewest bits a hash may have, and one
-        fold more is refused. Numbers of bits that are not a power of 2 or are
-        too many are refused, by the checks and by hashing itself. Too few
-        are refused by the checks.
+        After folding, a hash has at least the fewest bits that it may have, and one
+        more fold is refused. If the number of bits is not a power of 2, or is too
+        large, the checks refuse it, and so does hashing itself. If it is too small, the
+        checks refuse it.
         """
         rows = pd.DataFrame({STUDY_ID: ["1"], "name": ["XQ ZV"]})
         fields = {"name": hashed_field(1)}
@@ -597,8 +582,8 @@ class TestReliability:
     ) -> None:
         """Hashing in chunks, in one process or several, gives the same hashes.
 
-        The hashes match, in the same order, those of one chunk in this
-        process, and those that pprl hash stores.
+        They are the hashes that one chunk in this process gives, in the same order, and
+        those that pprl hash stores.
         """
         assert synthesize_patients(tmp_path, n=50) == 0
         hashed = {}
@@ -634,10 +619,7 @@ class TestReliability:
         assert [hash_from_text(c) for c in stored] == expected
 
     def test_workers_leave_ctrl_c(self) -> None:
-        """Worker processes ignore Ctrl+C, so that only pprl reports it.
-
-        The main process still receives it.
-        """
+        """Worker processes ignore Ctrl+C, so that only pprl reports it."""
         before = signal.getsignal(signal.SIGINT)
         with worker_pool(1) as run:
             [handler] = run(signal.getsignal, [signal.SIGINT])
@@ -664,8 +646,8 @@ class TestReliability:
     ) -> None:
         """A computer with many processors can open a pool of workers.
 
-        Python itself refuses a pool that is too large for Windows. No
-        worker process starts here, because the pool is given no work.
+        Python itself refuses a pool that is too large for Windows. No worker process
+        starts here, because the pool gets no work.
         """
         if sys.platform == "win32" and platform != "win32":
             pytest.skip("A pool for Linux or macOS cannot be opened on Windows.")
@@ -677,10 +659,10 @@ class TestReliability:
         assert pool.call_args.kwargs["max_workers"] == opened
 
     def test_exact_columns(self, tmp_path: Path) -> None:
-        """Every file holds exactly the columns its command writes.
+        """Every file has exactly the columns that its command writes.
 
-        A hash file holds study_id and hash, even when the records have a
-        column that is not declared.
+        A hash file has study_id and hash, even if the records have a column that is not
+        declared.
         """
         assert synthesize_patients(tmp_path, n=20, records=False) == 0
         assert synthesize_patients(tmp_path, n=20) == 0
@@ -717,8 +699,8 @@ class TestReliability:
     ) -> None:
         """Link refuses a hash file whose hashes differ in length.
 
-        pprl hash never writes one. Link stops with a message, not a crash,
-        and writes nothing.
+        pprl hash never writes one. Link stops with a message, and not a crash, and
+        writes nothing.
         """
         for site, bits in {"site_a": (64, 128), "site_b": (64, 64)}.items():
             rows = pd.DataFrame(
@@ -766,9 +748,9 @@ class TestReliability:
         outputs: object,
         says: Said,
     ) -> None:
-        """Link refuses outputs that are not a list of one file per hash file.
+        """Link refuses outputs that are not a list of one file for each hash file.
 
-        pprl link always gives one, inside the workspace. Link stops with a
+        pprl link always gives such a list, inside the workspace. Link stops with a
         message, and writes nothing.
         """
         write_link_keys(tmp_path)
@@ -784,7 +766,7 @@ class TestReliability:
     def test_key_of_another_project(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Link checks its own private key's project, whoever calls it.
+        """Link checks the project of its own private key, whoever calls it.
 
         pprl link opens the bundle with the key first, which checks it too.
         """
@@ -823,10 +805,10 @@ class TestReliability:
     def test_outputs_together(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A command writes all of its outputs or none.
+        """A command writes all of its outputs, or none.
 
-        Link, if stopped between two sites' linkage files, leaves neither, so
-        running it again works.
+        If link stops between two sites' linkage files, it leaves neither. So it can run
+        again.
         """
         synthesize_sites(tmp_path, two_site_scenario(shared=5))
         assert hash_both_sites(tmp_path) == [0, 0]
@@ -855,7 +837,7 @@ class TestReliability:
         assert link() == 0
 
     def test_file_kept(self, tmp_path: Path) -> None:
-        """A file that is already there is replaced only if the writer says so."""
+        """A file that exists is replaced only if the writer says so."""
         path = tmp_path / "kept.txt"
         write_text(path, "old\n")
         with pytest.raises(FileExistsError) as raised:
@@ -868,7 +850,7 @@ class TestReliability:
     def test_drive_without_hard_links(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """On a drive without hard links, a file is written whole, and none replaced."""
+        """On a drive without hard links, a files are whole, and none is replaced."""
 
         def refused(*_paths: object) -> Never:
             raise PermissionError(errno.EPERM, "Operation not permitted")
@@ -882,10 +864,10 @@ class TestReliability:
 
     @pytest.mark.parametrize("nested", [False, True])
     def test_new_folders_removed(self, tmp_path: Path, nested: bool) -> None:  # noqa: FBT001
-        """Files written together that fail leave no folder that writing them made.
+        """Files written together that fail leave no folder that was made for them.
 
-        A folder that was there before stays, and so does one that holds
-        anything else. Within another such block, the outer block removes them.
+        A folder that existed before stays, and so does one that has anything else in
+        it. If the block is inside another, the outer block removes the folders.
         """
         write_text(tmp_path / "kept" / "notes.txt", "kept\n")
         first = tmp_path / "made" / "deeper" / "one.txt"
@@ -908,10 +890,9 @@ class TestReliability:
     ) -> None:
         """A file that appears while a command writes it is never overwritten.
 
-        Here, something else writes hash's prepared file after hash has
-        checked for it: just before hash starts to write it, or while hash
-        writes it to a temp file. Hash leaves that file as it is, and says
-        the file exists.
+        Here, something else writes hash's prepared file after hash checked for it: just
+        before hash starts to write it, or while hash writes it to a temp file. Hash
+        does not change that file, and says that it exists.
         """
         make_workspace(tmp_path)
         write_text(
@@ -970,11 +951,10 @@ class TestReliability:
     ) -> None:
         """Invite and bundles write every one of their files, or none.
 
-        Here, something else writes one of the command's files after the
-        command has checked for it. The command leaves that file as it is,
-        keeps none of its own, and says the file exists. Once that file is
-        gone, the command runs again. pprl invite makes the workspace, so
-        its log goes too, to run it again.
+        Here, something else writes one of the command's files after the command checked
+        for it. The command does not change that file, leaves none of its own, and says
+        that the file exists. Once that file is gone, the command can run again. pprl
+        invite makes the workspace, so its log must go too.
         """
         if command == "bundles":
             make_workspace(tmp_path, role="coordinator")
@@ -1019,10 +999,10 @@ class TestReliability:
     def test_sweep_output(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A sweep writes one row per threshold, with precision and recall.
+        """A sweep writes one row for each threshold, with precision and recall.
 
-        These are judged by synth's person_ids. No patient's name or hash can
-        be read in any file it writes.
+        These are by synth's person_ids. No patient's name or hash can be read in any
+        file that it writes.
         """
         hidden = []
 
@@ -1066,8 +1046,8 @@ class TestReliability:
     def test_sweep_required_field(self, tmp_path: Path) -> None:
         """A sweep shows what a required field costs.
 
-        Records without a value in it are not hashed, as pprl hash leaves them,
-        so their matches count as missed.
+        Records without a value in it are not hashed, as pprl hash does it, so their
+        matches count as missed.
         """
         rc = run_scenario(tmp_path, two_site_scenario(shared=20), "sites")
         assert rc == 0, "synth failed"
@@ -1098,8 +1078,8 @@ class TestReliability:
     def test_sweep_links_as_link_does(self, tmp_path: Path) -> None:
         """At each threshold, a sweep groups the records exactly as link does.
 
-        A sweep compares the records once for all of its thresholds, in any
-        order, and link compares them anew at each.
+        A sweep compares the records once for all of its thresholds, in any order. Link
+        compares them again at each.
         """
         synthesize_sites(tmp_path, two_site_scenario(shared=40, only_a=10, only_b=10))
         assert hash_both_sites(tmp_path) == [0, 0]
@@ -1132,8 +1112,8 @@ class TestReliability:
     def test_sweep_of_folded_hashes(self, tmp_path: Path) -> None:
         """A sweep folds hashes as its xor_folds says.
 
-        Folding lowers the hashes' density, and the results give the folded
-        hashes' length and expected density.
+        The hashes are less dense after folding. The results give their length and
+        expected density then.
         """
         rc = run_scenario(
             tmp_path, two_site_scenario(shared=100, only_a=20, only_b=20), "sites"
@@ -1188,7 +1168,7 @@ class TestReliability:
         assert float(found["recall"]) == 1.0
 
     def test_example_scenarios(self, tmp_path: Path) -> None:
-        """The example scenarios produce the same dataset every time."""
+        """The example scenarios give the same dataset every time."""
         for example, output_name in EXAMPLE_OUTPUTS.items():
             source = EXAMPLES_DIR / example
             if source.is_dir():
@@ -1289,8 +1269,7 @@ class TestReliability:
     def test_every_module_runs(self, tmp_path: Path) -> None:
         """Every clinical module draws the same histories each time.
 
-        This runs in every test run, on a few individuals. The stored copies
-        of full example datasets are compared only with every test.
+        This uses only a few individuals.
         """
         modules = sorted(MODULES)
         scenario = _history_scenario(modules)
@@ -1369,12 +1348,12 @@ class TestReliability:
             ), f"{site}: each person's location should be the address the site records"
 
 
-# A study's three tables, with its rules. The rules keep the patients
-# living in a neighborhood of the city during the study's years, and the
-# measures the study uses.
 # What pprl hash writes in a site's workspace.
 PREPARED = "site_a.prepared.pprl"
 HASHES = "outbox/link/site_a.hashes.pprl"
+# A study's three tables, with its rules. The rules keep the patients who live in a
+# neighborhood of the city during the study's years, and the measures that the study
+# uses.
 STUDY_TABLES = {
     "demographics": {
         "columns": ["person_id", "sex"],
@@ -1407,7 +1386,7 @@ STUDY_TABLES = {
 
 
 class TestSelection:
-    """What pprl hash selects from the tables, and what it and pack keep."""
+    """What pprl hash selects from the tables, and what hash and pack keep."""
 
     def _site(self, folder: Path) -> None:
         """Make a site's workspace with the study's tables.
@@ -1437,22 +1416,21 @@ class TestSelection:
 
     @staticmethod
     def _written(folder: Path) -> list[Path]:
-        """Return the files that pprl hash has written in ``folder``."""
+        """Return the files that pprl hash wrote in ``folder``."""
         paths = (PREPARED, HASHES)
         return [folder / path for path in paths if (folder / path).exists()]
 
     def _unwritten(self, folder: Path) -> None:
-        """Delete what pprl hash has written in ``folder``, so it can run again."""
+        """Delete what pprl hash wrote in ``folder``, so that it can run again."""
         for path in self._written(folder):
             path.unlink()
 
     def test_rules_in_order(self, tmp_path: Path) -> None:
-        """Hash applies each table's rules in order, and pack follows it.
+        """Hash applies each table's rules in order, and pack keeps the same rows.
 
-        Each table is selected after the tables its rules look in. Hash
-        shows what each rule left out. Hash and pack keep only the study's
-        patients and rows. They keep the rows of patient 9, who has no row
-        in the patient file.
+        Each table is selected after the tables that its rules look in. Hash shows what
+        each rule left out. Hash and pack keep only the study's patients and rows. They
+        keep the rows of patient 9, who has no row in the patient file.
         """
         self._site(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
@@ -1504,12 +1482,11 @@ class TestSelection:
         }
 
     def test_values_for_merge(self, tmp_path: Path) -> None:
-        """Hash refuses the kept values that merge could not use, naming rows.
+        """Hash refuses the kept values that merge could not use, and names their rows.
 
-        A partition's rules apply only to its own rows. Rows that are left out
-        and empty values pass, but a primary key is never empty. One
-        problem hides no other, in the same table or another, not even a
-        malformed row or a bad id.
+        A partition's rules apply only to its own rows. Rows that are left out and empty
+        values pass, but a primary key is never empty. One problem hides no other, in
+        the same table or another. This is so even for a malformed row or a bad id.
         """
         make_workspace(tmp_path)
         rules = {
@@ -1601,12 +1578,12 @@ class TestSelection:
         assert self._written(tmp_path) == [], "Nothing is written"
 
     def test_ids_compared_as_written(self, tmp_path: Path) -> None:
-        """A site's ids are compared exactly as written, and never repaired.
+        """A site's ids are compared exactly as they are written, and never repaired.
 
-        Hash refuses a table with a blank or spaced id, even in a row that
-        its rules leave out, and a patient file with one. It also refuses a
-        patient file with none of the study's patients. Each time, it writes
-        nothing, and names rows, never ids.
+        Hash refuses a table with an id that is blank or has spaces, even in a row that
+        its rules leave out, and a patient file with one. It also refuses a patient file
+        with none of the study's patients. Each time, it writes nothing, and names rows,
+        never ids.
         """
         self._site(tmp_path)
         residence = tmp_path / "tables" / "residence.csv"
@@ -1641,10 +1618,11 @@ class TestSelection:
         assert self._written(tmp_path) == [], "Nothing is written"
 
     def test_values_never_changed(self, tmp_path: Path) -> None:
-        """Hash hashes each value of the study's patients exactly as exported.
+        """Hash hashes each value of the study's patients exactly as it was exported.
 
-        Rows of patients outside the study are left out, so nothing wrong
-        with their values or ids (if not blank or spaced) stops the site.
+        Rows of patients outside the study are left out. So a problem with their values
+        does not stop the site, nor one with their ids, unless an id is blank or has
+        spaces.
         """
         self._site(tmp_path)
         columns = ["person_id", "name", "city", "state", "zip", "dob"]
@@ -1683,12 +1661,13 @@ class TestSelection:
     def test_unused_columns_ignored(self, tmp_path: Path) -> None:
         """Hash names an export's unused columns, and writes none of them.
 
-        Such a column may have the name of one of pprl's own columns, no
-        name, or another's name, and may hold a note longer than the csv
-        module reads by default, with commas and line breaks. The files
-        written hold the same columns and rows as without it, and the log
-        does not hold its name. A repeated or
-        spaced name is still refused in a column that the project uses.
+        Such a column may have the name of one of pprl's own columns, no name, or
+        another column's name with a space. It may have a note longer than the csv
+        module reads by default, with commas and line breaks. The files have the same
+        columns and rows as without it, and the log does not have its name.
+
+        In a column that the project uses, a name that repeats or has spaces is still
+        refused.
         """
         own = ["study_id", "group_id", PERSON_KEY, *sorted(WORKING_COLUMNS)]
         unused = [*own, "Ward A", " Ward A", "", "note"]
@@ -1742,10 +1721,10 @@ class TestSelection:
     def test_every_problem_at_once(self, tmp_path: Path) -> None:
         """Hash reports every problem in the tables and the patient file in one run.
 
-        No problem hides another: not the encoding, a missing column, a
-        malformed row, or an id that hides whose row it is, in either file.
-        Until the tables say who the study's patients are, only the patient
-        file's form and ids are checked. Nothing is written.
+        No problem hides another. This is so for the encoding, a missing column, a
+        malformed row, or an id that hides whose row it is, in either file. Until the
+        tables say who the study's patients are, only the form and the ids of the
+        patient file are checked. Nothing is written.
         """
         self._site(tmp_path)
         residence = tmp_path / "tables" / "residence.csv"
@@ -1797,15 +1776,13 @@ class TestSelection:
             assert f"The {column} column" in output, column
         assert self._written(tmp_path) == [], "Nothing is written"
 
-    def test_unlinked_patients_kept(
+    def test_not_hashed_look_unlinked(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Pack keeps the rows of every patient who can't be linked, for any reason.
+        """The merge agent cannot tell who was not hashed from who was not linked.
 
-        Hash hashes none of them, and warns with a count for each reason,
-        with row numbers but never ids. Each gets a person key of their own,
-        of the same form as the others and the same in every table, and the
-        same again if pack runs again.
+        Patient 1 is hashed but not linked, and the others are not hashed. The site's
+        own warnings give row numbers, but never ids.
         """
         scores = SITE_TABLES["scores"] | {"compared": []}
         tables = {
@@ -1864,16 +1841,50 @@ class TestSelection:
                 for table in found.values()
             ]
             packed.unlink()
-        assert all(keys == keys_of[0] for keys in keys_of), "The same in every table"
+        assert all(keys == keys_of[0] for keys in keys_of), (
+            "The same in every table and run"
+        )
         assert sorted(keys_of[0]) == ids, "Every patient's rows are kept"
         assert len(set(keys_of[0].values())) == len(ids), "Each has their own key"
         assert all(re.fullmatch("[0-9a-f]{64}", key) for key in keys_of[0].values())
 
+    def test_study_ids_reveal_nothing(self, tmp_path: Path) -> None:
+        """The link agent cannot learn the order of a site's export from its study_ids.
+
+        Two runs give the same patients different study_ids, and neither follows the
+        order of the export. The hash file is in study_id order.
+        """
+        make_workspace(tmp_path)
+        ids = [f"p{n}" for n in range(1, 31)]
+        write_text(
+            tmp_path / "patients.csv",
+            "person_id,name,city,state,zip,dob\n"
+            + "".join(f"{i},Pat {i},Boston,MA,02101,1990-01-01\n" for i in ids),
+        )
+        write_text(
+            tmp_path / "tables" / "scores.csv",
+            "person_id,score\n" + "".join(f"{i},1\n" for i in ids),
+        )
+        orders = []
+        for _ in range(2):
+            rc, output = run_in(tmp_path, ["hash"])
+            assert rc == 0, output
+            sent = [
+                int(study_id)
+                for study_id in hash_rows(sent_hashes(tmp_path))["study_id"]
+            ]
+            assert sent == list(range(1, len(ids) + 1))
+            prepared = _pprl_file.read(tmp_path / "site_a.prepared.pprl")
+            orders.append(list(prepared.members[Member.STUDY_IDS]["person_id"]))
+            (tmp_path / "outbox" / "link" / "site_a.hashes.pprl").unlink()
+        assert sorted(orders[0]) == sorted(orders[1]) == sorted(ids)
+        assert orders[0] != orders[1], "Each run shuffles again"
+        assert ids not in orders, "Not the order of the export"
+
     def test_pack_checks_again(self, tmp_path: Path) -> None:
         """Pack refuses rows that the rules would not have let hash keep.
 
-        This holds however the rows got into the prepared file. Nothing is
-        written.
+        This is so however the rows got into the prepared file. Nothing is written.
         """
         self._site(tmp_path)
         assert run_in(tmp_path, ["hash"])[0] == 0
@@ -1891,9 +1902,9 @@ class TestSelection:
         assert not (tmp_path / "outbox" / "merge" / "site_a.tables.pprl").exists()
 
     def test_order_of_tables(self) -> None:
-        """A table is selected after every table its found_in rules look in.
+        """A table is selected after every table that its found_in rules look in.
 
-        This holds whatever order the bundle lists them in.
+        This is so whatever order the bundle lists them in.
         """
         assert in_order(STUDY_TABLES) == [
             "residence",
@@ -1905,10 +1916,10 @@ class TestSelection:
 def _hash_file(
     folder: Path, site: str, ranges: Iterable[tuple[int, int]], length: int = 1024
 ) -> str:
-    """Make a hash file for ``site``, with one record per (first, last) range.
+    """Make a hash file for ``site``, with one record for each (first, last) range.
 
-    Each record's hash has the bits in its range set. Two such hashes of 100
-    bits each that share n bits have a Dice similarity of n / 100.
+    Each record's hash has the bits in its range set. If two such hashes of 100 bits
+    each share n bits, their Dice similarity is n / 100.
     """
     clks = []
     for first, last in ranges:
@@ -1927,7 +1938,7 @@ def _hash_file(
 def _groups(
     folder: Path, hashes: list[str], threshold: float, copied_to: str = "linked"
 ) -> list:
-    """List the groups pprl link finds, as sets of (site, study_id).
+    """List the groups that pprl link finds, as sets of (site, study_id).
 
     Link runs on copies of the hash files, in the new folder ``copied_to``.
     """
@@ -1957,8 +1968,8 @@ class TestPackDeletes:
     def test_spent_deleted(self, tmp_path: Path) -> None:
         """Pack deletes the exports and the files made from them, and logs each.
 
-        A file in the tables folder that the project doesn't name stays, and
-        so does the folder. The site can't then hash or pack again.
+        If the project does not name a file in the tables folder, the file stays, and so
+        does the folder. Then the site cannot hash or pack again.
         """
         self._ready(tmp_path)
         write_text(tmp_path / "tables" / "notes.csv", "note\nkept\n")
@@ -1981,7 +1992,7 @@ class TestPackDeletes:
             assert rc == 1, output
 
     def test_spent_already_gone(self, tmp_path: Path) -> None:
-        """A spent file that the site has already deleted is passed over.
+        """If the site already deleted a spent file, pack passes over it.
 
         Pack deletes the others, and logs only those.
         """
@@ -2000,7 +2011,7 @@ class TestPackDeletes:
         assert all(name in logged for name in self.SPENT[1:]), logged
 
     def test_failed_pack_deletes_nothing(self, tmp_path: Path) -> None:
-        """A pack that stops leaves every file it needs to run again."""
+        """A pack that stops leaves every file that it needs to run again."""
         self._ready(tmp_path)
         (tmp_path / "site_a.linkage.pprl").write_bytes(b"damaged")
         rc, output = run_in(tmp_path, ["pack"])
@@ -2010,10 +2021,9 @@ class TestPackDeletes:
             assert (tmp_path / name).is_file(), name
 
     def test_spent_left(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A file that pack can't delete is named in a warning.
+        """If pack cannot delete a file, a warning names it.
 
-        Pack still deletes the others, and succeeds, since its tables file is
-        written.
+        Pack still deletes the others. It succeeds, because its tables file is written.
         """
         self._ready(tmp_path)
         real = _inputs.remove
@@ -2033,7 +2043,7 @@ class TestPackDeletes:
 
 
 class TestSettingsRechecked:
-    """A command checks the settings that its bundle gives, before using them."""
+    """A command checks the settings in its bundle before it uses them."""
 
     @pytest.mark.parametrize(
         ("command", "settings", "message"),
@@ -2073,8 +2083,8 @@ class TestSettingsRechecked:
     ) -> None:
         """A setting that cannot be used is reported, and nothing else about it.
 
-        No other check uses it. pprl bundles never writes such a bundle, but
-        one could be edited by hand.
+        No other check uses it. pprl bundles never writes such a bundle, but someone
+        could edit one by hand.
         """
         make_workspace(tmp_path)
         assert synthesize_exports(tmp_path, n=5) == 0
@@ -2111,7 +2121,7 @@ class TestHashTells:
         patients: int,
         told: int,
     ) -> None:
-        """How to cancel is told once, if the tables or the patients take a while."""
+        """Hash says how to cancel once, if the tables or the patients take a while."""
         self._ready(tmp_path)
         monkeypatch.setitem(_progress.STOPPABLE_FROM, "tables", tables)
         monkeypatch.setitem(_progress.STOPPABLE_FROM, "patients", patients)
@@ -2121,7 +2131,7 @@ class TestHashTells:
 
     @pytest.mark.parametrize("problem", ["patient file", "table"])
     def test_tables_reported(self, tmp_path: Path, problem: str) -> None:
-        """What was kept of the tables is shown, unless a table has a problem."""
+        """Hash shows what it kept of the tables, unless a table has a problem."""
         self._ready(tmp_path)
         if problem == "patient file":
             write_text(tmp_path / "patients.csv", "person_id,name\n1,x\n", replace=True)
@@ -2134,7 +2144,7 @@ class TestHashTells:
         assert (kept in output) == (problem == "patient file"), output
 
     def test_redo_names_hash_file(self, tmp_path: Path) -> None:
-        """A patient who can't be hashed is told of, with the hash file not to send."""
+        """If a patient cannot be hashed, hash names the hash file not to send."""
         self._ready(tmp_path)
         path = tmp_path / "patients.csv"
         header, first, *rest = read_text(path).splitlines()
@@ -2148,10 +2158,10 @@ class TestHashTells:
     def test_written_together(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """If the hash file can't be written, neither it nor the prepared file is left.
+        """If the hash file cannot be written, neither it nor the prepared file is left.
 
-        The prepared file is written first. The folder made for the hash file
-        is removed.
+        The prepared file is written first. The folder made for the hash file is
+        removed.
         """
         self._ready(tmp_path)
 
@@ -2187,9 +2197,9 @@ class TestCsvChecked:
         rows: int,
         whole: bool,  # noqa: FBT001
     ) -> None:
-        """The rows that could be read are given, and whether all of them were.
+        """The checks give the rows that could be read, and whether all of them were.
 
-        Without a file, there are none.
+        If there is no file, there are no rows.
         """
         path = tmp_path / "t.csv"
         write_text(path, text)
@@ -2232,7 +2242,7 @@ class TestPatientsChecked:
 
     @pytest.mark.parametrize("whole", [True, False])
     def test_nobody_only_when_whole(self, whole: bool) -> None:  # noqa: FBT001
-        """No patient can be hashed is reported only if every row could be read.
+        """That no patient can be hashed is reported only if every row could be read.
 
         Otherwise the study's rows may be among those that could not.
         """
@@ -2265,8 +2275,8 @@ class TestPreparedFileChecked:
     ) -> tuple[str, str]:
         """Hash, change the prepared file's members, then pack.
 
-        ``change`` edits the members in place. Pack must stop, with one
-        problem only. Return that problem's line, and all of the output.
+        ``change`` edits the members in place. Pack must stop, with only one problem.
+        Return that problem's line, and all of the output.
         """
         make_workspace(folder)
         assert synthesize_exports(folder, n=5) == 0
@@ -2316,7 +2326,7 @@ class TestPreparedFileChecked:
         assert f"the column {SYNTH_ID}." in failed, failed
 
     def test_patient_twice(self, tmp_path: Path) -> None:
-        """A patient who is both hashed and not hashed makes the file damaged."""
+        """If a patient is both hashed and not hashed, the prepared file is damaged."""
 
         def change(members: dict) -> None:
             first = members[Member.STUDY_IDS][SYNTH_ID].iloc[0]
@@ -2334,7 +2344,7 @@ class TestPreparedFileChecked:
 
 
 class TestHashFileChecks:
-    """Each hash file that link reads is checked, whatever the others hold."""
+    """Link checks each hash file that it reads, whatever is in the others."""
 
     HASHES: ClassVar[dict[str, list[str]]] = {
         "usable": ["qv8=", "AAA="],
@@ -2356,10 +2366,10 @@ class TestHashFileChecks:
     def _checked(
         self, folder: Path, names: list[str], **held: str
     ) -> list[tuple[str, str]]:
-        """Check hash files, each site's holding hashes as ``held`` names them.
+        """Check hash files, and return the rows of problems found.
 
-        A site that ``held`` leaves out has no hash file. Return the rows of
-        problems found.
+        ``held`` names the hashes in each site's file. A site that it leaves out has no
+        hash file.
         """
         for site, hashes in held.items():
             rows = pd.DataFrame(
@@ -2407,10 +2417,10 @@ class TestHashFileChecks:
         ids=["empty first", "missing first"],
     )
     def test_every_file_checked(self, tmp_path: Path, held: dict[str, str]) -> None:
-        """A problem with one file is reported for that file, and the next is checked.
+        """A problem with one file is reported for it, and the next file is checked.
 
-        Each problem names its file, and the file's place in the list. Every
-        file is read before any file's hashes are.
+        Each problem names its file, and the file's place in the list. Every file is
+        read before any file's hashes are.
         """
         names = [f"{site}.hashes.pprl" for site in ("site_a", "site_b", "site_c")]
         read, hashes = [], []
@@ -2438,10 +2448,10 @@ class TestLinkageRules:
     """How link groups records."""
 
     def test_one_record_per_site(self, tmp_path: Path) -> None:
-        """A group never holds two records from one site.
+        """A group never has two records from one site.
 
-        When two records from one site both match a third record, only the
-        closer pair is grouped.
+        If two records from one site both match a third record, only the closer pair is
+        grouped.
         """
         hashes = [
             _hash_file(tmp_path, "site_a", [(0, 99), (15, 114)]),  # 0.95, 0.90 to b
@@ -2452,8 +2462,8 @@ class TestLinkageRules:
     def test_same_hashes_at_one_site(self, tmp_path: Path) -> None:
         """Two records of one site never share a group id, even with the same hash.
 
-        Only one of them links to the other site's matching record, and each
-        record in the site's linkage file has a group id of its own.
+        Only one of them links to the other site's matching record. Each record in the
+        site's linkage file has a group id of its own.
         """
         hashes = [
             _hash_file(tmp_path, "site_a", [(0, 99), (0, 99)]),
@@ -2470,11 +2480,11 @@ class TestLinkageRules:
     def test_chains(self, tmp_path: Path) -> None:
         """With three sites, a chain of two matches is grouped, but not one of three.
 
-        A group where 1 of 2 pairs is above the threshold is formed. A fourth
-        record that matches only the third is not added (1 of 3 pairs).
+        A group is formed if 1 of its 2 pairs is above the threshold. A fourth record
+        that matches only the third is not added (1 of 3 pairs).
         """
-        # Neighbors share 80 of their 100 bits (0.8). Records two apart share
-        # 60 (0.6), and records three apart share 40 (0.4).
+        # Neighbors share 80 of their 100 bits (0.8). Records two apart share 60 (0.6),
+        # and records three apart share 40 (0.4).
         ranges = {"site_a": (0, 99), "site_b": (20, 119), "site_c": (40, 139)}
         hashes = [_hash_file(tmp_path, s, [r]) for s, r in ranges.items()]
         chain = [("site_a", "1"), ("site_b", "1"), ("site_c", "1")]
@@ -2487,9 +2497,9 @@ class TestLinkageRules:
     def test_site_order_breaks_ties(self, tmp_path: Path) -> None:
         """Of two pairs with the same score, the one between earlier sites joins first.
 
-        site_b's record scores 0.8 with both site_a's and site_c's, and site_c's
-        is already grouped with site_d's (0.9). Whichever pair joins first, the
-        chain rule then keeps the other record out.
+        site_b's record scores 0.8 with both site_a's and site_c's, and site_c's is
+        already grouped with site_d's (0.9). Whichever pair joins first, the chain rule
+        then keeps the other record out.
         """
         ranges = {
             "site_a": (0, 99),
@@ -2509,7 +2519,7 @@ class TestLinkageRules:
     def test_chain_rule_set(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The chain rule is pprl's own setting, passed to the solver.
+        """The chain rule is pprl's own setting, and pprl gives it to the solver.
 
         The strict rule (every pair above the threshold) would split the chain.
         """

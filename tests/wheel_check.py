@@ -1,21 +1,19 @@
-"""Install a wheel as a user would, and create every role's workspace with it.
+"""Install a wheel as a user would, and use it in every role.
 
     uv run python -m tests.wheel_check dist/pprl_kit-*.whl
 
-CI runs this on Linux, macOS on Apple silicon and Windows before a
-wheel is attached to a release. In a temporary folder, it installs the
-wheel with ``uv tool install``, using uv tool folders of its own, after
-checking that the wheel holds only pprl's package and its metadata. Then,
-using only the installed pprl, it:
+CI runs this on Linux, macOS on Apple silicon and Windows before a wheel is attached to
+a release. It checks that the wheel has only pprl's package and its metadata, and
+installs it with ``uv tool install`` in a temporary folder. Then, with only the
+installed pprl, it:
 
-1. creates the coordinator's workspace from the example project.yml, and
-   makes every invitation and every guide
+1. makes the coordinator's workspace from the example project.yml, with every invitation
+   and guide
 2. runs pprl init on every invitation, each in a folder of its own
 3. writes every bundle from the public keys, and reads each in its workspace
-4. runs pprl destroy in every workspace, answering yes
+4. runs pprl destroy in every workspace, and answers yes
 
-It exits with code 1 at the first step that fails, after showing that
-step's output.
+It stops with exit code 1 at the first step that fails, and shows that step's output.
 """
 
 import os
@@ -49,9 +47,9 @@ def _run(
     answers: str = "",
     env: dict[str, str] | None = None,
 ) -> str:
-    """Run ``command`` in ``folder``, typing ``answers``, and return its output.
+    """Run ``command`` in ``folder``, type ``answers``, and return its output.
 
-    If the command fails, stop the check and show the output.
+    If the command fails, show the output and stop.
     """
     print(f"{step} ... ", end="", flush=True)
     result = run_text(
@@ -76,11 +74,10 @@ def _fail(problem: str) -> Never:
 
 
 def _contents(wheel: Path) -> None:
-    """Check that ``wheel`` holds only pprl's package and its own metadata.
+    """Check that ``wheel`` has only pprl's package and its metadata.
 
-    Every file of the package must be one that the source has. A file left
-    over from an earlier build, such as a package under an old name or a
-    module that has been removed, would otherwise be installed with it.
+    Every file of the package must be in the source. A file left over from an earlier
+    build, such as a module that was removed, would otherwise be installed too.
     """
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
@@ -99,9 +96,9 @@ def _contents(wheel: Path) -> None:
 
 
 def _installed(wheel: Path, tools: Path) -> tuple[dict[str, str], str]:
-    """Install ``wheel`` with uv tool install, in folders under ``tools``.
+    """Install ``wheel`` in folders under ``tools``.
 
-    Return the environment to run the installed pprl in, and that pprl.
+    Return the environment to run the installed pprl in, and its path.
     """
     env = {
         k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")
@@ -111,8 +108,7 @@ def _installed(wheel: Path, tools: Path) -> tuple[dict[str, str], str]:
     pprl = shutil.which("pprl", path=str(tools / "bin"))
     if pprl is None:
         _fail(f"uv tool install put no pprl in {tools / 'bin'}")
-    # The installed pprl must run its own copy of pprl, never this clone's.
-    # uv names the tool's environment for its package.
+    # The installed pprl must run its own code, and never this repository's.
     environment = tools / "tools" / DISTRIBUTION
     python = shutil.which(
         "python", path=os.pathsep.join(str(environment / d) for d in ("bin", "Scripts"))
@@ -145,10 +141,9 @@ def _installed(wheel: Path, tools: Path) -> tuple[dict[str, str], str]:
 def _coordinator(
     root: Path, pprl: str, env: dict[str, str]
 ) -> tuple[Path, Path, list[Path]]:
-    """Make the coordinator's workspace in ``root``/project with the installed ``pprl``.
+    """Make the coordinator's workspace, with its invitations and guides.
 
-    Make its invitations and guides. Return the project's folder,
-    the coordinator's folder, and the invitations.
+    Return the project's folder, the coordinator's folder, and the invitations.
     """
     project = root / "project"
     project.mkdir()
@@ -179,12 +174,7 @@ def _every_role(
     pprl: str,
     env: dict[str, str],
 ) -> None:
-    """Make each role's workspace, then destroy them all.
-
-    Each workspace is made from its invitation, and each role's bundle is
-    written from the public keys, then read. Then every workspace is
-    destroyed, leaving its receipt.
-    """
+    """Make each role's workspace, read its bundle there, and then destroy them all."""
     release = wheel.name.split("-")[1]
     code = _shipped.code_fingerprint(SOURCE_ROOT / "src" / PACKAGE)
     names = [invitation.name.partition(".")[0] for invitation in invitations]
@@ -231,7 +221,7 @@ def _every_role(
 
 
 def main(argv: list[str]) -> int:
-    """Install the wheel and create every role's workspace; return the exit code."""
+    """Check the wheel that ``argv`` names, and return the exit code."""
     if len(argv) != 1 or not Path(argv[0]).is_file():
         print(__doc__)
         return 2

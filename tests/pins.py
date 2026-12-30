@@ -1,19 +1,19 @@
-"""Pin the exact version of every package pprl runs with, in the wheel's requirements.
+"""Pin the exact version of every package that pprl runs with.
 
     uv run --frozen python -m tests.pins
     uv run --frozen python -m tests.pins --upgrade
 
-pprl's own requirements are written loosely, by hand, under [tool.pprl]
-requires in pyproject.toml. This tool resolves them. It keeps uv.lock's
-versions, or, with --upgrade, takes the newest versions they allow. It then
-writes every package they bring in, directly or indirectly, with its exact
-version, into [project] dependencies, which the wheel declares. This way
-`uv tool install` of the wheel installs the same versions at every site, on
-any day, as the tests ran with. Each package installed straight from a URL,
-if any, also carries its wheel's SHA-256 from uv.lock, as ``#sha256=...``,
-so uv installs only those exact bytes. Finally
-it runs `uv lock`. A maintainability test checks that the pins and uv.lock
-agree.
+The loose requirements under [tool.pprl] requires, in pyproject.toml, are written by
+hand. This tool:
+
+1. resolves them, with uv.lock's versions, or with --upgrade, the newest ones they allow
+2. writes every package that they bring in, directly or indirectly, with its exact
+   version, into [project] dependencies
+3. runs `uv lock`
+
+The wheel declares these dependencies. So `uv tool install` of the wheel installs the
+versions that the tests ran with, at every site, on any day. A package installed from a
+URL also has its wheel's SHA-256 from uv.lock, so uv installs only those exact bytes.
 """
 
 import re
@@ -27,9 +27,9 @@ from tests.commands import run_text
 ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = ROOT / "pyproject.toml"
 LOCK = ROOT / "uv.lock"
-# Matches a requirement installed from a URL: its name, its URL, and the rest.
+# A requirement installed from a URL.
 _DIRECT = re.compile(r"^(?P<name>\S+) @ (?P<url>[^\s#;]+)(?:#\S*)?(?P<rest>.*)$")
-# Matches the [project] dependencies list, which this tool rewrites.
+# The [project] dependencies.
 _PINS = re.compile(r"^dependencies = \[\n.*?^\]\n", re.MULTILINE | re.DOTALL)
 _HEADER = (
     "# Every package pprl runs with, at its exact version: written by\n"
@@ -42,11 +42,10 @@ def _uv(*args: str, cwd: Path) -> str:
 
 
 def resolved(*, upgrade: bool = False) -> list:
-    """List every package that [tool.pprl] requires brings in, as uv resolves it.
+    """List every package that the loose requirements bring in, as pins.
 
-    Each line looks like ``numpy==2.5.0``, with any environment marker. To
-    do this, the project is locked with its loose requirements in place of
-    the pins, so uv keeps uv.lock's versions. Then pyproject.toml is put back.
+    To resolve them, write them in place of the pins, and lock the project. This keeps
+    uv.lock's versions. Then put pyproject.toml back.
     """
     text = read_text(PYPROJECT)
     loose = "".join(f"  {requirement!r},\n" for requirement in requirements())
@@ -60,11 +59,10 @@ def resolved(*, upgrade: bool = False) -> list:
 
 
 def locked() -> list:
-    """List every package uv.lock installs to run pprl, without the dev tools.
+    """List every package that uv.lock installs to run pprl, as pins.
 
-    Each line looks like ``numpy==2.5.0``, with any environment marker. A
-    package installed from a URL ends its URL with ``#sha256=`` and the
-    wheel's hash in uv.lock.
+    A pin looks like ``numpy==2.5.0``, with any environment marker. A package installed
+    from a URL has ``#sha256=`` and its wheel's hash after the URL.
     """
     exported = _uv(
         "export",
@@ -85,7 +83,7 @@ def locked() -> list:
 
 
 def _wheel_hashes() -> dict:
-    """Map each URL uv.lock installs a package from to its wheel's ``sha256:...``."""
+    """Return the ``sha256:...`` of each wheel that uv.lock installs from a URL."""
     hashes = {}
     for package in tomllib.loads(read_text(LOCK)).get("package", []):
         url = package.get("source", {}).get("url")
@@ -98,7 +96,7 @@ def _wheel_hashes() -> dict:
 
 
 def _with_hash(line: str, hashes: dict) -> str:
-    """Return a requirement line, with its wheel's hash if it names a URL."""
+    """Return a pin, with its wheel's hash if it names a URL."""
     match = _DIRECT.match(line)
     if match is None:
         return line
@@ -117,17 +115,17 @@ def _write(text: str, listed: str) -> str:
 
 
 def requirements() -> list:
-    """Return pprl's own loose requirements, from [tool.pprl] requires."""
+    """Return pprl's loose requirements."""
     return tomllib.loads(read_text(PYPROJECT))["tool"]["pprl"]["requires"]
 
 
 def pinned() -> list:
-    """List the pins that [project] dependencies currently holds."""
+    """Return the pins in [project] dependencies."""
     return tomllib.loads(read_text(PYPROJECT))["project"]["dependencies"]
 
 
 def main(argv: list[str]) -> int:
-    """Record exact package versions in pyproject.toml and uv.lock; return exit code."""
+    """Write the pins to pyproject.toml, and lock them. Return the exit code."""
     pins = resolved(upgrade="--upgrade" in argv)
     listed = "".join(f'  "{pin}",\n' for pin in pins)
     text = read_text(PYPROJECT)

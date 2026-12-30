@@ -1,0 +1,559 @@
+# What pprl commits to about security, and the tests that check it.
+#
+# Each entry gives all of these:
+#   name:    what to call the commitment
+#   claim:   the behavior that pprl commits to
+#   assumes: what must also be true, but is not tested
+#   tests:   the tests that fail if the claim stops being true
+#
+# To change what a commitment says, or the tests it relies on, change this file.
+
+commitments:
+  - name: Site ids stay at the site
+    claim: No file that a site sends holds the site's own id of a patient.
+    assumes:
+      - No column that project.yml takes from the tables repeats the id.
+    tests:
+      - tests/test_projects.py::test_project
+
+  - name: Only the merge agent opens the tables
+    claim: >-
+      The tables file that a site sends can be read only with the merge agent's
+      private key.
+    assumes:
+      - The merge agent shares their private key with nobody.
+    tests:
+      - tests/test_locking.py::TestPack::test_locked
+
+  - name: Hashes do not join tables
+    claim: >-
+      The merge agent and the link agent hold no key that matches the tables to the
+      hashes, even if they work together. They can still compare the sites where each
+      person has records. Few people may share a combination of sites, and if only
+      one person has it, it gives the match away. The values in the tables could
+      narrow the match further.
+    assumes:
+      - No site shares the project's secret with an agent.
+      - A keyed hash cannot be reversed, or made without its key.
+      - >-
+        An agent who both links and merges deletes every copy of the hashes
+        before they send the linkage files.
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_locking.py::TestPersonKeys::test_other_key
+
+  - name: Row order reveals nothing
+    claim: >-
+      The merge agent cannot learn the order of a site's export, or of its
+      study_ids, from the order of the rows in the tables file.
+    assumes: []
+    tests:
+      - tests/test_streaming.py::TestPackInBuckets::test_order_reveals_nothing
+
+  - name: Patients who were not hashed look unlinked
+    claim: >-
+      The merge agent cannot tell a patient who was not hashed from a patient
+      who was hashed but not linked.
+    assumes: []
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_reliability.py::TestSelection::test_not_hashed_look_unlinked
+      - tests/test_streaming.py::TestPackInBuckets::test_same_file
+
+  - name: Only its owner opens a bundle
+    claim: >-
+      Each part of a bundle can be opened only with the private key of the role
+      that it is for.
+    assumes:
+      - Each participant shares their private key with nobody.
+    tests:
+      - tests/test_bundles.py::TestBundleContents::test_locked_to_owner
+      - tests/test_locking.py::TestBundleKeys::test_one_secret_for_every_site
+
+  - name: Only the coordinator makes a bundle
+    claim: >-
+      pprl refuses a bundle that was not signed with the coordinator's signing
+      key, or that lost a part after it was signed.
+    assumes:
+      - The coordinator shares their private key with nobody.
+      - Each participant made their workspace from the coordinator's invitation.
+    tests:
+      - tests/test_locking.py::TestLocking::test_not_signed
+      - tests/test_locking.py::TestCombinedBundle::test_signature_covers_every_part
+
+  - name: The secret is only in the sites' bundles
+    claim: >-
+      pprl bundles puts the secret in each site's part of the bundles, locked,
+      and keeps, shows and logs no other copy.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestBundleKeys::test_keeps_no_copy
+      - tests/test_bundles.py::TestBundleContents::test_nothing_derived_from_the_secret
+      - tests/test_projects.py::test_project
+
+  - name: Each role gets only its own settings
+    claim: >-
+      The hashing settings and the selection rules reach only the sites, and the
+      linkage settings reach only the link agent.
+    assumes:
+      - No participant shares their settings with another.
+    tests:
+      - tests/test_bundles.py::TestBundleContents::test_hashing_settings_to_sites_only
+      - tests/test_bundles.py::TestBundleContents::test_linkage_to_link_agent_only
+      - tests/test_bundles.py::TestBundleContents::test_selection_rules_to_sites_only
+
+  - name: An invitation does not say how a site hashes
+    claim: >-
+      A site's invitation holds no field's share, no hashing setting and no
+      secret.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestHash::test_invitations_hold_no_hashing_settings
+
+  - name: A risky combination of roles requires a separate confirmation
+    claim: >-
+      If one person's combination of roles adds a risk, pprl invite explains it,
+      and makes nothing unless the coordinator types "yes".
+    assumes:
+      - The people in project.yml are who they say they are.
+    tests:
+      - tests/test_bundles.py::TestProjectCommands::test_invite_asks_to_accept_a_risk
+      - tests/test_bundles.py::TestProjectCommands::test_invite_asks_for_each_risk
+
+  - name: Only the guides name people
+    claim: >-
+      The invitations, the bundles, the workspace marker and the log of pprl
+      invite and pprl bundles hold no participant's name or email address.
+    assumes: []
+    tests:
+      - tests/test_bundles.py::TestBundleContents::test_people_only_in_guides
+
+  - name: The settings are fixed once the project begins
+    claim: >-
+      pprl bundles and pprl report refuse project.yml if it has changed since
+      pprl invite checked it.
+    assumes:
+      - The coordinator does not edit the marker of their workspace.
+    tests:
+      - tests/test_bundles.py::TestProjectCommands::test_settings_fixed
+
+  - name: Commands change only their own folder
+    claim: >-
+      No pprl command writes, renames or deletes a file outside the folder that
+      it runs in, even through a link.
+    assumes:
+      - Nobody changes the links in the folder while a command runs.
+    tests:
+      - tests/test_security.py::TestSecurity::test_links_confined
+      - tests/test_security.py::TestSecurity::test_changes_confined
+      - tests/test_maintainability.py::TestMaintainability::test_file_changes_through_io
+
+  - name: Inspecting a file reveals no secret
+    claim: >-
+      pprl inspect shows no private key, and only the names of the tables in a
+      locked file.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestInit::test_inspect_shows_no_key
+      - tests/test_locking.py::TestMerged::test_inspect_shows_no_counts
+
+  - name: Working files cannot be read after a run
+    claim: >-
+      Each run of a command encrypts its working files with a new key, which it
+      keeps only in memory. pprl refuses a working file that was changed.
+    assumes:
+      - >-
+        The system does not copy pprl's memory to the disk, for example to swap
+        or to hibernate.
+    tests:
+      - tests/test_working.py::TestWorkingFile::test_key_of_its_own
+      - tests/test_working.py::TestWorkingFile::test_changed
+      - tests/test_locking.py::TestNeverReadable::test_hash
+      - tests/test_locking.py::TestNeverReadable::test_pack
+      - tests/test_merge.py::TestLockedTables::test_never_readable
+
+  - name: Other users cannot open what pprl makes
+    claim: >-
+      On Linux and macOS, every file and folder that pprl makes can be opened
+      only by the user who ran the command.
+    assumes:
+      - No other user of the computer is an administrator.
+      - >-
+        On Windows, which these tests do not cover, the workspace is in a folder
+        that other users cannot open.
+    tests:
+      - tests/test_security.py::TestSecurity::test_made_private
+
+  - name: A study_id reveals nothing
+    claim: >-
+      The link agent cannot learn a site's own ids, or the order of its export,
+      from the study_ids or the order of the rows in the hash file.
+    assumes: []
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_reliability.py::TestSelection::test_study_ids_reveal_nothing
+
+  - name: Identifiers leave a site only as hashes
+    claim: No file that a site sends holds a patient's identifiers as text.
+    assumes:
+      - No column that project.yml takes from the tables holds an identifier.
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_security.py::TestSecurity::test_no_identifiers_in_hashes
+
+  - name: Each secret gives its own hashes
+    claim: >-
+      Hashes of the same patients that are made with different secrets are
+      unrelated, and do not link.
+    assumes: []
+    tests:
+      - tests/test_security.py::TestSecurity::test_secret_sensitivity
+
+  - name: A linkage file does not show who is linked
+    claim: >-
+      A site cannot tell from its linkage file which of its patients are linked
+      to a patient at another site.
+    assumes:
+      - The sites do not compare their linkage files with each other.
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_strength.py::TestLinkageFile::test_groups_and_quality
+      - tests/test_locking.py::TestPersonKeys::test_group_ids_distinct
+      - tests/test_locking.py::TestPersonKeys::test_group_ids_only_random
+
+  - name: Link keeps no hashes
+    claim: >-
+      Once pprl link has written every output, it deletes every hash file in the
+      workspace, or warns of each one that it could not delete. For a link agent
+      who is also the merge agent, it deletes the link agent's private key too.
+    assumes:
+      - The link agent deletes every other copy of the hash files.
+    tests:
+      - tests/test_projects.py::test_project
+      - tests/test_strength.py::TestLinkageFile::test_hashes_deleted
+      - tests/test_strength.py::TestLinkageFile::test_hashes_left
+
+  - name: Only the recipient opens the merged dataset
+    claim: >-
+      The merged dataset file can be read only with the recipient's private key.
+    assumes:
+      - The recipient shares their private key with nobody.
+    tests:
+      - tests/test_merge.py::TestMergedFile::test_only_the_recipient_key
+      - tests/test_locking.py::TestMerged::test_other_key
+
+  - name: Only the merge agent makes the merged dataset
+    claim: >-
+      pprl unpack refuses a merged dataset file that was not signed with the
+      merge agent's signing key, or that has changed since, before it unlocks
+      anything.
+    assumes:
+      - The merge agent shares their private key with nobody.
+    tests:
+      - tests/test_locking.py::TestMerged::test_signed_by_another_key
+      - tests/test_locking.py::TestMerged::test_signature_altered
+      - tests/test_locking.py::TestMerged::test_signature_checked_first
+
+  - name: A merged id reveals nothing
+    claim: >-
+      The ids in the merged dataset are a new random shuffle on each run of
+      pprl merge. They hold no site's id and no person key.
+    assumes: []
+    tests:
+      - tests/test_merge.py::TestNewIds::test_new_shuffle_each_run
+      - tests/test_merge.py::TestPersonIdReassignment::test_no_original_ids_leak
+
+  - name: Merge does not run beside the hashes
+    claim: >-
+      For a merge agent who is also the link agent, pprl merge stops if a hash
+      file or the link agent's private key is still in the workspace.
+    assumes:
+      - The merge agent keeps no copy of the hash files outside the workspace.
+    tests:
+      - tests/test_locking.py::TestCombinedBundle::test_link_files_refused
+
+  - name: The log withholds what users supply
+    claim: >-
+      The log has <withheld> in place of any text that the user supplied, such as
+      a file name typed on the command line or a column name in an export.
+    assumes: []
+    tests:
+      - tests/test_log.py::TestWithheld::test_user_text_withheld
+      - tests/test_log.py::TestWithheld::test_typed_answer_withheld
+      - tests/test_log.py::TestDiagnostics::test_csv_read
+
+  - name: The log does not say how a site hashes
+    claim: >-
+      A site's log holds no hashing setting, not even one that pprl refuses.
+    assumes: []
+    tests:
+      - tests/test_log.py::TestWithheld::test_hashing_details_withheld
+      - tests/test_log.py::TestWithheld::test_bad_bundle_hashing_settings
+
+  - name: A crash report quotes no data
+    claim: >-
+      When pprl reports an unexpected error, on screen or in the log, it gives
+      the kind of error and the places in the code. It never gives the error's
+      text or the value of a variable.
+    assumes: []
+    tests:
+      - tests/test_log.py::TestCrashes::test_logged
+      - tests/test_log.py::TestCrashes::test_in_worker
+      - tests/test_log.py::TestCrashes::test_without_log
+
+  - name: Messages show no private value
+    claim: >-
+      When pprl refuses or warns about a value, its messages and the log never
+      show the value if it is a patient's detail, a site's own id, site data or a
+      hash.
+    assumes: []
+    tests:
+      - tests/test_security.py::TestSecurity::test_messages_reveal_nothing
+
+  - name: A library's warning quotes no data
+    claim: >-
+      When pprl shows a warning from Python or a library, it gives the kind of
+      warning and the place in the code, and never the warning's text.
+    assumes: []
+    tests:
+      - tests/test_log.py::TestInterruptions::test_library_warning
+
+  - name: Only a site's guide says what is hashed
+    claim: >-
+      The guides of participants who are not at a site do not name the columns of
+      the patient file.
+    assumes:
+      - No site shares its guide.
+    tests:
+      - tests/test_guides.py::TestEachReader::test_columns_for_sites_only
+
+  - name: The report uses only the project's receipts
+    claim: >-
+      pprl report lists a receipt, and does not use its counts, if the receipt
+      names another project, participant or bundle set, or another build of pprl
+      did any of its work, or it has a key that the coordinator did not save for
+      the participant.
+    assumes:
+      - Nobody edits a receipt.
+    tests:
+      - tests/test_report.py::test_other_project
+      - tests/test_report.py::test_other_build
+      - tests/test_report.py::test_other_packages
+      - tests/test_projects.py::test_project
+
+  - name: The report holds no patient's id
+    claim: >-
+      The final report holds no site's own id for a patient.
+    assumes: []
+    tests:
+      - tests/test_projects.py::test_project
+
+  - name: Only a workspace is destroyed, and only after a yes
+    claim: >-
+      pprl destroy deletes nothing unless the current folder holds a workspace
+      marker and the user types "yes" at the prompt.
+    assumes: []
+    tests:
+      - tests/test_destroy.py::TestRefusing::test_not_a_workspace
+      - tests/test_destroy.py::TestRefusing::test_inside
+      - tests/test_destroy.py::TestRefusing::test_declined
+      - tests/test_destroy.py::TestRefusing::test_no_answer
+
+  - name: Destroy leaves no file unreported
+    claim: >-
+      If pprl destroy succeeds, no file is left in the workspace except those in
+      outbox/coordinator that are named as receipts, and the final report in the
+      coordinator's workspace. If any other file is left, pprl destroy fails and
+      lists it, and the marker stays.
+    assumes: []
+    tests:
+      - tests/test_destroy.py::TestDeleting::test_deletes
+      - tests/test_destroy.py::TestDeleting::test_partly
+      - tests/test_destroy.py::TestDeleting::test_appeared
+      - tests/test_destroy.py::TestDeleting::test_marker_in_use
+      - tests/test_destroy.py::TestWhatItCan::test_blocked
+      - tests/test_destroy.py::TestFinalReport::test_kept_for_coordinator_only
+
+  - name: Destroy deletes the private keys first
+    claim: >-
+      pprl destroy deletes every private key in the workspace before any other
+      file. So if it is cut short after that, the files locked to those keys no
+      longer open.
+    assumes:
+      - There is no other copy of a private key.
+    tests:
+      - tests/test_destroy.py::TestDeleting::test_order
+      - tests/test_destroy.py::TestDeleting::test_every_key_first
+
+  - name: Nothing is destroyed without a receipt
+    claim: >-
+      If pprl destroy cannot write its receipt, it deletes nothing.
+    assumes: []
+    tests:
+      - tests/test_destroy.py::TestWhatItCan::test_receipt_unwritable
+
+  - name: A receipt withholds what users supply
+    claim: >-
+      The receipt of pprl destroy has <withheld> in place of the name of the
+      workspace's folder and of any file in it that pprl does not name.
+    assumes:
+      - The user did not add private text to the workspace's log.
+    tests:
+      - tests/test_destroy.py::TestDeleting::test_receipt_withholds_user_text
+      - tests/test_destroy.py::TestDeleting::test_receipt_withholds_location
+      - tests/test_destroy.py::TestDeleting::test_appeared
+      - tests/test_destroy.py::TestDeleting::test_project_of_site
+
+  - name: A file is used only in its own project
+    claim: >-
+      The commands that hash, link, pack, merge and unpack refuse a pprl file from
+      another project or bundle set, for another site, or written by another
+      build of pprl.
+    assumes:
+      - Nobody edits the header of a file on purpose.
+    tests:
+      - tests/test_locking.py::TestBundleKeys::test_other_project
+      - tests/test_locking.py::TestBundleKeys::test_other_site
+      - tests/test_locking.py::TestUnpack::test_other_file
+      - tests/test_merge.py::TestMergedFile::test_other_bundle
+      - tests/test_reliability.py::TestReliability::test_key_of_another_project
+      - tests/test_pprl_file.py::TestBrokenHeaders::test_other_build
+      - tests/test_pprl_file.py::TestBrokenHeaders::test_other_packages
+
+  - name: A damaged file is refused, and not quoted
+    claim: >-
+      pprl refuses a pprl file that is cut short, or whose parts, rows or columns
+      are not as its header says. The message never quotes the file's contents.
+    assumes: []
+    tests:
+      - tests/test_fuzz.py::TestPprlFiles::test_damaged
+      - tests/test_fuzz.py::TestPprlFiles::test_any_header
+      - tests/test_pprl_file.py::TestFraming::test_part_after_the_members
+      - tests/test_pprl_file.py::TestFraming::test_part_past_the_end
+      - tests/test_pprl_file.py::TestMemberReading::test_not_as_described
+      - tests/test_pprl_file.py::TestMemberReading::test_cut_short_since_read
+
+  - name: A small file cannot fill the memory
+    claim: >-
+      If a small pprl file expands to a huge header or JSON member, pprl refuses it
+      without holding it in memory.
+    assumes: []
+    tests:
+      - tests/test_pprl_file.py::TestHeaderSize::test_over_the_limit
+      - tests/test_pprl_file.py::TestHeaderSize::test_declared_not_read
+      - tests/test_pprl_file.py::TestJsonMemberSize::test_not_read_into_memory
+      - tests/test_pprl_file.py::TestDecompression::test_small_file_of_much_data
+
+  - name: A file does not say where pprl is installed
+    claim: >-
+      The header of a pprl file never holds a path on the computer that wrote it.
+    assumes: []
+    tests:
+      - tests/test_log.py::TestInstallMethod::test_detected
+      - tests/test_pprl_file.py::TestBrokenHeaders::test_is_damaged
+      - tests/test_pprl_file.py::TestRoundTrip::test_every_kind
+
+  - name: A name cannot control the terminal
+    claim: >-
+      When pprl shows a column name from an export, the name of a user's file, or
+      a setting from an invitation, it writes any control character, or character
+      that sets the direction of text, as an escape. It refuses a pprl file whose
+      header holds one in the name of a member or a column.
+    assumes: []
+    tests:
+      - tests/test_security.py::TestSecurity::test_names_cannot_control_terminal
+      - tests/test_pprl_file.py::TestMembersOfEachKind::test_names_that_control_the_terminal
+
+  - name: Hashing and person keys use separate keys
+    claim: >-
+      The keys that hash, and the key that makes person keys, are each derived from the
+      project's one secret, with a label of their own. One does not reveal the other.
+      The key that makes person keys is also bound to the project and the bundle set.
+    assumes:
+      - HKDF-SHA256 gives unrelated keys for different labels.
+    tests:
+      - tests/test_locking.py::TestPersonKeys::test_own_label
+      - tests/test_locking.py::TestPersonKeys::test_other_key
+      - tests/test_locking.py::TestFormat::test_person_keys
+
+  - name: Only the link agent opens the hashes
+    claim: >-
+      The hash file that a site sends can be read only with the link agent's private
+      key.
+    assumes:
+      - The link agent shares their private key with nobody.
+    tests:
+      - tests/test_locking.py::TestLockedHashes::test_no_hash_in_the_clear
+      - tests/test_locking.py::TestLockedContents::test_other_key
+
+  - name: Only its site opens a linkage file
+    claim: >-
+      A site's linkage file can be read only with that site's private key.
+    assumes:
+      - The site shares its private key with nobody.
+    tests:
+      - tests/test_locking.py::TestLockedLinkage::test_locked_to_its_site
+
+  - name: Each role has keys of its own
+    claim: >-
+      If a person has several roles, each role has its own private key, and each part of
+      their bundle opens only with the key of its role, and only as the part of that
+      role.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestCombinedBundle::test_part_without_other_key
+      - tests/test_locking.py::TestCombinedBundle::test_part_bound_to_role
+      - tests/test_init.py::TestSeveralRoles::test_creates
+
+  - name: A locked file cannot be changed or passed off
+    claim: >-
+      pprl refuses a hash, linkage, tables or merged dataset file whose tables were
+      changed, moved or cut short after it was locked. It also refuses one passed off as
+      another kind of file, or as that of another project, bundle set or site, or as
+      made from other files. Only a merged dataset file is signed, so no other of these
+      files shows who made it: anyone with a public key can lock a file to it.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestFormat::test_locked_file_bound
+      - tests/test_locking.py::TestFormat::test_each_kind_bound
+      - tests/test_locking.py::TestLockedHashes::test_site_bound
+      - tests/test_locking.py::TestLockedHashes::test_changed
+      - tests/test_locking.py::TestMerged::test_header_authenticated
+      - tests/test_locking.py::TestMerged::test_members_authenticated
+
+  - name: No key and nonce encrypt twice
+    claim: >-
+      Each locked file has a new random key, and each chunk in it has its own nonce.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestMerged::test_no_nonce_used_twice
+
+  - name: Files are locked in a standard way
+    claim: >-
+      pprl locks with HPKE (RFC 9180) and a hybrid key, ML-KEM-768 with X25519. A file
+      locked today stays locked against a quantum computer later so long as ML-KEM-768
+      holds, and against any computer so long as X25519 holds.
+    assumes:
+      - The cryptography library does what these standards say.
+    tests:
+      - tests/test_locking.py::TestLocking::test_standard_hpke
+
+  - name: A locked file cannot fill the disk
+    claim: >-
+      pprl stops unlocking a table once it grows past a limit, which depends on the
+      encrypted bytes read so far.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestLockedContents::test_expansion_limit
+      - tests/test_locking.py::TestLockedContents::test_expansion_stopped_early
+      - tests/test_locking.py::TestMerged::test_too_large
+
+  - name: The merged dataset is unpacked whole or not at all
+    claim: >-
+      pprl unpack writes no table unless every table decrypts, and has the rows and
+      columns that were sealed with it.
+    assumes: []
+    tests:
+      - tests/test_locking.py::TestMerged::test_rows_not_as_sealed
+      - tests/test_locking.py::TestMerged::test_members_authenticated
+      - tests/test_locking.py::TestUnpack::test_damaged

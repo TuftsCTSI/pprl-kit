@@ -1,25 +1,16 @@
-"""Test security guarantees.
+"""Test the security commitments that no single command makes alone.
 
-These tests check what pprl promises:
-
-- NO IDENTIFIERS IN HASHES: No identifier appears in a hash as text, and every
-  hash has the same length and about as many bits set. This doesn't show that
-  a hash can't be reversed. Published attacks on Bloom filters can recover
-  some identifiers, and anyone who has the secret can test guesses.
-
-- SECRET SENSITIVITY: Records can be linked only if both sets of
-  identifiers were hashed with the very same secret.
-
-- SECRET CHECK: Link refuses hash files whose bit patterns show they were
-  hashed with different secrets, using nothing but the hashes.
-
-- PRIVATE FILES: Other users of the computer have no access to any file or
-  folder that pprl makes.
-
-- MESSAGES: No message shows a patient's details, site data, or the secret.
-
-- SET ASIDE: The rows that pprl hash sets aside are listed for the site by row
-  number and id only, never with a patient's details.
+- NO IDENTIFIERS IN HASHES: No identifier appears in a hash as text. Every hash has the
+  same length, and about as many bits set. This does not show that a hash cannot be
+  reversed. Published attacks on Bloom filters can recover some identifiers, and anyone
+  who has the secret can test guesses.
+- SECRET SENSITIVITY: Records can be linked only if both sets of identifiers were hashed
+  with exactly the same secret.
+- CONFINEMENT: No command changes a file outside the workspace.
+- PRIVATE FILES: On Linux and macOS, other users of the computer have no access to any
+  file or folder that pprl makes. These tests do not cover Windows.
+- MESSAGES: No message shows a patient's details, site data, or the secret. No name in a
+  file can control the terminal.
 """
 
 import base64
@@ -45,6 +36,8 @@ from pprl_kit._io import (
     write_text,
 )
 from pprl_kit._log import held
+from pprl_kit._shared import Member
+from pprl_kit._wording import control_character
 from tests.commands import DESTROY_YES
 from tests.helpers.data import hash_records, link_sites, synthesize_patients
 from tests.helpers.files import (
@@ -61,6 +54,7 @@ from tests.helpers.project import (
     SITES,
     SYNTH_FIELDS,
     SYNTH_SECRET,
+    TEST_PROJECT,
     provenance,
     with_sites,
     write_yaml,
@@ -95,7 +89,7 @@ def _linkage_of_one_run(site: str) -> dict:
 
 
 def _entered(block: contextlib.AbstractContextManager) -> None:
-    """Enter and leave ``block``, doing nothing in it."""
+    """Enter and leave ``block``, and do nothing in it."""
     with block:
         pass
 
@@ -134,11 +128,7 @@ def no_umask() -> Iterator[None]:
 
 
 class TestSecurity:
-    """What pprl promises about security."""
-
-    # =========================================================================
-    # GUARANTEE: No identifiers in the hashes
-    # =========================================================================
+    """What pprl commits to about security."""
 
     def test_no_identifiers_in_hashes(self, tmp_path: Path) -> None:
         """No identifier appears in a hash as text, and all hashes look alike."""
@@ -219,15 +209,11 @@ class TestSecurity:
             f"All records should have similar structure."
         )
 
-    # =========================================================================
-    # GUARANTEE: Secret Sensitivity
-    # =========================================================================
-
     def test_secret_sensitivity(self, tmp_path: Path) -> None:
         """Hashes made with different secrets are unrelated, and never link.
 
-        Even secrets one character apart give hashes that agree no more than
-        chance would have them agree.
+        Even if the secrets differ in one character, the hashes agree no more than by
+        chance.
         """
         # --- Changing one character of the secret gives independent hashes ---
         patients_file = self._generate_patients(
@@ -330,15 +316,11 @@ class TestSecurity:
             "The summary finds that site_a and site_b linked no records"
         )
 
-    # =========================================================================
-    # GUARANTEE: Confinement to the workspace
-    # =========================================================================
-
     def test_paths_confined(self, tmp_path: Path) -> None:
         """Commands refuse paths that lead out of their folder, even if called directly.
 
-        The CLI also forces every command's data and output folder to be the
-        workspace, and the usability cases run such paths through the CLI.
+        The command line also makes the workspace every command's data and output
+        folder.
         """
         assert synthesize_patients(tmp_path, n=5) == 0
         assert synthesize_patients(tmp_path, n=5, records=False) == 0
@@ -391,7 +373,7 @@ class TestSecurity:
     ) -> None:
         """A command never writes or deletes through a link out of the workspace.
 
-        It stops, and leaves the workspace as it was too.
+        It stops, and leaves the workspace unchanged too.
         """
         study, outside = tmp_path / "study", tmp_path / "elsewhere"
         if command == "invite":  # It makes the workspace.
@@ -447,8 +429,8 @@ class TestSecurity:
     ) -> None:
         """Nothing that changes a file or folder does so outside the workspace.
 
-        This holds for a path through a link, one with "..", and an absolute
-        one. A link to another folder of the workspace can be used.
+        This covers a path through a link, one with "..", and an absolute one. A link to
+        another folder of the workspace can be used.
         """
         study, outside = tmp_path / "study", tmp_path / "elsewhere"
         (study / "inside").mkdir(parents=True)
@@ -486,10 +468,6 @@ class TestSecurity:
             validated_name(name, key="patients")
         assert str(raised.value) == msg.NAME_OUTSIDE(what="`patients`", name=name)
 
-    # =========================================================================
-    # GUARANTEE: Other users have no access to what pprl makes
-    # =========================================================================
-
     @pytest.mark.skipif(os.name == "nt", reason="needs POSIX permissions")
     @pytest.mark.parametrize(
         "make",
@@ -509,10 +487,10 @@ class TestSecurity:
     )
     @pytest.mark.usefixtures("no_umask")
     def test_made_private(self, tmp_path: Path, make: Callable[[Path], object]) -> None:
-        """Every file and folder is private, whatever the computer's own default.
+        """Every file and folder is private, whatever the computer's own default is.
 
-        This includes each folder made on the way. A folder that was already
-        there keeps its permissions, and so does a file that is added to.
+        So is each folder that is made on the way. A folder that was already there keeps
+        its permissions, and so does a file that is added to.
         """
         theirs = tmp_path / "theirs"
         theirs.mkdir()
@@ -528,25 +506,50 @@ class TestSecurity:
             "777 theirs",
         ]
 
-    # =========================================================================
-    # GUARANTEE: Messages reveal no patient information and no secret
-    # =========================================================================
+    def test_names_cannot_control_terminal(self, tmp_path: Path) -> None:
+        """A name in a file cannot act on the terminal, or change how text is shown.
+
+        Such characters are shown as escapes. The names are of an export's columns, of a
+        file in the workspace, and in an invitation, which comes from someone else.
+        """
+        hidden = "\x1b[2J\x07\u202e"
+        study = tmp_path / "study"
+        make_workspace(study)
+        write_text(study / "patients.csv", f"person_id,a{hidden}\n1,2\n")
+        _pprl_file.write(
+            study / "other.invitation.pprl",
+            "invitation",
+            {Member.SETTINGS: {"project": {"name": f"a{hidden}"}}},
+            provenance={"project": TEST_PROJECT, "bundle_set": None},
+        )
+        # Windows allows no control character in a file's name.
+        write_text(study / "a\u202eb.txt", "notes\n")
+        for argv, escaped in (
+            (["inspect", "patients.csv"], "a\\x1b[2J\\x07\\u202e"),
+            (["hash"], "a\\x1b[2J\\x07\\u202e"),
+            (["inspect", "other.invitation.pprl"], "\\u202e"),
+            (["destroy"], "a\\u202eb.txt"),
+        ):
+            _rc, output = run_in(study, argv, DESTROY_YES)
+            assert escaped in output, f"{argv} showed:\n{output}"
+            receipts = list(study.rglob("*.receipt.txt"))  # pprl destroy has no log
+            logged = read_text(receipts[0] if receipts else log_of(study))
+            for text in (output, logged):
+                assert control_character(text.replace("\n", "")) is None, repr(text)
 
     def test_messages_reveal_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """No message, and no line of the log, quotes anything that must stay private.
 
-        Private values are a patient's details, site data, the secret, and the
-        hashing settings.
+        Private values are a patient's details, site data, the secret, and the hashing
+        settings. Users may send their output to the coordinator. So messages name
+        files, columns, row numbers and study_ids, but never values, and never a site's
+        own ids.
 
-        Users may send their output to the coordinator. So messages name
-        files, columns, row numbers and study_ids, but never values, and never
-        a site's own ids. Each run below is rejected, or warns, because of a
-        value marked SHOULD_NOT_APPEAR. That value is a patient's details or
-        id, site data, a secret or a hashing setting, placed in a file or in
-        the bundle. None of the output may contain it, including the report
-        of an unexpected error.
+        Each run below is rejected, or warns, because of a private value marked
+        SHOULD_NOT_APPEAR, in a file or in the bundle. None of the output may contain
+        it, not even the report of an unexpected error.
         """
         hidden = "SHOULD_NOT_APPEAR"
         rows = (
@@ -561,14 +564,12 @@ class TestSecurity:
         counter = iter(range(1000))
 
         def workspace(files: dict, role: str = "site", **settings: object) -> Path:
-            """Make a workspace for ``role`` holding ``files``.
+            """Make a workspace for ``role`` with ``files``, and a bundle.
 
-            The bundle gets ``settings``. Each file is given as a CSV file's
-            text, or, for a pprl file, as its kind, its members as CSV texts,
-            and its site. A tables file names a linkage file of one run of
-            link as its input, and is locked to the merge agent's public key,
-            as pprl pack locks it. A hash file is locked to the link agent's
-            public key, as pprl hash locks it.
+            The bundle has ``settings``. Each file is a CSV file's text, or a pprl
+            file's kind, its members as CSV texts, and its site. A tables file has a
+            linkage file of one run of link as its input. Hash and tables files are
+            locked to their agent's public key.
             """
             folder = tmp_path / f"workspace_{next(counter)}"
             make_workspace(folder, role=role, **cast("dict[str, Any]", settings))
@@ -698,14 +699,10 @@ class TestSecurity:
         assert hidden not in output.upper(), output
         assert hidden not in read_text(log_of(folder)).upper()
 
-    # =========================================================================
-    # Helper Methods
-    # =========================================================================
-
     def _generate_patients(
         self, tmp_path: Path, n: int, seed: int | str, prefix: str = "test"
     ) -> Path:
-        """Generate synthetic patients as the records file of the site ``prefix``."""
+        """Write synthetic patients as the records file of the site ``prefix``."""
         output_file = f"{prefix}.records.csv"
         rc = synthesize_patients(
             tmp_path, n=n, site=prefix, seed=seed, output=output_file
@@ -721,7 +718,7 @@ class TestSecurity:
         output_name: str,
         site: str = "site_a",
     ) -> Path:
-        """Hash a records file with the given secret, as ``site``'s file."""
+        """Hash a records file with ``secret``, as ``site``'s file."""
         rc = hash_records(
             patients=patients_file.name,
             fields=SYNTH_FIELDS,
@@ -735,7 +732,7 @@ class TestSecurity:
         return tmp_path / output_name
 
     def _compute_phi_coefficient(self, hashes_a: Path, hashes_b: Path) -> float:
-        """Compute the phi coefficient between two hash files."""
+        """Return the phi coefficient between two hash files."""
         df_a = read_hashes(hashes_a)
         df_b = read_hashes(hashes_b)
 

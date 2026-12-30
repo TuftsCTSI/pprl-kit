@@ -1,7 +1,7 @@
-"""Run pprl the way a user does, with the commands' text and what a user types.
+"""Run pprl as a user does, with the commands' text and what a user types.
 
-Nothing here may need pytest or any other development package, because the
-wheel check uses this module too, and CI runs that check without them.
+Nothing here may need a development package such as pytest, because CI checks the wheel
+with this module and without them.
 """
 
 import re
@@ -19,16 +19,15 @@ if TYPE_CHECKING:
 DESTROY_YES = f"{msg.DESTROY_YES}\n"
 # What the coordinator types to accept a risk at pprl invite's prompt.
 RISK_YES = f"{msg.INVITE_RISK_YES}\n"
-# The release that a development version, such as 5.0.1.dev0, comes before
+# The release that a development version, such as 5.0.1.dev0, comes before.
 COMING_RELEASE = re.sub(r"\.dev[0-9]+$", "", RELEASE)
 
 
 def for_running_release(text: str) -> str:
     """Change the coming release that ``text`` names to the running release.
 
-    The example project and the walkthrough name the coming release in
-    ``pprl_version``, which pprl refuses while a development version of it
-    runs. A release of pprl leaves the text unchanged.
+    The example project and the walkthrough name the coming release. A development
+    version of it refuses that ``pprl_version``.
     """
     line = re.compile(rf"^pprl_version: {re.escape(COMING_RELEASE)}$", re.MULTILINE)
     return line.sub(f"pprl_version: {RELEASE}", text)
@@ -45,9 +44,9 @@ def run_text(
     timeout: float | None = None,
     errors: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run subprocess.run, with the command's input and output as UTF-8.
+    """Run a command with its input and output as UTF-8, as pprl writes text.
 
-    This matches how pprl writes text, whatever the computer's own encoding.
+    The computer's own encoding may be another.
     """
     return subprocess.run(  # noqa: S603 (the tests' own commands)
         command,

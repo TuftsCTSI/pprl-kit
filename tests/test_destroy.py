@@ -1,11 +1,9 @@
 """Test destroying a workspace with pprl destroy.
 
-pprl destroy runs only in a workspace. It deletes every file in the
-workspace that it can. It leaves the folder, holding the receipt and
-anything it could not delete, which the receipt lists. It first lists what
-is there, and deletes nothing unless the user types "yes". Any folder with
-a marker can be destroyed, even one whose marker or bundle is damaged, or
-one from another build.
+pprl destroy lists what is in the workspace, and deletes nothing unless the user types
+"yes". Then it deletes every file that it can. It leaves the folder, with the receipt,
+and anything that it could not delete, which the receipt lists. Any folder with a marker
+can be destroyed, even if its marker or bundle is damaged, or another build made it.
 """
 
 import contextlib
@@ -40,7 +38,7 @@ from tests.test_usability import style_problems
 
 @pytest.fixture
 def deleted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Instead of deleting, record the workspaces that would be deleted."""
+    """Delete nothing, and record the workspaces that would be deleted."""
     calls = []
 
     def record(
@@ -54,18 +52,18 @@ def deleted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _destroy_in(folder: Path, answers: str) -> tuple[int, str]:
-    """Run pprl destroy in ``folder``, typing ``answers``."""
+    """Run pprl destroy in ``folder``, and type ``answers``."""
     return run_in(folder, ["destroy"], answers)
 
 
 def _receipt(folder: Path) -> Path:
-    """Find the one receipt in ``folder``."""
+    """Return the one receipt in ``folder``."""
     [receipt] = folder.glob("outbox/coordinator/*.receipt*.txt")
     return receipt
 
 
 def _receipts(folder: Path) -> list[Path]:
-    """List every receipt in ``folder``, in order."""
+    """Return every receipt in ``folder``, in order."""
     return sorted(folder.glob("outbox/coordinator/*.receipt*.txt"))
 
 
@@ -106,7 +104,7 @@ class TestRefusing:
     """When pprl destroy refuses to run."""
 
     def test_not_a_workspace(self, tmp_path: Path, deleted: list[str]) -> None:
-        """A folder that is not a workspace is left untouched, before any prompt."""
+        """A folder that is not a workspace is not changed, and nothing is asked."""
         (tmp_path / "photos").mkdir()
         (tmp_path / "photos" / "cat.jpg").write_bytes(b"cat")
         rc, output = _destroy_in(tmp_path / "photos", DESTROY_YES)
@@ -120,7 +118,7 @@ class TestRefusing:
     def test_inside(self, tmp_path: Path, deleted: list[str]) -> None:
         """Pprl destroy is refused in a folder inside a workspace.
 
-        The workspace must be the folder it runs in.
+        It runs only in the workspace's own folder.
         """
         study = _study(tmp_path)
         rc, output = _destroy_in(study / "tables", DESTROY_YES)
@@ -131,8 +129,8 @@ class TestRefusing:
     def test_receipt_outside(self, tmp_path: Path, deleted: list[str]) -> None:
         """Pprl destroy is refused if its receipt would be written outside.
 
-        Here the folder for the receipt is a link to a folder outside the
-        workspace. Nothing is asked, deleted or written.
+        Here the folder for the receipt is a link out of the workspace. Nothing is
+        asked, deleted or written.
         """
         study = _study(tmp_path)
         outside = tmp_path / "elsewhere"
@@ -153,7 +151,7 @@ class TestRefusing:
         assert files_in(outside) == kept, "Nothing is written there"
 
     def test_arguments(self, tmp_path: Path, deleted: list[str]) -> None:
-        """Pprl destroy takes no arguments: the workspace is the current folder."""
+        """Pprl destroy takes no arguments. The workspace is the current folder."""
         _study(tmp_path)
         rc, output = run_in(tmp_path, ["destroy", "study"])
         assert rc == 1, output
@@ -162,7 +160,7 @@ class TestRefusing:
 
     @pytest.mark.parametrize("typed", ["no", "", "y", "study"])
     def test_declined(self, tmp_path: Path, typed: str, deleted: list[str]) -> None:
-        """Any answer other than "yes" (in any case) deletes nothing."""
+        """Any answer other than "yes", in upper or lower case, deletes nothing."""
         _study(tmp_path)
         rc, output = _destroy_in(tmp_path / "study", f"{typed}\n")
         assert rc == 1, output
@@ -172,14 +170,14 @@ class TestRefusing:
         assert deleted == []
 
     def test_yes(self, tmp_path: Path, deleted: list[str]) -> None:
-        """Typing "yes" in any mix of upper and lower case deletes the workspace."""
+        """The answer "yes", in upper, lower or mixed case, deletes the workspace."""
         _study(tmp_path)
         rc, output = _destroy_in(tmp_path / "study", "YES\n")
         assert rc == 0, output
         assert deleted == ["study"], output
 
     def test_no_answer(self, tmp_path: Path, deleted: list[str]) -> None:
-        """No answer at all (the input ends) does not count as yes."""
+        """If the input ends with no answer, nothing is deleted."""
         _study(tmp_path)
         rc, output = _destroy_in(tmp_path / "study", "")
         assert rc == 1, output
@@ -204,7 +202,7 @@ class TestListing:
     def test_files(self, tmp_path: Path, deleted: list[str]) -> None:
         """Every file is listed with its size, including files in subfolders.
 
-        The names are lined up on the left, and the numbers on the right.
+        The names line up on the left, and the numbers on the right.
         """
         study = _study(tmp_path)
         (study / "big.csv").write_bytes(b"x" * 3_000)
@@ -253,11 +251,9 @@ class TestListing:
         assert not any(name.startswith("link/") for name in listed)
 
     def test_any_workspace(self, tmp_path: Path, deleted: list[str]) -> None:
-        """Any workspace can be destroyed, even one with a bad bundle or another build.
+        """Any workspace can be destroyed, even with a bad bundle or from another build.
 
-        A workspace from another build, or whose bundle is missing or
-        changed, can still be destroyed. pprl names both builds, so the
-        receipt records them.
+        pprl names both builds, so the receipt records them.
         """
         study = _study(tmp_path)
         rewrite_marker(study, release="0.0.1")
@@ -280,7 +276,7 @@ class TestListing:
     def test_damaged_marker(self, tmp_path: Path, deleted: list[str]) -> None:
         """A folder whose marker cannot be read can be destroyed too.
 
-        Its files are listed, and pprl says it doesn't know whose workspace it is.
+        Its files are listed, and pprl says that it does not know whose workspace it is.
         """
         study = _study(tmp_path)
         write_text(study / "pprl-workspace.yml", "workspace: [\n", replace=True)
@@ -314,7 +310,7 @@ class TestDeleting:
     SECRET_VALUE = "PATIENT_NAME_SHOULD_NOT_APPEAR"  # noqa: S105 (a canary value)
 
     def _full(self, tmp_path: Path) -> tuple[Path, Path]:
-        """Make a workspace with patient data, folders, and a link to outside.
+        """Make a workspace with patient data, folders, and a link.
 
         The link is a symbolic link to a folder outside the workspace.
         """
@@ -331,7 +327,7 @@ class TestDeleting:
         outside = tmp_path / "elsewhere"
         outside.mkdir()
         write_text(outside / "keep.csv", "keep\n")
-        # If symbolic links aren't allowed here, the rest of the test still applies.
+        # If symbolic links are not allowed here, the rest of the test still applies.
         with contextlib.suppress(OSError):
             (study / "link").symlink_to(outside, target_is_directory=True)
         return study, outside
@@ -339,7 +335,7 @@ class TestDeleting:
     def test_junction_not_followed(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A junction, as Windows has, is deleted, and nothing it leads to is."""
+        """A junction, as Windows has, is deleted, but nothing that it leads to."""
         study = _study(tmp_path)
         outside = tmp_path / "elsewhere"
         (outside / "deep").mkdir(parents=True)
@@ -354,9 +350,8 @@ class TestDeleting:
     def test_receipt_withholds_user_text(self, tmp_path: Path) -> None:
         """The receipt, which is sent to others, withholds what the user supplied.
 
-        It withholds the workspace folder's name and the names of files the
-        user put in the workspace. The terminal shows them. pprl's own files
-        are named in both.
+        This is the name of the workspace's folder, and of each file that the user put
+        in it. The terminal shows them. Both name pprl's own files.
         """
         canary = "Canary_Q7"
         study = _study(tmp_path)
@@ -373,7 +368,7 @@ class TestDeleting:
     def test_receipt_withholds_location(self, tmp_path: Path) -> None:
         """The receipt of another build's workspace names both, but not where they are.
 
-        The terminal shows the folder that holds each build's code.
+        The terminal shows the folder with each build's code.
         """
         study = _study(tmp_path)
         places = "/home/example/pprl_kit", str(CODE)
@@ -389,8 +384,8 @@ class TestDeleting:
     def test_coordinator_guides_named(self, tmp_path: Path) -> None:
         """The receipt names the guides in the coordinator's workspace.
 
-        pprl invite named them: one for each participant in project.yml,
-        named as their files are.
+        pprl invite named them: one for each participant in project.yml, with the name
+        that their files have.
         """
         study = tmp_path / "study"
         make_workspace(study, role="coordinator")
@@ -430,11 +425,10 @@ class TestDeleting:
         ],
     )
     def test_sent_files_named(self, tmp_path: Path, role: str, sent: list[str]) -> None:
-        """The receipt names the files a role wrote to send, which pprl named.
+        """The receipt names the files that a role wrote to send, which pprl named.
 
-        The link agent keeps a linkage file for each site, in that site's
-        outbox folder, the merge agent one merged dataset file, and a site
-        its own hash and tables files, named for it.
+        The link agent keeps a linkage file in each site's outbox folder. The merge
+        agent keeps one merged dataset file. A site keeps its own hash and tables files.
         """
         study = tmp_path / "study"
         make_workspace(study, role=role)
@@ -462,10 +456,9 @@ class TestDeleting:
             assert name in text, name
 
     def test_folder_link_named(self, tmp_path: Path) -> None:
-        """The receipt names a folder that pprl asks for, given as a link.
+        """The receipt names a folder that pprl asks for, even if it is a link.
 
-        A site may keep its exported tables elsewhere, and link tables/ to
-        them.
+        A site may keep its exported tables elsewhere, and link tables/ to them.
         """
         study = tmp_path / "study"
         make_workspace(study)
@@ -484,11 +477,11 @@ class TestDeleting:
     def test_deletes(self, tmp_path: Path) -> None:
         """Every file in the workspace is deleted, but not what a link points to.
 
-        Hidden files and files the user made are deleted too. What a symbolic
-        link points to is not. The folder is left with the receipt in it. The
-        receipt records the run, ending with its data line, which names the
-        workspace's participant, project, bundle set and public key. Then it holds the
-        workspace's log. It contains no patient data.
+        This includes hidden files, and files that the user made. The folder is left
+        with the receipt in it. The receipt has the record of the run, and then the
+        workspace's log. The record ends with a data line, which names the workspace's
+        participant, project, bundle set and public key. The receipt has no patient
+        data.
         """
         study, outside = self._full(tmp_path)
         marker = yaml.safe_load(read_text(study / "pprl-workspace.yml"))
@@ -530,8 +523,8 @@ class TestDeleting:
     def test_participant_with_roles(self, tmp_path: Path) -> None:
         """A participant with several roles leaves one receipt, named for them.
 
-        Its data line gives the fingerprint of each role's key, which is the
-        key of that role in the public key file sent to the coordinator.
+        Its data line has the fingerprint of each role's key, as in the public key file
+        that was sent to the coordinator.
         """
         folder = invited_folder(tmp_path / "w", ("merge", "recipient"), "merge")
         rc, output = run_in(folder, ["init"])
@@ -552,10 +545,10 @@ class TestDeleting:
 
     @pytest.mark.parametrize("change", ["another build", "another key"])
     def test_fingerprint_read(self, tmp_path: Path, change: str) -> None:
-        """A key's fingerprint is read from the role's private key file alone.
+        """A key's fingerprint is read only from the role's private key file.
 
-        One written by another build of pprl still gives it. A public key in
-        its place, another participant's, gives none.
+        One from another build of pprl still gives it. A public key in its place, or
+        another participant's key, gives none.
         """
         study = _study(tmp_path)
         private = study / file_name("private_key", "site_a")
@@ -581,8 +574,8 @@ class TestDeleting:
     def test_project_of_site(self, tmp_path: Path) -> None:
         """Only the coordinator's project.yml names the files in a workspace.
 
-        In a site's workspace, a project.yml is the user's file, and names
-        none of pprl's, even with no bundle to name them instead.
+        In a site's workspace, a project.yml is the user's file. It names none of pprl's
+        files, even if there is no bundle to name them.
         """
         study = _study(tmp_path)
         (study / "site_a.bundle.pprl").unlink()
@@ -595,12 +588,11 @@ class TestDeleting:
             assert name not in text, name
 
     def test_role_unreadable(self, tmp_path: Path) -> None:
-        """One role's part of the bundle that can't be opened hides no other's files.
+        """A role's part of the bundle that cannot be opened hides no other's files.
 
-        Each part is opened with its role's own private key. Here the merge
-        agent's is gone, but the recipient's merged tables are named in the
-        receipt, and its key's fingerprint is given, with none for the merge
-        agent.
+        Each part opens with its role's own private key. Here the merge agent's is gone.
+        The receipt still names the recipient's merged tables, and gives the fingerprint
+        of the recipient's key, and none for the merge agent.
         """
         folder = invited_folder(tmp_path / "w", ("merge", "recipient"), "merge")
         rc, output = run_in(folder, ["init"])
@@ -628,8 +620,8 @@ class TestDeleting:
     def test_unknown_owner(self, tmp_path: Path) -> None:
         """If the marker cannot be read, the receipt's record knows no owner.
 
-        Its data line still names the command, and the facts that the marker
-        would have given are null.
+        Its data line still names the command. The facts that the marker would have
+        given are null.
         """
         study = _study(tmp_path)
         write_text(study / "pprl-workspace.yml", "workspace: [\n", replace=True)
@@ -642,10 +634,10 @@ class TestDeleting:
             assert facts[fact] is None, (fact, facts)
 
     def test_log_not_utf8(self, tmp_path: Path) -> None:
-        """A log saved in another encoding still lets the workspace be destroyed.
+        """A log that was saved in another encoding does not stop pprl destroy.
 
-        Each byte that isn't UTF-8 shows in the receipt's copy of the log as
-        U+FFFD, and the rest of the log is kept.
+        In the receipt's copy of the log, U+FFFD replaces each byte that is not UTF-8.
+        The rest of the log is kept.
         """
         study = _study(tmp_path)
         log = log_of(study)
@@ -672,7 +664,7 @@ class TestDeleting:
     ) -> None:
         """The private key is the first file deleted, and the marker the last.
 
-        This holds even if the marker, which names the key's owner, is damaged.
+        This is so even if the marker, which names the key's owner, is damaged.
         """
         study, _ = self._full(tmp_path)
         if damaged:
@@ -692,11 +684,36 @@ class TestDeleting:
         assert order[-1] == "pprl-workspace.yml", order
         assert order.count(order[-1]) == 1
 
-    def test_partly(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A file that can't be deleted is left and listed, and so is the marker.
+    def test_every_key_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every private key of a participant with several roles is deleted first.
 
-        Everything else is deleted, and the receipt says so. Running pprl
-        destroy again deletes the rest and keeps the first receipt.
+        So if the run is cut short, no file is left with a key that opens it.
+        """
+        folder = invited_folder(tmp_path / "w", ("merge", "recipient"), "merge")
+        rc, output = run_in(folder, ["init"])
+        assert rc == 0, output
+        write_text(folder / "merged.pprl", "the merged dataset\n")
+        order = []
+        real = _destroy.remove
+
+        def remove(path: Path) -> None:
+            order.append(path.name)
+            real(path)
+
+        monkeypatch.setattr(_destroy, "remove", remove)
+        rc, output = _destroy_in(folder, DESTROY_YES)
+        assert rc == 0, output
+        keys = {file_name("private_key", role) for role in ("merge", "recipient")}
+        assert set(order[:2]) == keys, order
+        assert "merged.pprl" in order[2:], order
+
+    def test_partly(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A file that cannot be deleted is left and listed, and so is the marker.
+
+        Everything else is deleted, and the receipt says so. If pprl destroy runs again,
+        it deletes the rest, and keeps the first receipt.
         """
         study, _ = self._full(tmp_path)
         real = _destroy.remove
@@ -733,7 +750,8 @@ class TestDeleting:
     def test_appeared(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A file that appears after the listing is left and listed, with the marker.
 
-        Running pprl destroy again deletes it, and then the marker.
+        The receipt withholds its name, which the user gave it. If pprl destroy runs
+        again, it deletes the file, and then the marker.
         """
         study = _study(tmp_path)
         real = _destroy.remove
@@ -748,6 +766,7 @@ class TestDeleting:
         assert rc == 1, output
         assert shows(msg.DESTROY_INCOMPLETE, output), output
         assert "late.csv" in output, output
+        assert "late.csv" not in read_text(_receipt(study)), "The name is withheld"
         first = _relative(_receipt(study), study)
         left = [name for name in files_in(study) if (study / name).is_file()]
         assert left == ["late.csv", first, "pprl-workspace.yml"], left
@@ -757,9 +776,9 @@ class TestDeleting:
         assert not (study / "pprl-workspace.yml").exists(), files_in(study)
 
     def test_stopped(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A run stopped while deleting leaves its receipt, which says so.
+        """A run that is stopped while it deletes leaves its receipt, which says so.
 
-        The receipt records a failed pprl destroy, and holds the log.
+        The receipt records a failed pprl destroy, and has the log.
         """
         study = _study(tmp_path)
 
@@ -778,10 +797,9 @@ class TestDeleting:
     def test_marker_in_use(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A marker that can't be deleted is left and listed, once all else is gone.
+        """A marker that cannot be deleted is left, and only it is listed.
 
-        Only the marker is listed as left. Even in a terminal, no [DONE] line
-        is shown.
+        Everything else is gone. Even in a terminal, no [DONE] line is shown.
         """
         study = _study(tmp_path)
         real = Path.unlink
@@ -805,7 +823,7 @@ class TestDeleting:
         assert left == [_relative(_receipt(study), study), "pprl-workspace.yml"], left
 
     def test_receipt_names(self, tmp_path: Path) -> None:
-        """A receipt already in the folder is never overwritten or deleted.
+        """A receipt that is already in the folder is never overwritten or deleted.
 
         The new receipt gets a number.
         """
@@ -822,7 +840,7 @@ class TestDeleting:
 
 
 def _unchanged(study: Path, before: list[str]) -> bool:
-    """Tell whether nothing was deleted: the files are unchanged, with no receipt."""
+    """Tell whether every file is as it was, with no receipt."""
     return files_in(study) == before
 
 
@@ -834,7 +852,7 @@ class TestWhatItCan:
 
     @pytest.mark.skipif(not _POSIX_USER, reason="needs POSIX permissions")
     def test_blocked(self, tmp_path: Path) -> None:
-        """Files in a folder the user may not change are left in place and listed.
+        """Files in a folder that the user may not change are left in place, and listed.
 
         Each keeps its permissions, and everything else is deleted.
         """
@@ -860,8 +878,8 @@ class TestWhatItCan:
     ) -> None:
         """If the receipt cannot be written, nothing is deleted.
 
-        Nor is anything left behind: a coordinator's workspace has no outbox
-        until pprl destroy makes one for the receipt, and removes it again.
+        Nothing new is left either. A coordinator's workspace has no outbox until pprl
+        destroy makes one for the receipt, and it removes that again.
         """
         study = _study(tmp_path, role)
         before = files_in(study)

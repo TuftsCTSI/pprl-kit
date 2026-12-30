@@ -1,8 +1,7 @@
 """Test how strong a linkage is: weak pairs, near misses and findings.
 
-The linkage summary holds these around the threshold, within the project's
-review band.
-Only `threshold` decides which records link. The review band only reports.
+Only `threshold` decides which records link. The review band around it only sets what
+the linkage summary reports.
 """
 
 import contextlib
@@ -91,10 +90,10 @@ def _quality_found(threshold: float = LINKAGE["threshold"]) -> Quality:
 
 
 def _pairs(*rows: tuple) -> tuple:
-    """Make candidate pairs in the form link finds them.
+    """Make candidate pairs in the form that link finds them.
 
-    Each row is (score, dataset, record, dataset, record). The result is
-    (scores, (datasets, datasets), (records, records)).
+    Each row is (score, dataset, record, dataset, record). The result is (scores,
+    (datasets, datasets), (records, records)).
     """
     scores, d0, r0, d1, r1 = zip(*rows, strict=True) if rows else ((), (), (), (), ())
     return list(scores), (list(d0), list(d1)), (list(r0), list(r1))
@@ -106,9 +105,8 @@ class TestStrength:
     def test_group_strengths(self) -> None:
         """A group's strength is the score of its weakest pair.
 
-        That is the lowest score among the candidate pairs between its
-        records. A pair between two groups, or with a record in no group,
-        holds no group together.
+        This is the lowest score among the candidate pairs between its records. A pair
+        between two groups, or with a record in no group, does not count.
         """
         pairs = _pairs(
             (0.99, 0, 0, 1, 0),
@@ -122,10 +120,10 @@ class TestStrength:
         assert sorted(within.tolist()) == [0.96, 0.99]
 
     def test_summary(self) -> None:
-        """Weak pairs, near misses and multiple candidates are counted.
+        """Weak pairs, near misses and records with several candidates are counted.
 
-        Weak pairs are counted exactly, and near misses are estimated from the
-        sample. Records with several candidates at one site are counted too.
+        Weak pairs are counted exactly, and near misses are estimated from the sample.
+        The candidates are those at one site.
         """
         pairs = _pairs(
             (1.0, 0, 0, 1, 0),
@@ -170,10 +168,10 @@ class TestStrength:
         assert (quality["best"][99], quality["best"][96]) == (2, 2)
 
     def test_rare_combinations(self) -> None:
-        """The report counts the combinations of sites that few groups share.
+        """The report counts the combinations of sites that few groups have.
 
-        Of three sites, two link in 12 groups, which isn't rare, and every
-        other combination in 10 or fewer. A group at one site isn't counted.
+        Of three sites, two link in 12 groups, which is not rare, and every other
+        combination in 10 or fewer. A group at one site is not counted.
         """
         linked = [{0, 1}] * 12 + [{0, 2}] * 9 + [{1, 2}] * 2 + [{0, 1, 2}] + [{2}]
         assert _quality.rare_combinations(linked) == {"combinations": 3, "groups": 12}
@@ -182,7 +180,7 @@ class TestStrength:
 
     @pytest.mark.parametrize(("groups", "rare"), [(SMALL, 1), (SMALL + 1, 0)])
     def test_rare_with_two_sites(self, groups: int, rare: int) -> None:
-        """With two sites, the one combination is rare if SMALL or fewer groups link."""
+        """With two sites, the one combination is rare if at most SMALL groups link."""
         found = _quality.rare_combinations([{0, 1}] * groups)
         assert found == {"combinations": rare, "groups": groups * rare}
 
@@ -203,9 +201,10 @@ class TestStrength:
     def test_findings(self, change: SitePair, message: str) -> None:
         """Link finds what may be wrong with a linkage, for the coordinator.
 
-        A finding is a pair whose hashes do not look made with one secret, or
-        that links no records, nearly all of the smaller site, many false
-        pairs, or mostly weak pairs. It has no fix, since it stops nothing.
+        It reports a pair of sites whose hashes do not look made with one secret. It
+        also reports a pair that links no records, or nearly all of the smaller site, or
+        that has many false pairs, or mostly weak ones. A finding has no fix, because it
+        stops nothing.
         """
         quality = _quality_found()
         [pair] = quality["pairs"]
@@ -226,9 +225,8 @@ class TestBestScores:
     def test_against_every_pair(self) -> None:
         """Each sampled hash's best score is its highest Dice similarity.
 
-        The highest is taken over all of the other site's hashes, whether
-        compared in chunks or not. The progress bar counts each comparison
-        once.
+        This is the highest over all of the other site's hashes, whether they are
+        compared in chunks or not. The progress bar counts each comparison once.
         """
         rng = np.random.default_rng(1)
 
@@ -247,7 +245,7 @@ class TestBestScores:
             return 2 * (a & b).count() / (a.count() + b.count())
 
         expected = [max(dice(site[r], b) for b in others) for r in records]
-        # One chunk; chunks of 13 hashes; chunks of 7 in worker processes
+        # One chunk; chunks of 13 hashes; chunks of 7 in worker processes.
         for workers, chunk in ((1, 10**9), (1, 100), (2, 100)):
             with (
                 _comparing([site, others], workers, min_comparisons=0) as compare,
@@ -263,9 +261,9 @@ class TestBestScores:
     def test_site_without_hashes(self, workers: int) -> None:
         """Beside a site with no hashes, every best score is 0, and no pair is found.
 
-        Link refuses a hash file without rows, but the comparisons need no
-        rows to run, in this process or in worker processes. Hashes laid out
-        for sites that all have none take no bytes.
+        Link refuses a hash file without rows, but the comparisons run without them, in
+        this process or in worker processes. If no site has hashes, their layout takes
+        no bytes.
         """
         assert _link._layout([[], []]) == ([0, 0], 0)
         site = [bitarray("10" * 64) for _ in range(3)]
@@ -287,8 +285,8 @@ class TestBestScores:
     def test_worker_attaches(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A worker attached to the shared hashes compares what this process would.
 
-        Each worker runs this as it starts. It leaves the memory to the main
-        process to free, so it does not register the memory to be freed.
+        Each worker runs this as it starts. The main process frees the memory, so the
+        worker does not register it to be freed.
         """
         files = [
             [bitarray(format(n * 37 % 256, "08b") * 16) for n in range(size)]
@@ -315,7 +313,7 @@ class TestBestScores:
 def _hashed(tmp_path: Path, *, shared: int = 490) -> None:
     """Hash two synthetic sites' patients.
 
-    Each site has ``shared`` patients in common, and 10 of its own.
+    ``shared`` patients are at both sites, and each has 10 of its own.
     """
     synthesize_sites(tmp_path, two_site_scenario(shared=shared, only_a=10, only_b=10))
     assert hash_both_sites(tmp_path) == [0, 0]
@@ -345,23 +343,23 @@ def _summarized(tmp_path: Path, *, shared: int = 490) -> Quality:
 
 
 def _checklist(quality: Quality, capsys: pytest.CaptureFixture[str]) -> str:
-    """Show the checklist of ``quality``, and return what it shows, without colors."""
+    """Return the checklist that is shown of ``quality``, without colors."""
     capsys.readouterr()
     _quality.show_checklist(quality)
     return strip_ansi(capsys.readouterr().out)
 
 
 class TestLinkageFile:
-    """The groups each site's linkage file keeps, and the quality link finds."""
+    """The groups in each site's linkage file, and the quality that link finds."""
 
     def test_groups_and_quality(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Each linkage file gives its study_ids' groups; the summary, what link found.
+        """Each linkage file has its study_ids' groups, and the summary has the quality.
 
-        No linkage file holds a strength or a quality. Link links nearly every
-        record of each site here, which is a finding in the summary, never a
-        warning shown at link. Link writes no file for the coordinator.
+        No linkage file has a strength or a quality. Link links nearly every record of
+        each site here. This is a finding in the summary, and never a warning that link
+        shows. Link writes no file for the coordinator.
         """
         quality = _summarized(tmp_path)
         files = [_pprl_file.read(tmp_path / name) for name in linkage_names()]
@@ -388,8 +386,8 @@ class TestLinkageFile:
     ) -> None:
         """Link logs the linkage summary and its text histogram, and shows neither.
 
-        The summary is the checklist that pprl inspect shows of the report.
-        Every line of the histogram fits in 80 columns, and none holds a hash.
+        The summary is the checklist that pprl inspect shows of the report. Every line
+        of the histogram fits in 80 columns, and none has a hash.
         """
         _hashed(tmp_path)
         hashes = [read_hashes(tmp_path / file_name("hashes", site)) for site in SITES]
@@ -420,8 +418,8 @@ class TestLinkageFile:
     def test_histogram_text(self) -> None:
         """The text histogram's rows, markers and counts, for a known linkage.
 
-        Rows are one bin wide from 0.05 below the review band to 0.05 above
-        it, and five bins wide below that, down to the lowest score found.
+        Rows are one bin wide from 0.05 below the review band to 0.05 above it. Below
+        that they are five bins wide, down to the lowest score found.
         """
         best = [0] * 70 + [3] + [0] * 16 + [4, 0, 0, 12] + [0] * 4
         best += [145, 0, 0, 0, 188]
@@ -456,7 +454,7 @@ class TestLinkageFile:
     ) -> None:
         """Once every output is written, link deletes every site's hashes.
 
-        It logs so in one line, without showing it, and every output stays.
+        It logs this in one line, and does not show it. Every output stays.
         """
         _hashed(tmp_path)
         capsys.readouterr()
@@ -477,10 +475,10 @@ class TestLinkageFile:
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        """A hashes file that link can't delete is named in a warning.
+        """If link cannot delete a hash file, a warning names it.
 
-        Link still deletes the others, logs that it did, and succeeds, since
-        its outputs are written.
+        Link still deletes the others, and logs that it did. It succeeds, because its
+        outputs are written.
         """
         real = _inputs.remove
         kept = file_name("hashes", SITES[0])
@@ -508,10 +506,10 @@ class TestLinkageFile:
     def test_rare_combination_not_stopped(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A linkage whose combination of sites is rare is counted, not stopped.
+        """A linkage whose combination of sites is rare is counted, and not stopped.
 
-        The two sites share 5 patients, no more than SMALL, so link
-        counts their combination in the summary, and warns of nothing.
+        The two sites share 5 patients, which is no more than SMALL. Link counts their
+        combination in the summary, and warns of nothing.
         """
         quality = _summarized(tmp_path, shared=5)
         assert quality["rare_combinations"] == {
@@ -523,12 +521,11 @@ class TestLinkageFile:
 
 
 class TestFalsePairs:
-    """False-pair estimates, checked against counts worked out by hand.
+    """Estimates of false pairs, checked against counts worked out by hand.
 
-    Each of two sites has 100,000 records, with 400 false pairs and 4,100
-    true ones. So a share 400 / 95,900 of records finds a false candidate.
-    Of the records with a true counterpart, that is 4,100 * 400 / 95,900 =
-    17 at each site.
+    Each of two sites has 100,000 records, with 400 false pairs and 4,100 true ones. So
+    a share 400 / 95,900 of records finds a false candidate. Of the records with a true
+    counterpart, that is 4,100 * 400 / 95,900 = 17 at each site.
     """
 
     CANDIDATES, WITHOUT = [4_500, 4_500], [95_500, 95_500]
@@ -536,7 +533,7 @@ class TestFalsePairs:
     def test_estimate(self) -> None:
         """The count of records with several candidates gives the false pairs.
 
-        A count of zero means no false pairs.
+        If the count is zero, there are no false pairs.
         """
         found = _quality.false_pairs(self.CANDIDATES, self.WITHOUT, 2 * 17)
         assert found is not None
@@ -544,7 +541,7 @@ class TestFalsePairs:
         assert _quality.false_pairs(self.CANDIDATES, self.WITHOUT, 0) == 0
 
     def test_too_many(self) -> None:
-        """Too many records with several candidates for any share gives no answer.
+        """There is no answer if too many records have several candidates.
 
         This shows that many pairs are false.
         """
@@ -553,8 +550,8 @@ class TestFalsePairs:
     def test_sites_of_different_sizes(self) -> None:
         """A site's records find fewer false candidates at a small site.
 
-        400 false pairs between sites of 1,000,000 and 100,000 records, as each
-        site sees them, give the same answer as they would separately.
+        Here, sites of 1,000,000 and 100,000 records have 400 false pairs. The count of
+        each site's records with several candidates is worked out separately.
         """
         linked = [5_400, 5_400]
         without = [994_600, 94_600]
@@ -589,10 +586,10 @@ class TestSameSecret:
     def _correlation(
         self, folder: Path, other_site_hash: dict, xor_folds: int = 0
     ) -> float:
-        """Correlate the bits of site_a's hashes with site_b's.
+        """Return the correlation of the bits of site_a's hashes with site_b's.
 
-        site_a's are hashed with SYNTH_SECRET and SYNTH_FIELDS. site_b's are
-        hashed as ``other_site_hash`` says.
+        site_a's are hashed with SYNTH_SECRET and SYNTH_FIELDS, and site_b's as
+        ``other_site_hash`` says.
         """
         for site, settings in (("site_a", {}), ("site_b", other_site_hash)):
             rc = hash_records(
@@ -619,7 +616,7 @@ class TestSameSecret:
     def test_same_secret(self, cleaned: Path) -> None:
         """Sites with the same secret agree on how often each bit is set.
 
-        This holds even though they share few patients.
+        This is so even though they share few patients.
         """
         correlation = self._correlation(cleaned, {})
         assert correlation > 0.9, correlation
@@ -634,8 +631,8 @@ class TestSameSecret:
     def test_different_shares(self, cleaned: Path) -> None:
         """Different shares lower the correlation, but it still shows a shared secret.
 
-        The check is about the secret only. A bundle set's header is what keeps
-        the shares the same.
+        The check is only about the secret. A bundle set's header is what keeps the
+        shares the same.
         """
         fields = {name: spec | {"share": 0.2} for name, spec in SYNTH_FIELDS.items()}
         correlation = self._correlation(cleaned, {"fields": fields})
@@ -657,7 +654,7 @@ class TestSameSecret:
             assert _encoding.same_secret(correlation) == same, correlation
 
     def test_too_few_records(self) -> None:
-        """Nothing is checked if a site has too few records or bits that never vary.
+        """Nothing is checked if a site has too few records, or bits that never vary.
 
         No warning is given.
         """
@@ -686,10 +683,9 @@ class TestSameSecret:
     ) -> None:
         """Link reports hashes that do not look made with one secret, and goes on.
 
-        Different secrets and a `record_salt` with many values look alike to
-        the link agent, so either is only a finding for the coordinator. A
-        `record_salt` with few values leaves the check able to confirm the
-        secret.
+        To the link agent, different secrets look the same as a `record_salt` with many
+        values. So either is only a finding for the coordinator. If a `record_salt` has
+        few values, the check can still confirm the secret.
         """
         other_secret = "fedcba9876543210" * 4
         for secret, salted, same in (
@@ -766,10 +762,10 @@ class TestChecklist:
     def test_unchecked_and_mostly_false(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The checklist plainly says what link could not find.
+        """The checklist says plainly what link could not find.
 
-        A check that could not run, an estimate with no answer, and the lack
-        of findings are each stated.
+        It states each check that could not run, each estimate with no answer, and that
+        there are no findings.
         """
         quality = _quality_found()
         pair = quality["pairs"][0]
@@ -802,7 +798,7 @@ class TestChecklist:
         assert shows(msg.UNKNOWN_COMMAND, output), output
 
     def test_end_to_end(self, tmp_path: Path) -> None:
-        """What link finds is what its summary shows, from a real run.
+        """In a real run, the summary shows what link finds.
 
         The sites are just large enough for the same-secret check.
         """

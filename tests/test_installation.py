@@ -1,12 +1,11 @@
-"""Test that pprl refuses to run when its installed metadata belongs to other code.
+"""Test that pprl refuses to run if its installed metadata belongs to other code.
 
-pprl's release, and how it was installed, come from the installed metadata.
-Before any command, pprl checks that the metadata belongs to the code that
-is running: the metadata of a wheel installed beside it, or of an editable
-install of the checkout that holds it, at the checkout's release.
+pprl's release, and how it was installed, come from the installed metadata. Before any
+command, pprl checks that this belongs to the code that is running. It must be the
+metadata of a wheel installed beside the code, or of an editable install of the checkout
+that the code is in, at the checkout's release.
 
-Each case lays out a folder on Python's path as an installer would: a
-package folder and its metadata, or the metadata of an editable install.
+Each case lays out a folder on Python's path as an installer would.
 """
 
 import json
@@ -39,8 +38,8 @@ def _package(folder: Path) -> Path:
 def _metadata(site: Path, release: str, editable: Path | None = None) -> Path:
     """Write the metadata of pprl-kit ``release`` in ``site``, and return its folder.
 
-    Without ``editable``, it is a wheel's, installed beside its package in
-    ``site``. With it, it is that of an editable install of that folder.
+    It is that of a wheel installed in ``site``, or of an editable install of the folder
+    ``editable``.
     """
     info = site / f"pprl_kit-{release}.dist-info"
     info.mkdir(parents=True)
@@ -76,10 +75,10 @@ def _refusal(code: Path, *path: Path) -> str | None:
 
 
 class TestMetadataBelongsToCode:
-    """pprl runs when its installed metadata is that of the running code."""
+    """pprl runs if its installed metadata is that of the running code."""
 
     def test_running_code(self) -> None:
-        """The metadata of the pprl the tests run belongs to its code."""
+        """The metadata of the pprl that the tests run belongs to its code."""
         assert _installation.check() is None
 
     def test_wheel(self, tmp_path: Path) -> None:
@@ -96,10 +95,10 @@ class TestMetadataBelongsToCode:
 
 
 class TestMetadataOfOtherCode:
-    """pprl refuses to run, naming both copies, when the metadata is another's."""
+    """pprl refuses to run if the metadata is another's, and names both copies."""
 
     def test_copy_ahead_of_wheel(self, tmp_path: Path) -> None:
-        """A copy of the package ahead of the installed wheel is to be removed."""
+        """The message says to remove a copy that is ahead of the installed wheel."""
         site = tmp_path / "site"
         _package(site)
         info = _metadata(site, "5.1.0")
@@ -126,7 +125,7 @@ class TestMetadataOfOtherCode:
         assert "pprl-kit 5.1.0" in refusal
 
     def test_metadata_without_code(self, tmp_path: Path) -> None:
-        """Metadata whose package has gone is to be removed."""
+        """The message says to remove metadata whose package is gone."""
         site = tmp_path / "site"
         info = _metadata(site, "5.1.0")
         code = _package(tmp_path / "copy")
@@ -141,7 +140,7 @@ class TestMetadataOfOtherCode:
         )
 
     def test_editable_of_other_checkout(self, tmp_path: Path) -> None:
-        """Running one checkout with another's editable install runs the first."""
+        """One checkout does not run with the metadata of another's editable install."""
         code = _checkout(tmp_path / "running", "5.1.0")
         _checkout(tmp_path / "installed", "5.1.0")
         info = _metadata(tmp_path / "site", "5.1.0", editable=tmp_path / "installed")
@@ -156,7 +155,7 @@ class TestMetadataOfOtherCode:
         )
 
     def test_editable_of_older_release(self, tmp_path: Path) -> None:
-        """An editable install whose checkout has moved to another release is stale."""
+        """An editable install is out of date once its checkout has another release."""
         code = _checkout(tmp_path / "checkout", "5.1.0")
         info = _metadata(tmp_path / "site", "5.0.0", editable=tmp_path / "checkout")
         refusal = _refusal(code, tmp_path / "site")
@@ -187,10 +186,10 @@ class TestMetadataOfOtherCode:
 
 
 def test_pprl_refuses_before_any_command(tmp_path: Path) -> None:
-    """A copy of pprl's code run ahead of the installed one stops, even for --version.
+    """A copy of pprl's code ahead of the installed one stops, even for --version.
 
-    The copy goes ahead of the installed pprl-kit on Python's path, so its
-    code runs with the installed metadata, which is not its own.
+    The copy is ahead of the installed pprl-kit on Python's path. So its code runs with
+    the installed metadata, which is not its own.
     """
     copy = tmp_path / "copy"
     shutil.copytree(

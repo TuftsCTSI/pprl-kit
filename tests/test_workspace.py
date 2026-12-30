@@ -1,9 +1,7 @@
-"""Test the workspace.
+"""Test the workspace: the current folder, with the marker pprl-workspace.yml.
 
-Every command except check runs in a workspace, which is the current folder
-holding the marker pprl-workspace.yml. The marker is read and checked
-before every command. So a command never runs in a folder that is not a
-workspace, or with another build of pprl.
+Every command but init, invite and destroy reads and checks the marker first. So a
+command never runs in a folder that is not a workspace, or with another build of pprl.
 """
 
 from importlib.metadata import version
@@ -33,7 +31,7 @@ from tests.test_usability import style_problems
 if TYPE_CHECKING:
     from pathlib import Path
 
-# Each command, with the arguments it needs on the command line to run.
+# Each command that runs only in a workspace, with the arguments that it needs.
 _ARGVS = [
     [command, "hashes.csv"] if command == "inspect" else [command]
     for command in _COMMANDS
@@ -45,7 +43,7 @@ class TestMarker:
     """A workspace's marker."""
 
     def test_round_trip(self, tmp_path: Path) -> None:
-        """For every role, a marker reads back as written and passes its check."""
+        """For every role, a marker reads back as written, and passes its check."""
         for role in Role:
             folder = tmp_path / role
             written = make_workspace(folder, role=role)
@@ -61,8 +59,8 @@ class TestMarker:
     def test_several_roles(self, tmp_path: Path) -> None:
         """A marker of several roles reads back with every role, in Role's order.
 
-        The workspace's own files are named for one of them, and it is said to
-        be the workspace of each.
+        The workspace's own files are named for one of them. A message says that it is
+        the workspace of each.
         """
         for roles, site, name, owner in (
             (
@@ -92,7 +90,7 @@ class TestMarker:
             assert read.owner == owner
 
     def test_roles_refused(self, tmp_path: Path) -> None:
-        """A marker is never written for roles that are not each once, in order."""
+        """A marker is never written for roles that repeat, or are out of order."""
         for roles in ([], ["recipient", "merge"], ["merge", "merge"], ["host"]):
             with pytest.raises(ValueError, match="roles"):
                 _workspace.create(tmp_path, project=TEST_PROJECT, roles=roles)
@@ -107,10 +105,7 @@ class TestMarker:
         assert read_text(tmp_path / _workspace.MARKER_NAME) == before
 
     def test_damaged(self, tmp_path: Path) -> None:
-        """A marker that differs from what pprl writes counts as damaged.
-
-        This holds whatever is wrong with it.
-        """
+        """A marker that differs in any way from what pprl writes is damaged."""
         make_workspace(tmp_path / "valid")
         valid = yaml.safe_load(read_text(tmp_path / "valid" / _workspace.MARKER_NAME))
         without_roles = {k: v for k, v in valid.items() if k != "roles"}
@@ -162,7 +157,7 @@ class TestMarker:
 
 
 class TestWorkspaceChecks:
-    """The checks every command makes of its workspace."""
+    """The checks that every command makes of its workspace."""
 
     def test_commands_need_a_workspace(self, tmp_path: Path) -> None:
         """Every command but init, invite and destroy is refused outside a workspace.
@@ -181,10 +176,10 @@ class TestWorkspaceChecks:
         )
 
     def test_unknown_command_outside(self, tmp_path: Path) -> None:
-        """A command pprl does not have is refused as unknown.
+        """A command that pprl does not have is refused as unknown, and writes nothing.
 
-        This holds outside a workspace too, and nothing is written. The
-        refusal points to pprl on its own, and lists no command.
+        This is so outside a workspace too. The refusal points to pprl on its own, and
+        lists no command.
         """
         rc, output = run_in(tmp_path, ["nonexistent"])
         assert rc == 1, output
@@ -194,7 +189,7 @@ class TestWorkspaceChecks:
         assert files_in(tmp_path) == [], "Nothing is written, not even a log"
 
     def test_no_bundle(self, tmp_path: Path) -> None:
-        """A data command in the coordinator's workspace stops and names the setting.
+        """A data command in the coordinator's workspace stops, and names the setting.
 
         That workspace has no bundle. The command writes nothing but the log.
         """
@@ -219,11 +214,11 @@ class TestWorkspaceChecks:
 
     @pytest.mark.parametrize("release", ["0.0.1", version(DISTRIBUTION)])
     def test_other_build(self, tmp_path: Path, release: str) -> None:
-        """A workspace made by another build is refused, even one of this release.
+        """A workspace that another build made is refused, even a build of this release.
 
-        The message names both builds, with how each was installed and where.
-        It says so if only the code differs. The refusal is logged, but the
-        log is sent to others, so it doesn't say where either is installed.
+        The message names both builds, and how and where each was installed. If only the
+        code differs, it says so. The log, which is sent to others, does not say where
+        either is installed.
         """
         make_workspace(tmp_path)
         places = "/home/example/pprl_kit", str(CODE)

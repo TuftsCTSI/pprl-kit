@@ -1,18 +1,9 @@
 """Check that pprl's installed metadata belongs to the code that is running.
 
-pprl's release, and how it was installed, come from the metadata that
-installing it left on Python's path. Both are wrong if that metadata belongs
-to another copy of pprl: when a copy of the package folder, or a checkout put
-on Python's path, runs in place of the copy that was installed, or when the
-metadata outlives the code it was installed with. pprl checks this before any
-command, and refuses to run if they disagree.
-
-The installed metadata belongs to the running code if:
-
-- it was installed beside the running package, so that its package's
-  ``__init__.py`` is the running one, as for a wheel or a source install, or
-- it is an editable install of a folder that holds the running code, and the
-  release it names is the one in that folder's project file.
+pprl's release, and how it was installed, come from its installed metadata.
+Both are wrong if the metadata belongs to another copy of pprl. This can
+happen if a copy of the package runs in place of the installed one, or if the
+metadata was left behind when its code was removed.
 """
 
 import json
@@ -25,15 +16,14 @@ from pathlib import Path
 from . import _messages as msg
 from ._shared import DISTRIBUTION, PACKAGE
 
-# The running code: the package folder that holds this module.
+# The package folder of the running code.
 CODE = Path(__file__).parent
-# The file that every copy of pprl's package holds.
 INIT = "__init__.py"
 
 
 @dataclass(frozen=True)
 class Checkout:
-    """A source checkout of pprl, which holds its package in ``src``."""
+    """A source checkout of pprl."""
 
     folder: Path
     release: str
@@ -51,7 +41,7 @@ class Installed:
 
 @dataclass(frozen=True)
 class Mismatch:
-    """Running code whose installed metadata belongs to other code, or is missing."""
+    """Running code whose metadata belongs to other code, or is missing."""
 
     code: Path
     release: str | None  # The running code's release, if it can be told
@@ -60,11 +50,10 @@ class Mismatch:
 
 
 def mismatch(code: Path = CODE, path: list[str] | None = None) -> Mismatch | None:
-    """Find out whether the installed metadata belongs to the code in ``code``.
+    """Compare the running code, in ``code``, with the installed metadata.
 
-    The metadata is the first that ``path`` (by default Python's path)
-    holds for pprl-kit. Return None if it belongs to the code, or else what
-    is running and what is installed.
+    The metadata is the first for pprl-kit on ``path``, or else on Python's
+    path. Return None if it belongs to the code.
     """
     found = distributions(name=DISTRIBUTION, path=sys.path if path is None else path)
     dist = next(iter(found), None)
@@ -77,12 +66,11 @@ def mismatch(code: Path = CODE, path: list[str] | None = None) -> Mismatch | Non
 
 
 def refusal(found: Mismatch) -> str:
-    """Say what is running and what is installed, and which to remove or run.
+    """Say what is running and what is installed, and how to fix it.
 
-    If the running code is a checkout, the fix runs pprl from it with uv,
-    which installs the checkout's own metadata. Otherwise it removes
-    whichever copy is left over: the metadata if the code it describes is
-    gone, and the running copy if not.
+    For a checkout, the fix is to run pprl from it with uv, which installs the
+    checkout's own metadata. Otherwise, the fix is to remove the metadata if its
+    code is gone, or else the running copy.
     """
     known = f"pprl-kit {found.release}" if found.release else None
     code = {"code": found.code, "code_release": known or msg.RELEASE_UNKNOWN}
@@ -106,11 +94,7 @@ def refusal(found: Mismatch) -> str:
 
 
 def _installed(dist: Distribution) -> Installed:
-    """Describe the installed metadata ``dist``, and the code it was installed with.
-
-    The metadata of a wheel or of a source install sits beside the package
-    folder it installed, in the folder that its files are listed from.
-    """
+    """Describe the installed metadata ``dist``, and the code it belongs to."""
     site = Path(str(dist.locate_file("")))
     metadata = next(
         (site / file.parent for file in dist.files or [] if file.name == "METADATA"),
@@ -125,7 +109,7 @@ def _installed(dist: Distribution) -> Installed:
 def _editable_folder(dist: Distribution) -> Path | None:
     """Return the folder that ``dist`` is an editable install of, or None.
 
-    An installer records it in direct_url.json, as a file URL (PEP 610).
+    The installer records the folder as a file URL (PEP 610).
     """
     try:
         direct = json.loads(dist.read_text("direct_url.json") or "null")
@@ -137,7 +121,11 @@ def _editable_folder(dist: Distribution) -> Path | None:
 
 
 def _describes(installed: Installed, code: Path, checkout: Checkout | None) -> bool:
-    """Tell whether ``installed`` is the metadata of the code in ``code``."""
+    """Tell whether ``installed`` is the metadata of the code in ``code``.
+
+    An editable install must be of a folder that holds the code, at the same
+    release. Any other install must have installed the code itself.
+    """
     if not installed.editable:
         return _same(installed.code / INIT, code / INIT)
     if not any(_same(installed.code, folder) for folder in (code, *code.parents)):
@@ -146,11 +134,7 @@ def _describes(installed: Installed, code: Path, checkout: Checkout | None) -> b
 
 
 def _checkout(code: Path) -> Checkout | None:
-    """Return the checkout that holds the package in ``code``, or None if it isn't one.
-
-    A checkout holds the package in its ``src`` folder, and names pprl-kit
-    and its release in its project file.
-    """
+    """Return the checkout that holds the package in ``code``, or None."""
     if code.parent.name != "src":
         return None
     folder = code.parent.parent
@@ -168,11 +152,10 @@ def _checkout(code: Path) -> Checkout | None:
 
 
 def _own_release(code: Path) -> str | None:
-    """Return the release of the metadata beside ``code`` that lists it, or None.
+    """Return the release in the metadata beside ``code``, or None.
 
-    A wheel installs its metadata in the folder that holds the package, so a
-    copy that was installed has it there, even if other metadata comes first
-    on Python's path.
+    A copy that was installed has its own metadata there, even if other metadata
+    comes first on Python's path.
     """
     for dist in distributions(name=DISTRIBUTION, path=[str(code.parent)]):
         installed = _installed(dist)
@@ -182,7 +165,7 @@ def _own_release(code: Path) -> str | None:
 
 
 def _same(first: Path, second: Path) -> bool:
-    """Tell whether two paths are the same file or folder, both of which exist."""
+    """Tell whether two paths lead to the same file or folder, which exists."""
     try:
         return first.samefile(second)
     except OSError:

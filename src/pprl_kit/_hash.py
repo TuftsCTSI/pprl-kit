@@ -1,36 +1,27 @@
 """Run ``pprl hash``: prepare a site's exports, and hash the study's patients.
 
-In a merged dataset project, the site exports its tables and its patient
-file. In a linkage report project, which has no tables, it exports only the
-study's patients: everyone in its patient file is in the study, step 1 is
-skipped, and the hash file is all that pprl hash writes.
+1. Check the tables, and keep the rows that the project's rules keep. The patients of
+   those rows are the study's. In a project with no tables, the study's patients are
+   everyone in the patient file.
+2. Check the rows of those patients in the patient file.
+3. Show every problem in the exports, the settings and the bundle. If there are any,
+   write nothing.
+4. Hash the patients, and write the hash file, locked to the link agent's public key. In
+   a project with tables, write the prepared file too, with what pprl pack needs.
 
-The site exports its tables and its patient file, and runs pprl hash to
-check them as soon as its workspace is made. Until its bundle arrives, pprl
-hash takes the settings from the site's invitation, and only does steps 1
-to 3: it reports every problem, and warns of the patients who can't be
-linked, but writes nothing and needs no secret. Once the bundle is saved,
-pprl hash does every step.
+Until the site's bundle arrives, pprl hash takes the settings from the invitation, and
+does only steps 1 to 3. So a site can correct its exports early, without the secret.
 
-1. It checks the tables and applies the project's ``keep`` rules (see
-   _select). The patients left are the study's.
-2. It checks the patient file's rows of those patients (see _patients).
-3. It reports every problem in both, and in the settings and the bundle. If
-   there are any, it writes nothing.
-4. It hashes the study's patients, and writes the hash file to the outbox,
-   locked to the link agent's public key. What pprl pack needs stays in the
-   workspace, in the prepared file: the kept rows of the tables, and each
-   patient's site id with their study_id, or with a random group id if they
-   were not hashed. No identifier is written to any file but as a hash.
-
-The two files are written together, or not at all. The hash file names the
-prepared file as its input, so pack can tell that both come from one run.
-
-pprl hash refuses to run while the site's hash file is in the outbox, or
-its tables file. To correct the exports after a run, the site deletes the
-hash file, if it has not been sent, and runs pprl hash again. That run then
-replaces the prepared file, the one file that pprl replaces. Once the
-tables are packed, the prepared file can't be replaced, since pack read it.
+- No identifier is written to any file but as a hash.
+- The prepared file stays in the workspace. It holds the kept rows of the tables, and
+  each patient's site id with their study_id, or with a random group id if they were not
+  hashed.
+- Both files are written, or neither. The hash file names the prepared file as its
+  input, so that pack can tell that both come from one run.
+- pprl hash does not run while the hash file or the tables file is in the outbox. To
+  correct its exports, a site deletes a hash file that it has not sent, and runs pprl
+  hash again. That run replaces the prepared file, the only file that pprl replaces.
+  Once the tables are packed, it cannot be replaced, because pack has read it.
 """
 
 from dataclasses import dataclass
@@ -60,9 +51,7 @@ if TYPE_CHECKING:
     from ._pprl_file import PprlFile
     from ._working import WorkingFiles
 
-# Records are hashed in chunks of HASH_CHUNK_ROWS. When there is more than one
-# chunk, the chunks run in worker processes. The result is the same either
-# way.
+# If there is more than one chunk, worker processes hash them. The result is the same.
 HASH_CHUNK_ROWS = 10_000
 
 
@@ -75,11 +64,7 @@ def hash_all(
 ) -> list:
     """Hash each row of ``rows``, in order, as ``settled`` says.
 
-    The work runs in worker processes that leave Ctrl+C to pprl.
-
-    ``rows`` is a DataFrame of the record columns and the fields, as
-    Patients.rows holds them (see _patients). Records that share their keys are hashed
-    together, in chunks.
+    ``rows`` holds the record columns, and the fields prepared for hashing.
     """
     order, chunks, keys = [], [], []
     for positions, records, shared_keys in _encoding.keyed_records(
@@ -90,7 +75,6 @@ def hash_all(
             chunks.append(records[start : start + chunk_rows])
             keys.append(shared_keys)
     workers = min(workers or _system.cpus(), len(chunks))
-    # The repeat() iterator never ends, so the chunks decide the length.
     if workers <= 1:  # pragma: no mutate, only the speed
         hashed = _collected(map(_encoding.encode_chunk, chunks, keys, repeat(settled)))
     else:
@@ -105,11 +89,10 @@ def hash_all(
 
 
 def _collected(results: Iterable) -> list:
-    """Collect every hash from ``results``, each chunk as encode_chunk returns it.
+    """Collect every hash from ``results``, which gives a list for each chunk.
 
-    The progress bar counts records, never chunks. The number of chunks can
-    depend on the records' values, through their keys, so showing it could
-    reveal something about them.
+    The progress bar counts records, and never chunks. The number of chunks can depend
+    on the records' values, through their keys, so it could reveal something about them.
     """
     hashed = []
     for clks in results:
@@ -136,53 +119,47 @@ def hash_site(
     folder: Path | str,
     check_only: bool = False,
 ) -> int:
-    """Prepare a site's exports and hash its patients (see the module docstring).
+    """Prepare a site's exports, and hash its patients.
 
     Parameters
     ----------
     merging : bool
-        Whether the project merges the sites' tables. Without, there are no
-        tables, everyone in the patient file is in the study, and no
-        prepared file is written.
+        Whether the project merges the sites' tables. If not, there are no tables and no
+        prepared file.
     tables : dict
-        Each table's columns, primary key and rules, from the bundle. Not
-        used without ``merging``.
+        The columns, primary key and rules of each table.
     id_column : str
         The name of the site's id column (the project's `patient_id`).
     fields : dict
         The columns to hash, each with its share and type.
     hashing : dict
-        The project's hashing settings, such as the hashes' length. None
-        when ``check_only``.
+        The project's hashing settings, or None if ``check_only``.
     exports : str
-        The folder of the site's tables, each <table>.csv.
+        Name of the folder of exported tables, with one CSV file for each.
     patients : str
-        Filename of the site's patient file.
-    bundle, private_key : str
-        Filenames of the site's bundle and private key file. The key unlocks
-        the secret, and the bundle holds the link agent's public key beside
-        it.
+        Filename of the patient file.
+    bundle : str
+        Filename of the bundle, which holds the secret and the link agent's public key.
+    private_key : str
+        Filename of the private key file, which unlocks the secret.
     prepared : str
-        Filename of the prepared file, which pprl pack reads. It is
-        replaced if it exists.
+        Filename of the prepared file. It is replaced if it exists.
     output : str
         Filename of the hash file.
     packed : str
-        Filename of the site's tables file, as pprl pack writes it. While it
-        exists, nothing is hashed.
+        Filename of the tables file. If it exists, nothing is hashed.
     provenance : dict
-        The ``project``, ``bundle_set`` and ``site`` the files are for.
+        The ``project``, ``bundle_set`` and ``site`` of the files.
     folder : Path or str
-        The workspace, which holds every file named here.
+        The workspace. It holds every file named here.
     check_only : bool, optional
-        Whether to check the exports alone, before the bundle arrives, with
-        the settings of the site's invitation. Its fields have no shares,
-        and nothing is hashed or written.
+        Whether to only check the exports, before the bundle arrives. The fields then
+        have no shares.
 
     Returns
     -------
     int
-        0 on success (even if some patients can't be hashed), 1 on failure.
+        0 on success, even if some patients cannot be hashed, and 1 on failure.
     """
     if refused := _refusal(folder, output, packed):
         return fail(refused)
@@ -216,10 +193,10 @@ def hash_site(
 
 @dataclass(frozen=True)
 class _Output:
-    """How the patients are hashed, and where what pprl hash writes goes.
+    """How the patients are hashed, and where the files go.
 
-    The bundle is the site's, opened. It holds the secret, and the link
-    agent's public key. ``provenance`` is as hash_site takes it.
+    ``site_bundle`` is the opened bundle, with the secret and the link agent's public
+    key.
     """
 
     settled: _encoding.Encoding
@@ -231,12 +208,10 @@ class _Output:
 
 @dataclass(frozen=True)
 class _Inputs:
-    """What pprl hash works from, once every input has passed its checks.
+    """The checked inputs of pprl hash.
 
-    ``selection`` holds the rows kept from the tables, or is None in a
-    project with no tables. ``output`` is None if the exports are only
-    checked, before the bundle arrives. ``told`` tells whether the user has
-    been told how to cancel.
+    ``selection`` is None in a project with no tables. ``output`` is None if the exports
+    are only checked. ``told`` says whether the user knows how to cancel.
     """
 
     id_column: str
@@ -264,11 +239,10 @@ def _checked_inputs(
     folder: Path | str,
     check_only: bool,
 ) -> _Inputs | None:
-    """Check every input of pprl hash, and return them, ready to use.
+    """Check every input of pprl hash. Return None if a check fails.
 
-    The rows kept from the tables are held in ``working``. The other
-    arguments are as hash_site takes them. Return None if any check fails,
-    once every problem has been shown.
+    ``working`` holds the rows that are kept from the tables. The other arguments are
+    the same as for hash_site.
     """
     ctx = ValidationContext()
     site_bundle = hashes_path = None
@@ -304,7 +278,6 @@ def _checked_inputs(
         _select.report(selection)
     if ctx.conclude():
         return None
-    # Any of these is None only after a failure, which conclude has reported.
     to_write = None
     if not check_only:
         to_write = _Output(
@@ -318,11 +291,7 @@ def _checked_inputs(
 
 
 def _write_hashed(inputs: _Inputs, output: _Output, working: WorkingFiles) -> int:
-    """Hash the patients of ``inputs``, and write what ``output`` says.
-
-    This is the hash file and, in a project with tables, the prepared file.
-    Return how many records were hashed.
-    """
+    """Hash the patients, write the files, and return how many records were hashed."""
     rows = inputs.patients.rows
     if not inputs.told:
         stoppable("patients", len(rows))
@@ -350,10 +319,7 @@ def _write_hashed(inputs: _Inputs, output: _Output, working: WorkingFiles) -> in
 
 
 def _report_hashed(inputs: _Inputs, output: _Output, records: int) -> None:
-    """Report and record what pprl hash found and wrote.
-
-    ``records`` is how many records were hashed.
-    """
+    """Report and record what pprl hash found and wrote."""
     finish_progress()
     hashes = display_name(output.hashes_path)
     if inputs.selection is not None:
@@ -368,11 +334,7 @@ def _report_hashed(inputs: _Inputs, output: _Output, records: int) -> None:
 
 
 def _write_prepared(output: _Output, hashes: pd.DataFrame, members: dict) -> None:
-    """Write the prepared file and the hash file together, as ``output`` says.
-
-    ``members`` are the prepared file's. An earlier prepared file is
-    replaced. The hash file names the prepared file as its input.
-    """
+    """Write the prepared file, with ``members``, and the hash file together."""
     prepared_path, hashes_path = output.prepared_path, output.hashes_path
     if prepared_path.exists():
         remove(prepared_path)
@@ -393,11 +355,7 @@ def _write_prepared(output: _Output, hashes: pd.DataFrame, members: dict) -> Non
 def hashes_of(
     rows: pd.DataFrame, secret: str, settled: _encoding.Encoding
 ) -> pd.DataFrame:
-    """Hash each of ``rows``, and return each record's study_id with its hash.
-
-    ``rows`` holds the record columns and the fields, each prepared for
-    hashing, as ``hash_all`` takes them.
-    """
+    """Hash each of ``rows``, and return each record's study_id with its hash."""
     hashes = rows[list(RECORD_COLUMNS)].copy()
     hashes["hash"] = [_encoding.hash_text(x) for x in hash_all(rows, secret, settled)]
     return hashes
@@ -409,10 +367,9 @@ def _hashing_checked(
     fields: dict,
     output: tuple[str, Path | str],
 ) -> Path | None:
-    """Check the hashing settings, and where the hash file goes.
+    """Check the hashing settings, and the hash file's name and folder, ``output``.
 
-    ``output`` is the hash file's name and its folder. Return its path, or
-    None if it can't be written there; ``ctx`` records the problem.
+    Return the path of the hash file.
     """
     _encoding.check_settings(ctx, hashing, [fields])
     key = "output"  # pragma: no mutate, named only for a name pprl never gives
@@ -422,8 +379,8 @@ def _hashing_checked(
 def _report_checked(inputs: _Inputs) -> None:
     """Report a check of the exports that found no problem.
 
-    The run's data line says that nothing was hashed, so that the report
-    doesn't count it as hashing.
+    The run's data line says that this was only a check, so that the project's report
+    does not count it as hashing.
     """
     finish_progress()
     if inputs.selection is not None:
@@ -435,11 +392,7 @@ def _report_checked(inputs: _Inputs) -> None:
 
 
 def _record(inputs: _Inputs) -> None:
-    """Record what selecting and checking counted in the run's data line.
-
-    In a project with no tables, everyone in the patient file is in the
-    study.
-    """
+    """Record in the run's data line what selecting and checking counted."""
     found = inputs.patients
     if inputs.selection is None:
         fact("cohort", len(found.study_ids) + len(found.not_hashed))
@@ -449,7 +402,7 @@ def _record(inputs: _Inputs) -> None:
 
 
 def _refusal(folder: Path | str, hashes: str, packed: str) -> str | None:
-    """Say why pprl hash can't run, if the hash file or the tables file exists."""
+    """Say why pprl hash cannot run, if the hash file or the tables file exists."""
     if (Path(folder) / packed).exists():
         return msg.HASH_AFTER_PACK(tables=packed)
     if (Path(folder) / hashes).exists():
@@ -465,12 +418,10 @@ def write_hashes(
     link_key: PprlFile,
     inputs: Iterable[PprlFile | dict] = (),
 ) -> dict:
-    """Write ``hashes``, each record's study_id and hash, as a hash file at ``path``.
+    """Write ``hashes``, with each record's study_id, as a hash file at ``path``.
 
-    The file is locked to the link agent's public key, which ``link_key``,
-    the site's opened bundle, holds beside the secret. ``provenance`` and
-    ``inputs`` are as ``_pprl_file.write`` takes them. Return the file's
-    header.
+    The file is locked to the link agent's public key in ``link_key``, the site's opened
+    bundle. Return the file's header.
     """
     hashes = hashes[list(HASH_COLUMNS)]
     return _locking.write_for_agent(

@@ -1,13 +1,12 @@
 """Fuzz the readers of files that other parties write, with Hypothesis.
 
-pprl files and CSV files arrive from other sites, agents and users. Whatever
-their bytes, reading one either gives back what was written or fails with a
-message for the user. No other exception escapes, and no message quotes a
-value from the file.
+pprl files and CSV files come from other sites, agents and users. Whatever their bytes
+are, reading one gives back what was written, or fails with a message for the user. No
+other exception escapes, and no message quotes a value from the file.
 
-Hypothesis generates the inputs, and shrinks any that breaks a property to
-the smallest it can find. It keeps such inputs in ``.hypothesis`` and tries
-them first on the next run.
+Hypothesis generates the inputs, and shrinks any that breaks a property to the smallest
+that it can find. It keeps such inputs in ``.hypothesis``, and tries them first on the
+next run.
 """
 
 import csv
@@ -29,6 +28,7 @@ from pprl_kit._inputs import log_pprl_file
 from pprl_kit._io import read_csv_frame
 from pprl_kit._pprl_file import PprlFileError, Streamed
 from pprl_kit._shared import Member
+from pprl_kit._wording import control_character
 from tests.helpers.files import write_locked_hashes
 from tests.helpers.keys import agent_private_key
 from tests.helpers.project import provenance
@@ -46,21 +46,22 @@ FUZZ = settings(
 )
 LENGTH = struct.Struct(">Q")
 ID = "11111111-1111-4111-8111-111111111111"
-# A value planted in every row of a file. No message may quote it.
+# A value in every row of a file. No message may quote it.
 PLANTED = "PLANTED-VALUE-7f3a"
 SITE = "site_a"
-# Text as a value or a column name of a CSV file may hold it: anything but a
-# NUL character, which no text file pprl reads holds, and half a surrogate
-# pair, which UTF-8 can't encode.
+# Any text that a CSV file can have as a value or a column name. pprl does not read a
+# text file with a NUL character, and UTF-8 cannot encode half a surrogate pair.
 CHARACTERS = st.characters(codec="utf-8", exclude_characters="\x00")
-# The characters that mean something to a CSV file. Text made only of them
-# is drawn as often as any other.
+# The characters that mean something in a CSV file. Text of only these is drawn as often
+# as any other.
 CSV_CHARACTERS = st.sampled_from(' \t\r\n",;')
 TEXT = st.text(CHARACTERS, max_size=12) | st.text(CSV_CHARACTERS, max_size=4)
 NAME = (
     st.text(CHARACTERS, min_size=1, max_size=12)
     | st.text(CSV_CHARACTERS | CHARACTERS, min_size=1, max_size=4)
 ).filter(lambda name: name == name.strip())
+# The name of a column in a pprl file, which has no control character.
+COLUMN = NAME.filter(lambda name: control_character(name) is None)
 
 # ---------------------------------------------------------------------------
 # Inputs
@@ -68,9 +69,9 @@ NAME = (
 
 
 def _write(folder: Path, kind: str) -> Path:
-    """Write a valid file of ``kind`` in ``folder``, as pprl writes one.
+    """Write a valid file of ``kind``, one of FILES, in ``folder``.
 
-    ``kind`` is one of FILES. Every CSV member holds PLANTED.
+    Every CSV member has PLANTED in it.
     """
     path = folder / f"{kind}.pprl"
     rows = pd.DataFrame({"study_id": ["1", "2"], "hash": [PLANTED, "qv8="]})
@@ -100,7 +101,7 @@ FILES = ("linkage", "hashes", "bundle", "tables", "locked hashes")
 
 
 def _parts(path: Path) -> tuple[bytes, list[bytes]]:
-    """Split a pprl file into its first line and the parts of its payload."""
+    """Split a pprl file into its first line, and the parts of its payload."""
     first, newline, compressed = path.read_bytes().partition(b"\n")
     data = zlib.decompress(compressed)
     parts = []
@@ -140,8 +141,8 @@ def _changed(draw: DrawFn, data: bytes) -> bytes:
 def _damaged(draw: DrawFn, path: Path) -> bytes:
     """Damage the pprl file at ``path``, as stored or inside its payload.
 
-    A change inside the payload is compressed again, so that zlib's own check
-    passes and the reader's checks have to catch it.
+    A change inside the payload is compressed again. So zlib's own check passes, and the
+    reader's checks must find it.
     """
     data = path.read_bytes()
     if draw(st.booleans()):
@@ -166,7 +167,7 @@ JSON = st.recursive(
 def _header(draw: DrawFn, header: dict) -> object:
     """Return ``header`` with one value, at any depth, replaced by any JSON value.
 
-    Sometimes return any JSON value instead of a header.
+    Sometimes return any JSON value in place of the header.
     """
     if draw(st.integers(0, 9)) == 0:
         return draw(JSON)
@@ -191,11 +192,12 @@ def _header(draw: DrawFn, header: dict) -> object:
 
 
 def _read_every_way(path: Path) -> list[PprlFileError]:
-    """Read the pprl file at ``path`` in every way a command reads one.
+    """Read the pprl file at ``path`` in every way that a command does.
 
-    Read the whole file; its header; and lazily, then each member one part
-    at a time. Also log it, and unlock a locked hash file, as pprl link does.
-    Return the errors raised; any but PprlFileError fails the test.
+    Read the whole file, and only its header. Read it lazily, and then each member one
+    part at a time. Log it, and unlock it if it is a locked hash file.
+
+    Return the PprlFileErrors that were raised. Any other error fails the test.
     """
     problems = []
 
@@ -233,7 +235,7 @@ def _read_every_way(path: Path) -> list[PprlFileError]:
 
 
 def _quotes_nothing(problems: Sequence[Exception]) -> bool:
-    """Tell whether no message quotes the value planted in the file."""
+    """Tell whether no message quotes PLANTED."""
     return not any(PLANTED in str(problem) for problem in problems)
 
 
@@ -256,7 +258,7 @@ class TestPprlFiles:
         data: st.DataObject,
         kind: str,
     ) -> None:
-        """A damaged file fails with a message that quotes none of its values."""
+        """A damaged file is read, or fails with a message that quotes none of it."""
         path = tmp_path_factory.mktemp("damaged") / f"{kind}.pprl"
         path.write_bytes(data.draw(_damaged(written[kind])))
         assert _quotes_nothing(_read_every_way(path))
@@ -280,7 +282,7 @@ class TestPprlFiles:
 
     @FUZZ
     @given(
-        columns=st.lists(NAME, min_size=1, max_size=4, unique=True),
+        columns=st.lists(COLUMN, min_size=1, max_size=4, unique=True),
         data=st.data(),
     )
     def test_round_trip(
@@ -312,7 +314,7 @@ class TestPprlFiles:
 
 
 def _csv_bytes(header: list[str], rows: list[list[str]], ending: str) -> bytes:
-    """Write a table as a CSV file's bytes, with the line ``ending``."""
+    """Return a table as a CSV file's bytes, with ``ending`` after each line."""
     text = io.StringIO()
     writer = csv.writer(text, lineterminator=ending)
     writer.writerow(header)
@@ -321,16 +323,13 @@ def _csv_bytes(header: list[str], rows: list[list[str]], ending: str) -> bytes:
 
 
 def _blank(row: list[str]) -> bool:
-    """Tell whether a row is one a CSV file can't tell from a blank line."""
+    """Tell whether a CSV file cannot tell a row from a blank line."""
     return len(row) == 1 and not row[0].strip()
 
 
 @st.composite
 def _table(draw: DrawFn) -> tuple[list[str], list[list[str]]]:
-    """Draw a header that pprl accepts, and rows of any text for it.
-
-    A row that a CSV file can't tell from a blank line is left out.
-    """
+    """Draw a header that pprl accepts, and rows of any text, none of them blank."""
     header = draw(st.lists(NAME, min_size=1, max_size=4, unique=True))
     if len(header) == 1:
         header = [name for name in header if not set(name) & {";", "\t"}] or ["a"]
@@ -364,7 +363,7 @@ class TestCsvFiles:
         table: tuple[list[str], list[list[str]]],
         ending: str,
     ) -> None:
-        """A table of any text reads back exactly, whatever its line endings."""
+        """A table of any text reads back exactly, whatever its line endings are."""
         header, rows = table
         path = tmp_path_factory.mktemp("csv_round_trip") / "input.csv"
         path.write_bytes(_csv_bytes(header, rows, ending))
@@ -380,7 +379,7 @@ class TestCsvFiles:
         table: tuple[list[str], list[list[str]]],
         data: st.DataObject,
     ) -> None:
-        """A damaged file fails with a message that quotes none of its values."""
+        """A damaged file is read, or fails with a message that quotes none of it."""
         header, rows = table
         width = len(header)
         planted = [[PLANTED, *row[1:]] for row in rows] or [[PLANTED] * width]
@@ -404,7 +403,7 @@ class TestCsvFiles:
 @FUZZ
 @given(text=st.text(max_size=12) | st.from_regex(r"[A-Za-z0-9+/=\s]{0,12}"))
 def test_hash_text(text: str) -> None:
-    """Read only a hash as pprl hash writes it, and refuse any other text."""
+    """Only a hash as pprl hash writes it is read. Any other text is refused."""
     try:
         clk = hash_from_text(text)
     except ValueError:
@@ -415,7 +414,7 @@ def test_hash_text(text: str) -> None:
 @FUZZ
 @given(data=st.binary(max_size=64))
 def test_hash_round_trip(data: bytes) -> None:
-    """Read back every hash as written."""
+    """Every hash reads back as it was written."""
     clk = bitarray()
     clk.frombytes(data)
     assert hash_from_text(hash_text(clk)) == clk

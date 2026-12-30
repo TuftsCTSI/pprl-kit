@@ -1,23 +1,20 @@
 """Keep a command's working data on disk, encrypted with a key it never writes.
 
-A table can be far larger than memory, so hash, pack and merge write parts
-of it to working files as they go, in a folder inside the workspace that is
-removed when the command ends. The rows in them are the same patient data as
-the files around them, or data that those files hold only locked.
+A table can be far larger than memory, so a command writes parts of it to working
+files. Their rows hold patient data, some of which the workspace otherwise holds only
+locked.
 
-Each run of a command draws a random AES-256 key for its working files. The
-key is only ever in memory. So once the run ends, however it ends, nothing
-can read its working files: neither one that a killed run left behind, nor
-one that was deleted but is still somewhere on the disk. This protects what
-is written to these files, not what the system itself copies from memory to
-disk, as it does to swap or to hibernate.
+Each run of a command makes a random AES-256 key, which is only ever in memory. So
+once the run ends, however it ends, nothing can read its working files. This includes
+a file that a killed run left behind, and a deleted file that is still on the disk.
+This does not protect what the system itself copies from memory to disk, for example
+to swap or to hibernate.
 
-A working file is a series of pieces, each written as its length (4 bytes,
-big-endian) and then its AES-256-GCM encryption. A piece's nonce is its
-file's number in the run (4 bytes) and its place in the file (8 bytes), so
-no nonce is used twice. The run remembers how many pieces each file has. So
-a piece that is changed, moved, dropped or swapped with another file's does
-not decrypt.
+A working file is a series of pieces. Each piece is its length (4 bytes, big-endian),
+then its AES-256-GCM encryption. Its nonce is its file's number in the run (4 bytes)
+and its place in the file (8 bytes), so no nonce is used twice. The run remembers how
+many pieces each file has. So a piece that is changed, moved, dropped or swapped with
+another file's does not decrypt.
 """
 
 import contextlib
@@ -52,8 +49,8 @@ _NONCE = struct.Struct(">IQ")
 class WorkingFile:
     """A working file, encrypted with its run's key.
 
-    It is on disk only once something has been written to it. ``size`` is
-    how many bytes have been written, before encryption.
+    ``size`` is how many bytes have been written, before encryption. The file is not on
+    disk until something is written to it.
     """
 
     path: Path
@@ -67,7 +64,7 @@ class WorkingFile:
         self._aead, self._number, self._pieces = aead, number, 0
 
     def write(self, data: bytes) -> None:
-        """Append ``data`` to the end of the file, encrypted."""
+        """Encrypt ``data``, and append it to the file."""
         if not data:
             return
         with for_appending(self.path, binary=True) as fh:
@@ -81,7 +78,7 @@ class WorkingFile:
         self.size += len(data)
 
     def blocks(self) -> Generator[bytes]:
-        """Decrypt what was written to the file, a block at a time.
+        """Decrypt the file, a block at a time.
 
         Raise OSError if the file is not as it was written.
         """
@@ -100,7 +97,7 @@ class WorkingFile:
 
 
 class WorkingFiles:
-    """The working files of one run of a command, in ``folder``."""
+    """The working files of one run of a command."""
 
     folder: Path
     _aead: AESGCM
@@ -112,26 +109,24 @@ class WorkingFiles:
         self._numbers = itertools.count()
 
     def new(self) -> WorkingFile:
-        """Return a new, empty working file. Its name says nothing about it."""
+        """Return a new, empty working file, whose name says nothing about it."""
         number = next(self._numbers)
         return WorkingFile(self.folder / str(number), self._aead, number)
 
 
 @contextlib.contextmanager
 def working_files(folder: Path | str) -> Generator[WorkingFiles]:
-    """Make a new folder for a command's working files, inside ``folder``.
+    """Make a new folder in the workspace, ``folder``, for a command's working files.
 
-    ``folder`` is the workspace. The working folder and everything in it are
-    removed when the block ends, however it ends. A run that is killed
-    leaves it behind as .tmp.*, unreadable, and pprl destroy deletes it with
-    everything else.
+    It is removed when the block ends, however it ends. A run that is killed leaves it
+    behind, as .tmp.*, and nothing can read it. pprl destroy deletes it.
     """
     with temporary_folder(folder, ignore_cleanup_errors=True) as path:
         yield WorkingFiles(path)
 
 
 def _csv(rows: pd.DataFrame) -> Iterator[bytes]:
-    """Write ``rows`` as CSV without a header, a chunk of rows at a time."""
+    """Write ``rows`` as CSV without a header, a chunk at a time."""
     for start in range(0, len(rows), CHUNK_ROWS):
         chunk = rows.iloc[start : start + CHUNK_ROWS]
         text = chunk.to_csv(header=False, index=False, lineterminator="\n")
@@ -139,15 +134,12 @@ def _csv(rows: pd.DataFrame) -> Iterator[bytes]:
 
 
 class Buckets:
-    """A table's rows, split into ``count`` of the run's working files (buckets).
+    """A table's rows, split into working files, each of which fits in memory.
 
-    Buckets let a command handle more data than fits in memory, by holding
-    one bucket at a time. hash, pack and merge put each row in the bucket
-    for its patient or person. This keeps each patient's rows together, in
-    the same bucket number in every table.
+    A command puts each row in the bucket for its patient or person. So all of a
+    patient's rows are in the same bucket, which has the same number in every table.
 
-    Each bucket is a CSV file of ``columns`` without a header. ``counts``
-    counts the rows appended to each bucket, and ``rows`` every row appended.
+    ``counts`` is how many rows each bucket has.
     """
 
     files: list[WorkingFile]
@@ -161,22 +153,21 @@ class Buckets:
 
     @property
     def rows(self) -> int:
-        """Count every row appended to the buckets."""
+        """Count the rows in every bucket."""
         return sum(self.counts)
 
     def __len__(self) -> int:
         return len(self.files)
 
     def __iter__(self) -> Iterator[pd.DataFrame]:
-        """Yield each bucket's rows in turn (see ``read``)."""
+        """Yield each bucket's rows in turn."""
         return map(self.read, range(len(self)))
 
     def append(self, rows: pd.DataFrame, of: pd.Series | np.ndarray | int) -> None:
-        """Append ``rows`` to the end of their buckets.
+        """Append ``rows``, which have at least the buckets' columns, to their buckets.
 
-        ``rows`` is a DataFrame that includes the buckets' columns. ``of`` gives
-        each row's bucket, in a form DataFrame.groupby accepts, or a single
-        bucket number for all of them.
+        ``of`` gives each row's bucket, as DataFrame.groupby takes it, or one bucket for
+        all of them.
         """
         parts = [(of, rows)] if isinstance(of, int) else rows.groupby(of)
         for b, part in parts:
@@ -186,11 +177,7 @@ class Buckets:
             self.counts[b] += len(part)
 
     def read(self, b: int) -> pd.DataFrame:
-        """Read the rows of bucket ``b`` as a DataFrame of strings.
-
-        The DataFrame has the buckets' columns. It is empty if no row was
-        appended to the bucket.
-        """
+        """Read the rows of bucket ``b`` as a DataFrame of strings."""
         if not self.counts[b]:
             import pandas as pd  # noqa: PLC0415 (slow to load)
 
@@ -205,13 +192,11 @@ class Buckets:
         each: Callable[[pd.DataFrame], pd.DataFrame] | None = None,
         on_rows: Callable[[int], None] | None = None,
     ) -> int:
-        """Pass every non-empty bucket to ``write``, in turn, as one CSV file.
+        """Pass every bucket to ``write``, in turn, as one CSV file with a header.
 
-        Write a header of ``columns`` (the buckets' own columns by default).
-        Write each bucket's rows as they are, or, if ``each`` is given, the
-        rows that ``each(rows)`` returns. Return how many rows were written.
-        ``on_rows``, if given, is called with each bucket's row count (see
-        ``counts``) once the bucket is written, either way.
+        If ``each`` is given, write the rows that it returns for each bucket's rows.
+        ``columns`` is the buckets' own columns by default. Call ``on_rows`` after each
+        bucket, with how many rows the bucket has. Return how many rows were written.
         """
         import pandas as pd  # noqa: PLC0415 (slow to load)
 

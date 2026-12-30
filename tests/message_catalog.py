@@ -1,10 +1,6 @@
-"""Check and document pprl's message catalog.
+"""Check pprl's message catalog, and write the document that lists every message.
 
-``render_markdown`` writes the messages document, which lists every
-message for review. ``literal_messages`` finds text shown to users that is
-written outside the catalog. The maintainability tests use both.
-
-To regenerate the messages document:
+To write the document again:
 
     UPDATE_FIXTURES=1 uv run pytest -k test_messages_doc_current
 """
@@ -28,9 +24,8 @@ if TYPE_CHECKING:
 
 DOC_PATH = SOURCE_ROOT / "docs" / "messages.md"
 SOURCE_DIR = SOURCE_ROOT / "src" / "pprl_kit"
-# The modules that only the commands on the project use. The coordinator runs
-# those commands and writes the project's settings, so these modules' fixes
-# may name settings.
+# The modules that only the commands on the project use. Their fixes may name settings,
+# because the coordinator runs those commands, and writes the settings.
 PROJECT_MODULES = ("_project", "_bundles", "_guides")
 
 
@@ -39,23 +34,26 @@ def _code_files() -> list[Path]:
     return python_files("src/pprl_kit")
 
 
-# Functions that show their arguments to the user.
+# The functions that show their arguments to the user. ``emit`` is not one, because it
+# writes lines that are already laid out.
 SHOWING_FUNCTIONS = {
-    "fail",
-    "ok_user",
-    "note_user",
-    "warn_user",
+    "ask",
     "error_user",
+    "fail",
     "info_block",
-    "scenario_problem",
-    "_Problem",
+    "note_user",
+    "ok_user",
+    "print",
+    "show",
+    "tagged",
+    "warn_user",
 }
-# ValidationContext methods, which show their label and detail.
-SHOWING_METHODS = {"ok", "fail", "skip"}
+# The methods of a ValidationContext that show their arguments.
+SHOWING_METHODS = {"attempt", "fail", "fail_once"}
 
 
 def named_messages() -> dict[str, Message]:
-    """Return every Message in the catalog, keyed by name."""
+    """Return every Message in the catalog, by its name."""
     return {
         name: value
         for name, value in vars(msg).items()
@@ -64,7 +62,7 @@ def named_messages() -> dict[str, Message]:
 
 
 def _is_text(node: ast.expr) -> bool:
-    """Tell whether an argument is literal text: a string or an f-string."""
+    """Tell whether an argument is literal text, which may be an f-string."""
     if isinstance(node, ast.JoinedStr):
         return True
     return (
@@ -75,39 +73,28 @@ def _is_text(node: ast.expr) -> bool:
 
 
 def _shown_arguments(node: ast.AST) -> list[ast.expr]:
-    """List the arguments of ``node`` that are shown to users.
-
-    Return none unless ``node`` calls a function that shows text.
-    """
+    """List the arguments of ``node`` that it shows to users, if it is such a call."""
     if not isinstance(node, ast.Call):
         return []
     func = node.func
     if isinstance(func, ast.Name):
-        name = func.id
-        shows = name in SHOWING_FUNCTIONS or name == "print"
+        shows = func.id in SHOWING_FUNCTIONS
     elif isinstance(func, ast.Attribute):
-        name = func.attr
         receiver = func.value
-        shows = (
-            name in SHOWING_METHODS
-            and isinstance(receiver, ast.Name)
-            and receiver.id.endswith("ctx")
+        shows = isinstance(receiver, ast.Name) and (
+            (func.attr in SHOWING_METHODS and receiver.id.endswith("ctx"))
+            or (func.attr in SHOWING_FUNCTIONS and receiver.id == "_ui")
         )
     else:
         return []
-    if name == "ScenarioError":
-        return node.args[1:]
-    return node.args if shows else []
+    if not shows:
+        return []
+    is_tagged = isinstance(func, ast.Name) and func.id == "tagged"
+    return node.args[1:] if is_tagged else node.args  # The first is the tag.
 
 
 def literal_messages() -> list[str]:
-    """Find text shown to users but written outside the catalog, as "file:line: text".
-
-    Look at the arguments of the functions that show text (fail, ok_user,
-    ctx.fail, scenario_problem, print, ...), everywhere except the message
-    catalog and the UI module. A ScenarioError's location (its first
-    argument) is a path into the scenario's YAML, not a message.
-    """
+    """Find text shown to users that is not in the catalog, as "file:line: text"."""
     found = []
     for path in _code_files():
         # The catalog holds the wording, and the UI module lays it out.
@@ -126,10 +113,10 @@ def literal_messages() -> list[str]:
     return found
 
 
-# Two words in a row, or a capitalized word alone, as a heading is.
+# Wording is two words in a row, or a capitalized word alone, as in a heading.
 _WORDS = re.compile(r"[A-Za-z]{2,} [A-Za-z]{2,}")
 _HEADING = re.compile(r"\W*[A-Z][a-z]+\W*")
-# Text with words that is not wording: a tag, and a command of pprl's.
+# Neither a tag nor one of pprl's commands is wording.
 _TAG = re.compile(r"<[^>]*>")
 _COMMAND = re.compile(r"pprl [a-z]+")
 
@@ -137,8 +124,7 @@ _COMMAND = re.compile(r"pprl [a-z]+")
 def wording_in(source: str) -> Iterator[tuple[int, str]]:
     r"""Find each text in ``source`` that reads as wording, with its line.
 
-    A value filled in is shown as {}. The conventions on wording say what is
-    not wording.
+    A value filled in is shown as {}.
 
     >>> list(wording_in("'Not this.'\nf(f'{n} rows read', 'Kept', 'rows')"))
     [(2, '{} rows read'), (2, 'Kept')]
@@ -176,8 +162,8 @@ def wording_in(source: str) -> Iterator[tuple[int, str]]:
 def wording_problems(rules: dict, code: dict[str, str]) -> list[str]:
     """List every way that ``code`` breaks ``rules``, the conventions on wording.
 
-    ``code`` holds each module's source, by its name. An exception that the
-    code no longer needs is a problem too.
+    ``code`` has each module's source, by its name. An exception that the code does not
+    need is a problem too.
     """
     whole = {entry["module"] for entry in rules["modules"] if entry["reason"]}
     allowed = {
@@ -208,7 +194,7 @@ def wording_problems(rules: dict, code: dict[str, str]) -> list[str]:
 
 
 def unused_messages() -> list[str]:
-    """List catalog messages, labels and kinds that no module of pprl uses."""
+    """List the messages, labels and kinds that no module of pprl uses."""
     source = "\n".join(
         read_text(path) for path in _code_files() if path.name != "_messages.py"
     )
@@ -225,7 +211,7 @@ def unused_messages() -> list[str]:
 
 
 def catalog_problems() -> list[str]:
-    """List every way the catalog breaks its own rules, as sentences."""
+    """List every way the catalog breaks its own rules."""
     problems = []
     seen = {}
     for name, message in named_messages().items():
@@ -243,10 +229,7 @@ def catalog_problems() -> list[str]:
 
 
 def _texts(name: str, value: object) -> Iterator[tuple[str, str]]:
-    """List each string in a catalog entry, with where it is.
-
-    Strings inside a dict, a tuple or a list are included.
-    """
+    """List each string in a catalog entry, and in what it contains, with its place."""
     if isinstance(value, str):
         yield name, value
     elif isinstance(value, dict):
@@ -258,10 +241,9 @@ def _texts(name: str, value: object) -> Iterator[tuple[str, str]]:
 
 
 def unfilled_templates() -> list[str]:
-    """Name the catalog's plain strings that have {placeholders}.
+    """List the catalog's plain strings that have {placeholders}.
 
-    Each of them should be a Message, called with values, as every other
-    template is.
+    Each of them should be a Message, so that a call must give the values.
     """
     entries = [(n, v) for n, v in vars(msg).items() if n.isupper() and n[0] != "_"]
     for group in (msg.Label, msg.Kind):
@@ -277,7 +259,7 @@ def unfilled_templates() -> list[str]:
 
 
 def render_markdown() -> str:
-    """Render the text of the messages document."""
+    """Return the text of the document that lists every message."""
     lines = [
         (
             "Every message a user can see is defined in src/pprl_kit/_messages.py; "
@@ -346,8 +328,8 @@ def render_markdown() -> str:
     )
 
 
-# Words that never appear in a fix a pprl user can follow: no setting, config
-# file, developer document, or troubleshooting of another role's files.
+# A fix that a user can follow never names a setting, a config file or a developer
+# document, and never asks them to look into another role's files.
 _NOT_FOR_USERS = re.compile(
     r"`|\bconfig|\bsettings?\b|project\.yml|docs/|reference\.md|\bedit"
     r"|\bask (each|whoever|the site)",
@@ -368,9 +350,9 @@ def _imports(path: Path) -> set[str]:
 
 
 def pprl_messages() -> dict[str, Message]:
-    """List the catalog's messages that pprl's command line can show, by name.
+    """Return the messages that a user other than the coordinator can see, by name.
 
-    These are the messages used by the modules it imports, except
+    These are the messages in the modules that the command line uses, except
     PROJECT_MODULES.
     """
     modules, todo = set(), ["cli"]
@@ -389,11 +371,9 @@ def pprl_messages() -> dict[str, Message]:
 
 
 def fix_problems() -> list[str]:
-    """Find every fix that pprl's users could see but is not meant for them.
+    """List every fix that users could see, but could not follow.
 
-    Return them as sentences. A fix that users follow themselves must be in
-    plain words. Any other fix must tell them to send the log to the
-    coordinator.
+    A fix must be in plain words, or else tell them to send the log to the coordinator.
     """
     problems = []
     for name, message in named_messages().items():

@@ -1,31 +1,20 @@
 """Render the guides that ``pprl invite`` writes from project.yml.
 
-Each participant follows one guide, a PDF file, whatever roles they hold.
-pprl puts each guide together from the text of each of its steps, in Typst's
-markup, using the project's settings, then compiles it to PDF/A with Typst. A guide is a
-checklist: its steps each have a box to tick, and say only what to do and how
-to tell it worked. The rules that hold for every step are said once, before
-the first, in the same words for every role. A step that is an exception to
-a rule says so itself. Each guide is addressed to its reader by name, and
-starts with the process diagram. The text of each step is stored once,
-whichever guides have it, and the project's protocol decides which guides
-those are. A guide never tells its reader to send a file to themself, or to
-save one that their own command wrote.
+Each participant follows one guide, whatever roles they hold. A guide is a checklist.
+Each step has a box to tick, and says only what to do and how to tell that it worked.
+The rules for every step come first, in the same words for every role. If a step is an
+exception to a rule, it says so.
 
-The guides are the only files that hold the names and email addresses in
-`people`. Every guide installs the release that `pprl_version` names, from
-PyPI.
-
-``pprl invite`` writes each other participant's guide into the outbox folder
-named for them, next to their invitation, such as
-outbox/site_a/site_a.guide.pdf. A guide is named as its reader's files are.
-The coordinator's own guide is never sent, so it goes in the workspace
-itself. Every guide names the running pprl-kit release, as the bundles do. A
-guide holds nothing from another participant's bundle unless one of its
+The text of each step is stored once, and the project's protocol decides which guides
+have it. A guide holds nothing from another participant's bundle unless one of its
 reader's roles needs it.
 
-Wherever a guide says to send a file, it names the person who receives it.
-Questions and problems always go to the coordinator.
+If a guide says to send a file, it names the person who receives it. Questions and
+problems always go to the coordinator.
+
+The guides are the only files that pprl writes with the names and email addresses in
+`people`. Each goes in the outbox folder of its reader, next to their invitation. The
+coordinator's own guide is never sent, so it goes in the workspace.
 """
 
 import re
@@ -61,15 +50,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from datetime import datetime
 
-# The steps that every guide begins and ends with, which are not part of a
-# project's protocol.
+# The steps that every guide begins and ends with. They are not in a project's protocol.
 FIRST_STEPS = ("install_uv", "install")
 LAST_STEPS = ("uninstall", "remove_uv")
-# The text that a guide or its steps place within their own, as the value
-# part_<name>. Each is shown in a guide whose reader holds the first role
-# given, if any, unless they hold the second. The text on whom to ask is not
-# for the coordinator, whom everyone else asks. Nor does the recipient save a
-# merged dataset that they wrote themself, as the merge agent.
+# The text that templates place as part_<name>, with (the role that needs it, the role
+# that does not). None is every role in the first place, and no role in the second. The
+# coordinator does not ask themself questions. A merge agent who is also the recipient
+# already has the merged dataset.
 PARTS: dict[str, tuple[Role | None, Role | None]] = {
     "workspace": (None, None),
     "destroy": (None, None),
@@ -79,30 +66,22 @@ PARTS: dict[str, tuple[Role | None, Role | None]] = {
     "questions_end": (None, Role.COORDINATOR),
     "save_merged": (Role.RECIPIENT, Role.MERGE),
 }
-# Where every guide sends the reader to install uv, and to remove it.
 UV_INSTALL_URL = "https://docs.astral.sh/uv/getting-started/installation/"
 UV_UNINSTALL_URL = f"{UV_INSTALL_URL}#uninstallation"
-# The commands outside pprl that every guide shows, as uv's documentation
-# gives them: checking uv, putting its tools on the PATH, and uninstalling
-# pprl. uv names a tool by its package, pprl-kit, not by its command.
+# The commands that every guide shows, as uv's documentation gives them. uv names a tool
+# by its package, pprl-kit, and not by its command.
 UV_VERSION = "uv --version"
 UV_UPDATE_SHELL = "uv tool update-shell"
 UNINSTALL_PPRL = f"uv tool uninstall {DISTRIBUTION}"
 UV_COMMANDS = (UV_VERSION, UV_UPDATE_SHELL, UNINSTALL_PPRL)
-# How every guide installs pprl: the project's release, from PyPI. uv picks
-# the one wheel that PyPI holds for the release, and
-# refuses it on a computer that its platform tags leave out.
-# PyPI never replaces a file it holds, so the release names one wheel.
+# This installs the project's release from PyPI. PyPI holds one wheel for each release,
+# and never replaces a file, so the release names one wheel. uv refuses the wheel on a
+# computer that its platform tags leave out.
 INSTALL = "uv tool install --compile-bytecode {requirement}"
-# How a guide shows when it was generated: local time, then its offset from UTC.
 GENERATED_FORMAT = "%Y-%m-%d %H:%M:%S"
-# The characters that have a meaning in Typst's markup. Text from elsewhere
-# has each escaped with a backslash.
+# The characters that have a meaning in Typst's markup.
 _MARKUP = re.compile(r"""([\\#$*_`<>@\[\]~=+/"'-])""")
-# The text that differs by the project's output, as the values of a guide's
-# placeholders: what a site exports as its patient file, and when the copy is
-# deleted, in the guide step that ``step`` names, and what the coordinator
-# waits for at the end.
+# The values of a guide's placeholders that differ by the project's output.
 _BY_OUTPUT = {
     MERGED_DATASET: {
         "patients_exported": "your patients, from the same records as your tables,",
@@ -129,9 +108,6 @@ _FIELD_FORMATS = {
 def guide_path(person: Person) -> str:
     """Return where ``pprl invite`` writes a participant's guide.
 
-    In the coordinator's workspace, every guide goes in the outbox folder of
-    its reader, to be sent, except the coordinator's own.
-
     >>> guide_path(Person("Ana Example", "ana@example.org", site="site_a"))
     'outbox/site_a/site_a.guide.pdf'
     >>> guide_path(Person("Jo Example", "jo@example.org", (Role.COORDINATOR,)))
@@ -156,17 +132,16 @@ def _e(value: object) -> str:
 
 
 def code(text: str, kind: str | None = None) -> str:
-    """Format text as code: a file or folder, or a column or value.
+    """Format text as code. ``kind`` is "file" for a file or folder, or None.
 
-    ``kind`` is "file" or None. The guides' tests check every file marked
-    this way against the code. The call ends with a semicolon, which Typst
-    takes as its end, so that a semicolon after it in the text still shows.
+    The tests check every file that is marked this way. The semicolon ends the call, so
+    that a semicolon after it in the text still shows.
     """
     return f"#{kind or 'code'}({literal(text)});"
 
 
 def _listed(items: Iterable[str]) -> str:
-    """Join items, which the caller has formatted, into a phrase: a, b and c."""
+    """Join items that are already formatted into a phrase: a, b and c."""
     listed = list(items)
     if not listed:  # Never: guides are made only from checked projects.
         raise AssertionError
@@ -179,7 +154,7 @@ def _listed(items: Iterable[str]) -> str:
 
 
 def _wrapped(value: str) -> str:
-    r"""Escape text from project.yml, such as a name, letting it wrap across lines.
+    r"""Escape text from project.yml, and let a long word wrap across lines.
 
     >>> print(_wrapped("Jo_Example"))
     #wrapping[Jo\_Example]
@@ -194,7 +169,7 @@ def _person(person: Person) -> str:
 
 
 def _cells(*cells: str) -> str:
-    """Write one row of a Typst table, from cells already formatted."""
+    """Write one row of a Typst table, from cells that are already formatted."""
     return "  " + " ".join(f"[{c}]," for c in cells)
 
 
@@ -241,11 +216,7 @@ def _site_tables(tables: dict) -> str:
 
 
 def guide_steps(steps: Protocol, person: str) -> dict[str, tuple[int, ...]]:
-    """Return the steps of ``person``'s guide, in order, with those each covers.
-
-    A guide letters its steps from A, and gives each the numbers of the
-    project's steps that it covers. A template refers to a step only as
-    $step_<name>, which is the step's letter.
+    """Return the steps of ``person``'s guide, with the project's steps in each.
 
     >>> from pprl_kit._process import MERGED_DATASET, separate_roles
     >>> separate = protocol(MERGED_DATASET, separate_roles(["site_a", "site_b"]))
@@ -260,7 +231,7 @@ def guide_steps(steps: Protocol, person: str) -> dict[str, tuple[int, ...]]:
 
 
 def pprl_steps(numbers: Iterable[int]) -> str:
-    """Name the process steps that a guide step holds, as its heading shows them.
+    """Name the project's steps that a guide step covers, as its heading shows them.
 
     >>> pprl_steps([4]), pprl_steps([4, 5]), pprl_steps([24, 25, 26])
     ('(PPRL step 4)', '(PPRL steps 4 and 5)', '(PPRL steps 24 to 26)')
@@ -278,7 +249,8 @@ def pprl_steps(numbers: Iterable[int]) -> str:
 def step_letters(steps: Protocol, person: str) -> dict[str, str]:
     """Return the letter of each step of ``person``'s guide, from A.
 
-    A guide has at most one step for each letter of the alphabet.
+    A template refers to a step only as $step_<name>, which is this letter. A guide has
+    at most 26 steps.
 
     >>> from pprl_kit._process import MERGED_DATASET, separate_roles
     >>> separate = protocol(MERGED_DATASET, separate_roles(["site_a", "site_b"]))
@@ -298,12 +270,7 @@ def _values(
     steps: Protocol,
     generated: datetime,
 ) -> dict:
-    """Return every placeholder value a template may use, escaped or as Typst.
-
-    The values are those of every role that ``person`` holds. A command is a
-    Typst string, which the template shows on a line of its own or in a
-    sentence.
-    """
+    """Return the value of every placeholder in ``person``'s templates, as Typst."""
     requirement = f"{DISTRIBUTION}=={release}"
     people = read_people(project)
     contacts = {p.owner: p for p in people}
@@ -316,10 +283,8 @@ def _values(
             f"{generated:{GENERATED_FORMAT}} {_wording.utc_offset(generated)}"
         ),
         "reader": _wrapped(person.name),
-        # The coordinator, whom every role writes to with questions
         "contact_name": _wrapped(contact.name),
         "contact": _person(contact),
-        # Whom each role sends files to
         **{
             f"contact_{r}": _person(contacts[steps.holder(r)])
             for r in HELD_ROLES
@@ -373,10 +338,9 @@ def _values(
 
 
 def _output_values(output: str, held: Iterable[Role], values: dict) -> dict:
-    """Return the values whose text differs by ``output``, for a guide's reader.
+    """Return the values that differ by ``output``, for a reader who holds ``held``.
 
-    The reader holds the roles ``held``, and ``values`` are their guide's
-    others, which give each of its steps' letters.
+    ``values`` has the letters of the guide's steps.
     """
     text = _BY_OUTPUT[output]
     found = {"confirmation": text["confirmation"]}
@@ -392,14 +356,14 @@ def _output_values(output: str, held: Iterable[Role], values: dict) -> dict:
 
 
 def _fragment(name: str, values: dict) -> str:
-    """Render the template ``name``, which is part of a guide, with ``values``."""
+    """Render the template ``name``, a part of a guide, with ``values``."""
     return Template(read_text(TEMPLATES / name)).substitute(values).rstrip("\n")
 
 
 def _parts(person: Person, values: dict) -> dict[str, str]:
-    """Render the text placed within ``person``'s guide, keyed as part_<name>.
+    """Render each of PARTS for ``person``, by its placeholder's name.
 
-    A part that PARTS leaves out of their guide is empty.
+    A part that is not for them is empty.
     """
     held = person.held
     return {
@@ -411,10 +375,7 @@ def _parts(person: Person, values: dict) -> dict[str, str]:
 
 
 def _step_texts(steps: Protocol, person: str, values: dict) -> list[str]:
-    """Render each step of ``person``'s guide, in order.
-
-    Its heading shows its letter, then the project's steps that it covers.
-    """
+    """Render each step of ``person``'s guide, in order."""
     letters = step_letters(steps, person)
     return [
         _fragment(
@@ -430,18 +391,11 @@ def _step_texts(steps: Protocol, person: str, values: dict) -> list[str]:
 
 
 def _file_values(role: str, person: Person, sites: list[str]) -> dict:
-    """List the files of one of ``person``'s roles, keyed as FILES keys them.
+    """List the files of one of ``person``'s roles, by the name of their placeholder.
 
-    - A file the role reads or writes is listed by its name.
-    - A file the role uploads is listed by where it is written, under the
-      key with ``_out`` added: in the outbox, unless it is for another of
-      the person's roles. An agent's file with a copy for each site it is
-      sent to is listed as each copy together with its site.
-    - A file the role downloads is listed by its name, or as a list of each
-      site's copy together with its site, under the key with ``_received``
-      added.
-
-    ``sites`` are the project's sites, in order.
+    The placeholder is the file's key in FILES. For a file that the role sends, the key
+    ends in ``_out``, and the value is where pprl writes the file. For a file that
+    arrives from each site, the key ends in ``_received``.
     """
     files = ROLE_FILES[Role(role)]
     site = person.site
@@ -470,7 +424,7 @@ def _file_values(role: str, person: Person, sites: list[str]) -> dict:
 def _sends(key: str, sites: list[str], contacts: dict[str, Person]) -> str:
     """List whom an agent's guide sends each of ``sites``' copies of FILES[key] to.
 
-    A table of sends names each file alone, without the outbox folder it is in.
+    The table names each file without its outbox folder.
     """
     return "\n".join(
         _cells(
@@ -483,13 +437,12 @@ def _sends(key: str, sites: list[str], contacts: dict[str, Person]) -> str:
 
 
 def _coordinator_values(steps: Protocol, contacts: dict[str, Person]) -> dict:
-    """List which files the coordinator's guide sends to whom, by name alone."""
+    """List whom the coordinator's guide sends each file to, by name alone."""
 
     def sends(step: str, *names: Callable[[str], str]) -> str:
-        """Give each receiver in ``step`` a row, with the files that ``names`` name.
+        """Give each receiver in ``step`` a row, with their files.
 
-        A row labels its receiver as the diagram labels their lane. Each of
-        ``names`` names a file from its receiver's name, for their own files.
+        Each of ``names`` turns a receiver's name into a file name.
         """
         rows = []
         for person in steps.receivers(step):
@@ -511,10 +464,7 @@ def _coordinator_values(steps: Protocol, contacts: dict[str, Person]) -> dict:
 
 
 def render(project: dict, release: str, person: Person, *, generated: datetime) -> str:
-    """Render the guide of ``person``, one of `people`, as a complete Typst document.
-
-    ``generated`` is when ``pprl invite`` ran, which the guide shows.
-    """
+    """Render the guide of ``person``, one of `people`, as a complete Typst document."""
     steps = protocol(project["output"], project_roles(read_people(project)))
     values = _values(project, release, person, steps=steps, generated=generated)
     values |= _parts(person, values)
@@ -529,11 +479,9 @@ def render(project: dict, release: str, person: Person, *, generated: datetime) 
 
 
 def guides(project: dict, release: str, generated: datetime) -> dict:
-    """Return each participant's guide as a Typst document, keyed by its path.
+    """Return each participant's guide as a Typst document, by its path.
 
-    The path is the one in the coordinator's workspace. The guides are in the
-    order of the invitations, then the coordinator's. Every guide shows the
-    same time, ``generated``.
+    The path is the one in the coordinator's workspace.
     """
     people = read_people(project)
     [coordinator] = [p for p in people if Role.COORDINATOR in p.held]

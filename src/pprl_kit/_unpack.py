@@ -1,20 +1,14 @@
 """Run ``pprl unpack``: unlock the merged dataset in the recipient's workspace.
 
-The merge agent sends the recipient a merged dataset file, locked to the
-recipient's public key and signed with the merge agent's signing key.
-unpack checks the signature with the merge agent's public signing key, from
-the recipient's bundle, then unlocks the file with the recipient's
-private key, and writes each table as a CSV file in a new folder.
+unpack checks that the merge agent signed the merged dataset file, unlocks it with the
+recipient's private key, and writes each table as a CSV file in a new folder.
 
-- unpack runs only in the recipient's workspace.
-- The merged file and the bundle must belong to this workspace's project
-  and bundle set, and the private key to its project.
-- A file that the merge agent did not sign, or that has changed since, is
-  refused before anything is unlocked.
+- A file that the merge agent did not sign, or that has changed since, is refused before
+  anything is unlocked.
 - If any check fails, or the file does not unlock whole, nothing is written.
-- Once every table is written, unpack deletes the merged dataset file,
-  which nothing else can use. For a recipient who is also the merge agent,
-  it deletes the sites' tables files that the merged file was made from too.
+- Once every table is written, unpack deletes the merged dataset file, which nothing
+  else can use. If the recipient is also the merge agent, it also deletes the sites'
+  tables files that the merged file was made from.
 """
 
 from typing import TYPE_CHECKING
@@ -52,30 +46,28 @@ def unpack(
     Parameters
     ----------
     merged : str
-        Filename of the merged dataset file the merge agent sent. unpack
-        deletes it once the folder is written.
+        Filename of the merged dataset file.
     bundle : str
-        Filename of the recipient's bundle, which holds the merge agent's
-        public signing key.
+        Filename of the recipient's bundle, which holds the merge agent's public signing
+        key.
     private_key : str
-        Filename of the recipient's private key file, which unlocks it.
+        Filename of the recipient's private key file, which unlocks the merged dataset.
     output : str
-        Name of the new folder to write each table to, as <table>.csv.
+        Name of the new folder, with one CSV file for each table.
     tables : callable, optional
-        For a recipient who merged the sites' tables, the name of a site's
-        tables file, given the site. unpack deletes each one that the merged
-        file was made from, once the folder is written.
+        For a recipient who is also the merge agent: gives the name of a site's tables
+        file.
     role : str
         The role of the workspace's bundle, which must be the recipient.
     provenance : dict
-        The ``project`` and ``bundle_set`` that every file must belong to.
+        The ``project`` and ``bundle_set`` of the files.
     folder : Path or str
-        The workspace, which holds every file named here.
+        The workspace. It holds every file named here.
 
     Returns
     -------
     int
-        0 on success, 1 on validation failure.
+        0 on success, 1 on failure.
     """
     ctx = ValidationContext()
     if role != Role.RECIPIENT:
@@ -109,14 +101,12 @@ def unpack(
     )
     rows = None
     if not ctx.has_failures:
-        # These are None only after a failure.
         merged_file, private_file = present(merged_file), present(private_file)
         key_file, out_path = present(key_file), present(out_path)
         with ctx.attempt(Label.MERGED_FILE, PprlFileError):
             rows = _locking.unlock_merged(merged_file, private_file, key_file, out_path)
     if ctx.conclude():
         return 1
-    # These are None only after a failure, which conclude has reported.
     rows, out_path = present(rows), present(out_path)
     finish_progress()
     fact("tables", rows)

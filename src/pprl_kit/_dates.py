@@ -1,9 +1,5 @@
 """Keep every check that pprl makes on a date in one place.
 
-A date must be a real date written yyyy-mm-dd, with no time. This holds for
-the dates that a project hashes, and for those that merge's ``latest``
-and ``earliest`` rules compare.
-
 This module imports nothing from pprl, so any module can use it.
 """
 
@@ -12,7 +8,7 @@ from datetime import date
 
 import pandas as pd
 
-# A regular expression for a date written yyyy-mm-dd.
+# A regular expression for the form yyyy-mm-dd.
 DATE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 
 
@@ -34,8 +30,8 @@ def is_date(value: object) -> bool:
 def are_dates(values: pd.Series) -> pd.Series:
     """Tell which values are dates, as ``is_date`` does.
 
-    A column has far fewer distinct dates than rows, so each distinct value
-    is checked once.
+    A column has far fewer distinct dates than rows, so check each distinct value
+    once.
 
     >>> are_dates(pd.Series(["2024-03-01", "2024-03-01 09:30", None])).tolist()
     [True, False, False]
@@ -44,8 +40,5 @@ def are_dates(values: pd.Series) -> pd.Series:
 
 
 def as_dates(values: pd.Series) -> pd.Series:
-    """Convert dates to pandas timestamps, and missing values to NaT.
-
-    Every other value must be a date (see ``are_dates``).
-    """
+    """Convert dates to pandas timestamps, and missing values to NaT."""
     return pd.to_datetime(values, format="%Y-%m-%d")

@@ -1,9 +1,7 @@
 """Define the OMOP CDM v5.4 tables, and how a scenario's YAML names them.
 
-Tables and columns are read from the CDM's field-level CSV file, which
-ships with this package.
-
-A scenario's YAML names tables and columns by two rules:
+The tables and columns come from the CDM's own field-level CSV file. The YAML names them
+by two rules:
 
 - A table ending in ``_occurrence`` or ``_exposure`` is written without that
   ending (``condition``, ``drug``, ``procedure``, ``device``, ``visit``).
@@ -37,11 +35,11 @@ CDM_SPEC_PATH = (
     / "OMOP_CDMv5.4_Field_Level.csv"
 )
 
-# Tables in the CDM's field-level file that synth does not write.
+# The CDM's tables that synth does not write.
 EXCLUDED_TABLES = ("cohort", "cohort_definition")
 
-# One row of an OMOP table, mapping column name to value. A column set to
-# None is present but empty. A column that is absent has not been set yet.
+# A row of an OMOP table, by column name. A column that is None is empty. A column that
+# is missing is not set yet.
 OmopRow = dict
 
 
@@ -59,7 +57,7 @@ class OmopColumn:
 
 @dataclass(frozen=True)
 class OmopTable:
-    """An OMOP CDM table: its name, its name in a scenario's YAML, and its columns."""
+    """An OMOP CDM table, and its name in a scenario's YAML."""
 
     name: str
     yaml_name: str
@@ -74,7 +72,7 @@ class OmopTable:
         return next(column for column in self.columns if column.name == name)
 
     def column_for_yaml_name(self, key: str) -> OmopColumn | None:
-        """Find the column a scenario's YAML key names in this table, or None."""
+        """Find the table's column that a YAML key names, or return None."""
         return next((c for c in self.columns if c.yaml_name == key), None)
 
     @property
@@ -84,12 +82,12 @@ class OmopTable:
 
     @property
     def start_date_column(self) -> str | None:
-        """Return the start date column, which is the table's first date column."""
+        """Return the name of the table's first date column, or None."""
         return next((c.name for c in self.columns if c.type is date), None)
 
     @property
     def is_person_level(self) -> bool:
-        """Tell whether rows are about one person. Other tables are shared."""
+        """Tell whether each row is about one person. Other tables are shared."""
         return self.has_column("person_id")
 
     @property
@@ -99,11 +97,9 @@ class OmopTable:
 
     @property
     def name_column(self) -> str | None:
-        """Return the column that other rows use to refer to this table's rows by name.
+        """Return the column whose value names a row, for other rows to refer to.
 
-        This is ``concept_name`` for concepts. For other tables it is the
-        table's ``*_source_value`` (as for locations and care sites). Return
-        None if rows of the table can't be referred to by name.
+        Return None if the table's rows have no names.
         """
         if self.name == "concept":
             return "concept_name"
@@ -112,15 +108,12 @@ class OmopTable:
 
 
 def yaml_table_name(table_name: str) -> str:
-    """Return the name that a scenario's YAML gives a table.
-
-    That is the CDM name without _occurrence or _exposure.
-    """
+    """Return a table's name in a scenario's YAML."""
     return re.sub(r"_(occurrence|exposure)$", "", table_name)
 
 
 def yaml_column_name(table_name: str, column_name: str) -> str:
-    """Return the name a scenario's YAML gives a column, without the table's name.
+    """Return a column's name in a scenario's YAML.
 
     >>> yaml_column_name("visit_occurrence", "visit_start_date")
     'start_date'
@@ -157,10 +150,7 @@ def _boolean(cdm_value: str) -> bool:
 
 
 def _foreign_table(cdm_value: str) -> str:
-    """Return the table that a foreign key refers to, in lower case.
-
-    Return an empty string if the value is NA.
-    """
+    """Return the table that a foreign key refers to, or "" if the value is NA."""
     return "" if cdm_value == "NA" else cdm_value.lower()
 
 
@@ -201,12 +191,12 @@ def omop_table(name: str) -> OmopTable:
 
 
 def table_for_yaml_name(key: str) -> OmopTable | None:
-    """Find the table that a scenario's YAML key names, or return None."""
+    """Find the table that a YAML key names, or return None."""
     return next((table for table in OMOP_TABLES if table.yaml_name == key), None)
 
 
 def known_table(key: str) -> OmopTable:
-    """Return the table that a scenario's YAML key names. The key must be checked."""
+    """Return the table that a YAML key names. The key is already checked."""
     table = table_for_yaml_name(key)
     if table is None:
         raise AssertionError(key)
@@ -214,10 +204,7 @@ def known_table(key: str) -> OmopTable:
 
 
 def table_with_cdm_name(key: str) -> OmopTable | None:
-    """Find the table whose full CDM name is ``key``, or return None.
-
-    This is used to suggest the YAML name.
-    """
+    """Find the table whose full CDM name is ``key``, or return None."""
     return _TABLES_BY_NAME.get(key)
 
 

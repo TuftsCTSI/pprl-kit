@@ -1,19 +1,17 @@
 """Test hashing and linkage against the answers of clkhash and anonlink.
 
-pprl's hashing and grouping are adapted from clkhash and anonlink (see
-src/pprl_kit/derived/data61), and its Dice coefficient is its own. The answers in
-tests/expected/known_answers were made with clkhash 0.18.3+tufts.3 and
-anonlink 0.16.0+tufts.4, so that pprl gives the same hashes and the same
-links as those libraries, bit for bit:
+pprl's hashing and grouping are adapted from clkhash and anonlink. Its Dice coefficient
+is its own. It must give the same hashes and the same links as those libraries, bit for
+bit. The answers in tests/expected/known_answers were made with clkhash 0.18.3+tufts.3
+and anonlink 0.16.0+tufts.4:
 
-- clkhash.json: records, and their hashes under several settings. Besides
-  names, the records hold artificial values: one repeated bigram,
-  repeated words, more bigrams than bits, characters outside ASCII and
-  outside the Basic Multilingual Plane, spaces, and single characters.
-- anonlink.json: three files of hashes; for each of several thresholds, the
-  candidate pairs between them, in order, and the groups the probabilistic
-  greedy solver makes of them; and each record's best score at each other
-  file.
+- clkhash.json has records, and their hashes under several settings. Besides names, the
+  records have artificial values: one repeated bigram, repeated words, more bigrams than
+  bits, characters outside ASCII and outside the Basic Multilingual Plane, spaces, and
+  single characters.
+- anonlink.json has three files of hashes. For each of several thresholds, it has the
+  candidate pairs between them, in order, and the groups that the probabilistic greedy
+  solver makes of them. It also has each record's best score at each other file.
 """
 
 import json
@@ -36,13 +34,13 @@ CLKHASH = json.loads((ANSWERS / "clkhash.json").read_text("utf-8"))
 ANONLINK = json.loads((ANSWERS / "anonlink.json").read_text("utf-8"))
 HASHES = [[hash_from_text(h) for h in file] for file in ANONLINK["hashes"]]
 SIZES = [len(file) for file in HASHES]
-# Tiles of the default size, and tiles so small that every file takes many of
-# them, which skips more of them.
+# Tiles of the default size, and tiles so small that every file takes many of them,
+# which skips more of them.
 TILES = {"default tiles": {}, "small tiles": {"_TILE_ROWS": 3, "_TILE_WORDS": 20}}
 
 
-# Every case is hashed in this process. The cases with a record salt, which
-# hashes the records out of order, are also hashed by two worker processes.
+# Every case is hashed in this process. The cases with a record salt, which hashes the
+# records out of order, are also hashed by two worker processes.
 HASH_RUNS = [
     pytest.param(workers, case, id=f"{workers}-{case}")
     for case, answer in CLKHASH["cases"].items()
@@ -52,15 +50,15 @@ HASH_RUNS = [
 
 @pytest.mark.parametrize(("workers", "case"), HASH_RUNS)
 def test_hashes(workers: int, case: str) -> None:
-    """Records hash to clkhash's hashes, with and without folds and salts.
+    """Records have clkhash's hashes, with and without folds and salts.
 
-    Hashed in worker processes, each record's hash is still in its place.
+    If worker processes hash them, each record's hash is still in its place.
     """
-    # The answers give each field a weight, the length of the folded hash, and
-    # the positions that all fields write as a multiple of that length
-    # (fill_ratio). A field's share is its weight over all weights. The record
-    # is hashed into 2 ** xor_folds times the length, and fill is the share of
-    # those bits that the positions set.
+    # The answers give each field a weight, the length of the folded hash, and the
+    # positions that all fields write as a multiple of that length (fill_ratio). A
+    # field's share is its weight over all weights. The record is hashed into 2 **
+    # xor_folds times the length, and fill is the share of those bits that the positions
+    # set.
     weights = {
         name: spec["weight"] if isinstance(spec, dict) else spec
         for name, spec in CLKHASH["fields"].items()
@@ -100,10 +98,9 @@ def test_hashes(workers: int, case: str) -> None:
 def test_candidate_pairs_and_groups(
     run: dict, tiles: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Link finds anonlink's candidate pairs, in its order, and groups them alike.
+    """Link finds anonlink's candidate pairs, in its order, and the same groups.
 
-    The pairs include ties, empty hashes, and chains of records across three
-    files.
+    The pairs include ties, empty hashes, and chains of records across three files.
     """
     for name, value in TILES[tiles].items():
         monkeypatch.setattr(_encoding, name, value)

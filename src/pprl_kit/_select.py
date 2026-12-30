@@ -1,38 +1,20 @@
 """Keep the rows of a site's tables that are in the study, for ``pprl hash``.
 
-The site participant exports each table the project merges into the
-workspace's ``tables/`` folder, keyed by the site's own id. pprl hash first
-selects: it keeps only the rows that the project's rules keep. The patients
-of those rows are the study's, and only they are hashed. The kept rows stay
-in the workspace, in the file that pprl pack reads.
+pprl hash first keeps only the rows that the project's rules keep. The patients of those
+rows are the study's, and only they are hashed.
 
-* If a table is missing, is not a well-formed table, or lacks an expected
-  column, nothing is written.
-* Any other column is ignored, so that a site's export can gain one. Its
-  name is shown, and none of its values is written.
-* Every row's id must be written without blanks or spaces around it. Ids
-  are compared exactly as they are written, here and in the patient file,
-  so none is ever repaired. The message names the row numbers.
-* Two kept rows may not share a primary key, and a kept row must have what
-  merge will need (see _rules.requirements): a value in every primary key
-  column, and a number, a date or a listed value where merge compares them.
-  Merge would otherwise find this only after the sites have hashed, linked
-  and sent their tables. The messages name the row numbers.
-* At least one table must have a row to keep.
-* One problem hides no other. Every row that can be read is checked, in
-  every table with the expected columns, even if the table has another
-  problem. The rows that can't be read can only make found_in keep fewer
-  rows, so each problem reported is real. A table is skipped only if it, or
-  a table its rules look in, can't be read or lacks a column.
-* Each table's rules are applied in order, and the summary says how many
-  rows each rule left out. Rows that are left out are not written anywhere.
+- Ids are compared exactly as they are written, here and in the patient file.
+- Each kept row must have what merge needs. If not, merge would find the problem only
+  after the sites have hashed, linked and sent their tables.
+- Any other column is ignored, so that a site's export can gain one.
+- One problem hides no other. Every row that can be read is checked, even if its table
+  has another problem. The rows that cannot be read can only make found_in keep fewer
+  rows, so each problem reported is real.
+- The rows that are left out are not written anywhere that can be read.
 
-A table can be far larger than memory (tens of millions of rows), so no
-whole table is ever held in memory. Each table is read in chunks, checked,
-and written into encrypted buckets on disk, inside the workspace. Each
-bucket holds the same subset of patients in every table. The rules are then
-applied one bucket at a time, starting with the tables that other rules
-look in, and the kept rows are written to buckets of their own.
+A table can be far larger than memory, so it is read in chunks, and written into
+encrypted buckets on disk. Each bucket holds the same patients in every table. The rules
+are then applied one bucket at a time, and the kept rows go into buckets of their own.
 """
 
 import math
@@ -82,11 +64,10 @@ if TYPE_CHECKING:
     from ._rules import Requirement
     from ._working import WorkingFile, WorkingFiles
 
-# A bucket holds the rows from about this many bytes of the largest table's
-# export. That is roughly a million rows, or a few hundred MB once read.
+# How much of the largest table's export goes in a bucket. This is about a million rows,
+# or a few hundred MB once read.
 BUCKET_BYTES = 64 * 1024**2
-# Matches a byte that could not be read as UTF-8, as csv_chunks writes it. A
-# value that holds one can't be compared with a list.
+# Matches a byte that could not be read as UTF-8, as csv_chunks writes it.
 _ESCAPE = r"\\x[0-9a-f]{2}"
 
 
@@ -94,10 +75,9 @@ _ESCAPE = r"\\x[0-9a-f]{2}"
 class Selection:
     """The rows kept from each of a site's tables, and the study's patients.
 
-    ``tables`` holds every table that could be read, by name. ``cohort``
-    holds the site ids of the patients of the kept rows. ``complete`` tells
-    whether every table was read and its rules applied, so that what each
-    rule left out is known.
+    ``tables`` holds every table that could be read. ``cohort`` holds the site ids of
+    the patients of the kept rows. ``complete`` says whether every table was read and
+    its rules applied.
     """
 
     tables: dict[str, _Table]
@@ -116,21 +96,16 @@ def select(
 ) -> Selection | None:
     """Check a site's tables, and keep the rows that the project's rules keep.
 
-    ``tables`` gives each table's columns, primary key and rules, from the
-    bundle. ``id_column`` is the site's id column, or None if it is not
-    usable. ``exports`` is the folder of the tables, each <table>.csv, in
-    ``folder``. The rows are held in buckets in ``working``.
-
-    Record every problem in ``ctx``. Return the Selection, or None if the
-    settings can't be used, and so nothing could be read.
+    ``tables`` gives each table's settings, from the bundle. ``exports`` is the folder
+    of the tables in ``folder``. Return None if the settings cannot be used, and so
+    nothing could be read.
     """
     if not check_site_tables(ctx, tables, id_column) or id_column is None:
         return None
-    # check_site_tables has found these usable.
     tables = present(tables)
-    size = sum(_export_sizes(tables, exports, folder))
-    add_work(size)
-    count = _bucket_count(tables, exports, folder)
+    sizes = _export_sizes(tables, exports, folder)
+    add_work(sum(sizes))
+    count = _bucket_count(sizes)
     exported = {}
     for name, settings in tables.items():
         table = _read_table(
@@ -168,10 +143,10 @@ def _selected(
     id_column: str,
     count: int,
 ) -> tuple[set[str], set[str]]:
-    """Apply every table's rules in order and check its kept rows.
+    """Apply every table's rules in order, and check its kept rows.
 
-    Skip a table that is not in ``exported``, and any whose rules look in a
-    skipped table. Return the cohort, and the names of the tables selected.
+    Skip a table that is not in ``exported``, and any whose rules look in a skipped
+    table. Return the cohort, and the names of the tables that were not skipped.
     """
     cohort: set[str] = set()
     selected = []
@@ -201,7 +176,7 @@ def report(selection: Selection) -> None:
 
 
 def record(selection: Selection) -> None:
-    """Record what selecting counted in the run's data line (see _facts)."""
+    """Record in the run's data line what selecting counted."""
     fact(
         "select",
         {
@@ -217,11 +192,7 @@ def record(selection: Selection) -> None:
 
 
 def kept_rows(selection: Selection, working: WorkingFiles) -> dict[str, Spooled]:
-    """Return each table's kept rows, by name, ready to write as members of a file.
-
-    The rows are written to working files in ``working``, one bucket at a
-    time.
-    """
+    """Return each table's kept rows, ready to write as members of a file."""
     return {
         name: _spooled(table, working.new()) for name, table in selection.tables.items()
     }
@@ -236,16 +207,11 @@ def kept_count(selection: Selection) -> int:
 class _Table:
     """A table that has been read and checked, and then selected.
 
-    It holds:
-
-    - the export's path and the table's settings
-    - its rows in buckets on disk, each with its row number in the export
-    - the kept rows once selected, in buckets of their own
-    - the export's columns that the project does not use
-    - how many rows the export has, and how many each rule left out
-    - the rows that repeat a primary key
-    - what merge needs of the kept rows, each with the rows that lack it
-    - whether every row of the export could be read
+    - ``buckets`` holds its rows, each with its row number in the export.
+    - ``left_out`` counts the rows that each rule left out.
+    - ``repeated`` gives the kept rows that share a primary key.
+    - ``unmet`` gives each thing that merge needs, with the kept rows that lack it.
+    - ``all_read`` says whether every row of the export could be read.
     """
 
     path: Path
@@ -257,10 +223,10 @@ class _Table:
     left_out: list = field(default_factory=list)
     repeated: _wording.Some = field(default_factory=_wording.Some)
     unmet: list[tuple[Requirement, _wording.Some]] = field(default_factory=list)
-    whole: bool = True
+    all_read: bool = True
 
 
-def _export_sizes(tables: dict, exports: str, folder: Path | str) -> list:
+def _export_sizes(tables: dict, exports: str, folder: Path | str) -> list[int]:
     """Return the size in bytes of each table export that exists."""
     return [
         path.stat().st_size
@@ -269,21 +235,15 @@ def _export_sizes(tables: dict, exports: str, folder: Path | str) -> list:
     ]
 
 
-def _bucket_count(tables: dict, exports: str, folder: Path | str) -> int:
-    """Count the buckets that every table's rows go into.
-
-    There are enough buckets for the largest export to fit in BUCKET_BYTES
-    per bucket.
-    """
-    sizes = _export_sizes(tables, exports, folder)
+def _bucket_count(sizes: list[int]) -> int:
+    """Return how many buckets each table needs, from the sizes of the exports."""
     return max(1, math.ceil(max(sizes, default=0) / BUCKET_BYTES))
 
 
 def bucket_of(ids: pd.Series, count: int) -> np.ndarray:
-    """Find the bucket, out of ``count`` buckets, for each of ``ids``.
+    """Find the bucket for each of ``ids``, which are text.
 
-    ``ids`` is a Series of strings. Every row of a patient goes into the same
-    bucket, in every table.
+    Every row of a patient goes into the same bucket, in every table.
     """
     # pandas' type stubs leave pd.util untyped.
     hashes = pd.util.hash_array(ids.to_numpy(dtype=object))  # ty: ignore[call-non-callable]
@@ -301,14 +261,10 @@ def _read_table(
     count: int,
     working: WorkingFiles,
 ) -> _Table | None:
-    """Read a site's table ``name`` one chunk at a time, and return a _Table or None.
+    """Read a site's table ``name`` into buckets, one chunk at a time.
 
-    The table must have every expected column, and every id must be
-    written as badly_written requires. As rows are read, they are written
-    into buckets in ``working``, each with its row number.
-
-    Record every problem in ``ctx``. Return None only if the rows can't be
-    checked further: if the table can't be read, or lacks a column.
+    Return None only if the rows cannot be checked further, because the table cannot be
+    read or lacks a column.
     """
     label = Label.TABLE(table=name)
     path = Path(folder) / exports / f"{name}.csv"
@@ -363,7 +319,7 @@ def _read_table(
                 rows=bad_ids,
             ),
         )
-    table.whole = not attempt.failed
+    table.all_read = not attempt.failed
     return table if has_columns else None
 
 
@@ -372,10 +328,8 @@ def _select(
 ) -> None:
     """Apply the rules of the table ``name`` to its rows, one bucket at a time.
 
-    Every table that these rules look in must already be selected. Write the
-    kept rows to buckets of their own. Count what each rule left out, and note
-    the rows that repeat a primary key or lack what merge needs. Add the
-    kept rows' patients to ``cohort``.
+    Every table that these rules look in must already be selected. Add the patients of
+    the kept rows to ``cohort``.
     """
     table = exported[name]
     settings = table.settings
@@ -396,7 +350,8 @@ def _select(
         _note_rows(table.repeated, rows, repeats_key(settings, rows))
         for requirement, found in table.unmet:
             bad = requirement.bad(rows)
-            if requirement.listed and not table.whole:
+            if requirement.listed and not table.all_read:
+                # A value that could not be read cannot be compared with a list.
                 bad &= ~rows[requirement.column].str.contains(_ESCAPE)
             _note_rows(found, rows, bad)
         cohort.update(rows[id_column])
@@ -410,10 +365,7 @@ def _note_rows(found: _wording.Some, rows: pd.DataFrame, bad: pd.Series) -> None
 
 
 def _check_kept(ctx: ValidationContext, name: str, table: _Table) -> None:
-    """Check the rows select kept from a table.
-
-    Each must have a primary key of its own, and what merge needs of it.
-    """
+    """Report the kept rows that share a primary key, or lack what merge needs."""
     label = Label.TABLE_KEY(table=name)
     columns = _wording.listed(table.settings["primary_key"])
     if len(table.repeated):
@@ -435,9 +387,6 @@ def _check_kept(ctx: ValidationContext, name: str, table: _Table) -> None:
 
 
 def _spooled(table: _Table, file: WorkingFile) -> Spooled:
-    """Write a table's kept rows to ``file``, as a member of the file pack reads.
-
-    The rows are read from the table's buckets, one bucket at a time.
-    """
+    """Write a table's kept rows to ``file``, as a member of the prepared file."""
     rows = table.kept_buckets.spool(file.write, on_rows=advance)
     return _pprl_file.Spooled(file, rows, table.settings["columns"])

@@ -32,7 +32,7 @@ SITES = ["site_a", "site_b"]
 def _linked(
     linked: int, weak: int, records: tuple[int, int], sites: list[str]
 ) -> _report._Data:
-    """Make a report's data for two sites, of which ``linked`` patients are at both."""
+    """Make a report's data for two sites, with ``linked`` patients at both."""
     of_site = dict(zip(sites, records, strict=True))
     pair: SitePair = {
         "sites": sites,
@@ -86,10 +86,10 @@ def _sections(
 
 @pytest.mark.parametrize("sites", [SITES, ["report", "no_row"]])
 def test_exact_counts(sites: list[str]) -> None:
-    """Every count is exact, however small or close to its total.
+    """Every count is exact, however small it is, or close to its total.
 
-    The share and the warnings follow from them. This holds even for sites
-    whose names are words that the report uses itself.
+    The share and the warnings follow from the counts. This is so even for sites whose
+    names are words that the report uses itself.
     """
     small, large = sites
     sections = _sections(3, 2, (9, 3000), sites)
@@ -111,7 +111,7 @@ def test_none_linked() -> None:
 
 
 def test_check_is_not_hashing() -> None:
-    """A run of pprl hash that only checked the exports is not counted as hashing.
+    """A run of pprl hash that only checked the exports does not count as hashing.
 
     The report reads the site's hashing from its last run that hashed.
     """
@@ -127,10 +127,10 @@ def test_check_is_not_hashing() -> None:
 
 
 def test_participant_with_roles() -> None:
-    """A participant's one receipt gives the counts of every role they hold.
+    """A participant's one receipt gives the counts of every role that they have.
 
-    The report finds them under the participant, whose label names each
-    role as the diagram does.
+    The report finds them under the participant, whose label names each role as the
+    diagram does.
     """
     entries = [p for p in people(SITES) if p.get("role") != "recipient"]
     [merge_agent] = [p for p in entries if p.get("role") == "merge"]
@@ -158,9 +158,9 @@ def test_participant_with_roles() -> None:
 
 
 def _logged(command: str, exit_code: int = 0, build: dict | None = None) -> str:
-    """Return the record of one of site_a's runs, by ``build`` if it is given.
+    """Return the record of one of site_a's runs.
 
-    ``build`` holds the release, the code or the packages of another build.
+    ``build`` has the release, the code or the packages of another build.
     """
     run = Recorded({"participant": "site_a", "command": command})
     text = record("site_a", f"pprl {command}", run, [], exit_code)
@@ -179,10 +179,34 @@ def _with_facts(logged: str, facts: dict) -> str:
 
 
 def _received(folder: Path, *runs: str) -> _report._Received:
-    """Read site_a's receipt, which holds ``runs``, as pprl report does."""
+    """Read site_a's receipt, with ``runs`` in it, as pprl report does."""
     write_text(folder / "site_a.receipt.txt", "".join(runs))
     saved = _report._Saved(None, {})
     return _report._receipts(folder, ["site_a"], saved, TEST_PROJECT)
+
+
+@pytest.mark.parametrize(
+    "differs",
+    [
+        {},
+        {"project": "another project"},
+        {"bundle_set": "another set"},
+        {"participant": "site_b"},
+    ],
+    ids=["none", "project", "bundle set", "participant"],
+)
+def test_other_project(tmp_path: Path, differs: dict[str, str]) -> None:
+    """A receipt is set aside if it names another project, bundle set or participant."""
+    saved = _report._Saved("this set", {})
+    facts = {"project": TEST_PROJECT, "bundle_set": saved.bundle_set} | differs
+    text = _with_facts(_logged("destroy"), facts)
+    write_text(tmp_path / "site_a.receipt.txt", text)
+    received = _report._receipts(tmp_path, ["site_a"], saved, TEST_PROJECT)
+    assert (list(received.used), received.unused) == (
+        ([], [REPORT_UNUSED["other project"](owner="site_a")])
+        if differs
+        else (["site_a"], [])
+    )
 
 
 @pytest.mark.parametrize("build", [{"release": "0.0.1"}, {"code": OTHER_CODE}])
@@ -200,8 +224,8 @@ def test_other_build(tmp_path: Path, build: dict[str, str]) -> None:
 def test_other_packages(tmp_path: Path) -> None:
     """A receipt from a build with other package versions is set aside.
 
-    The report names each package that differs once, with both versions, but
-    shows nothing that isn't a package's name or version.
+    The report names each package that differs once, with both versions. It shows
+    nothing that is not a package's name or version.
     """
     ran = _logged("hash", build={"packages": OTHER_PACKAGES})
     received = _received(tmp_path, ran, ran, _logged("destroy"))
@@ -218,7 +242,7 @@ def test_other_packages(tmp_path: Path) -> None:
 
 
 def test_other_build_refused(tmp_path: Path) -> None:
-    """A run that another build refused does not set the receipt aside.
+    """If another build refused to run, the receipt is not set aside.
 
     The participant then installed the right build, which did the work.
     """
@@ -253,7 +277,7 @@ def test_other_build_refused(tmp_path: Path) -> None:
 def test_impossible_times(tmp_path: Path, damaged: dict, took: str) -> None:
     """A time that cannot be right is left blank, and the receipt is still used.
 
-    The times of an earlier run are not shown in its place.
+    The report does not show an earlier run's times in its place.
     """
 
     def timeline(*runs: str) -> str:

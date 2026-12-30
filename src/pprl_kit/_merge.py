@@ -1,42 +1,33 @@
 """Run ``pprl merge``: combine linked records from several sites, one row per person.
 
-``merge`` checks the config and every site's tables, then merges each
-table. Each row carries the person key that pprl pack gave it, and rows
-with the same person key, at any site, belong to the same person. Every
-site's tables must have been packed with linkage files from the same run
-of pprl link. Each site's tables file is locked to the merge agent's
-public key. merge unlocks it with the merge agent's private key, and
-decrypts its tables in memory, a chunk at a time, each time it reads them:
-once to check them, and once to merge them. What it writes to disk as it
-works is encrypted too. merge writes
-the merged tables into one merged dataset file for the recipient, locked
-to the recipient's public key, which is in the merge agent's bundle, and
-signed with the merge agent's signing key.
-A merge agent who is also the link agent held the sites' hashes, and must
-not hold them with the sites' tables. pprl link deleted the hash files and
-the link agent's private key, and merge stops if any of them is still in
-the workspace.
-When several sites' records belong to the same person, strategies resolve
-the conflicts. A column's ``prefer`` lists strategies in order, each
-comparing a column it names. A tie under one strategy goes to the next,
-and a tie under every one, or an empty ``prefer``, to the first site. A
-column with ``same_row_as`` follows another, its lead: it takes its values
-from the same rows.
-Partitioned tables apply different rules for each partition value. The
-rules are read, and their strategies defined, in _merge_rules, and checked
-in _merge_checks.
+Rows with the same person key, at any site, belong to the same person. This is so only
+if every site packed its tables with linkage files from the same run of pprl link, so
+merge checks that first.
+
+If several sites' records belong to the same person, each column's rule chooses which
+value to keep. The strategies in ``prefer`` are tried in order. A tie under one goes to
+the next, and a tie under every one goes to the first site.
+
+- Each site's tables are locked to the merge agent's public key. merge decrypts them in
+  memory, one chunk at a time. What it writes to disk as it works is encrypted too.
+- The merged dataset file is locked to the recipient's public key, and signed with the
+  merge agent's signing key.
+- Each person gets a new random id in place of the person key.
+- A merge agent who is also the link agent must not hold the sites' hashes with the
+  sites' tables. So merge stops if a hash file or the link agent's private key is still
+  in the workspace.
 """
 
 import math
 import secrets
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 import pandas as pd
 
-from . import _locking, _pprl_file, _wording
+from . import _locking, _wording
 from . import _messages as msg
 from ._checks import ValidationContext
 from ._inputs import (
@@ -92,46 +83,35 @@ def merge(
     provenance: dict,
     folder: Path | str,
 ) -> int:
-    """Merge linked records from multiple sites into one dataset.
-
-    Unlock and read each site's packed tables. Resolve conflicts with the
-    declared strategies, and write the merged tables, one per table, into
-    the recipient's merged dataset file.
+    """Merge linked records from several sites into one dataset.
 
     Parameters
     ----------
     sites : list of str
-        The sites, in tie-breaking order. Each site's tables are in the pprl
-        file site_X.tables.pprl.
+        The sites. A tie goes to the first.
     id_column : str
-        The project's `patient_id`. The merged tables use this name for each
-        person's new id, which replaces the person key from the sites'
-        tables.
+        The project's `patient_id`. The merged tables use this name for each person's
+        new id.
     tables : dict
-        Per-table merge configuration (primary keys and column rules).
+        The primary key and column rules of each table.
     bundle : str
-        Filename of the merge agent's bundle, which holds
-        the recipient's public key.
+        Filename of the merge agent's bundle, which holds the recipient's public key.
     output : str
-        Filename of the recipient's merged dataset file,
-        locked to the recipient's public key.
+        Filename of the merged dataset file.
     private_key : str
-        Filename of the merge agent's private key file. It
-        unlocks every site's tables file, which pprl pack locks to the merge
-        agent's public key.
+        Filename of the merge agent's private key file, which unlocks the sites' tables.
     link_files : list of str, optional
-        For a merge agent who is also the link agent: the filenames of
-        every site's hash file and of the link agent's private key. merge
-        stops if any of them is there.
+        For a merge agent who is also the link agent: the filenames of every hash file
+        and of the link agent's private key. merge stops if any of them exists.
     provenance : dict
-        The ``project`` and ``bundle_set`` that every file must belong to.
+        The ``project`` and ``bundle_set`` of the files.
     folder : Path or str
-        The workspace, which holds every file named here.
+        The workspace. It holds every file named here.
 
     Returns
     -------
     int
-        0 on success, 1 on validation failure.
+        0 on success, 1 on failure.
     """
     inputs = _checked_inputs(
         sites,
@@ -148,14 +128,11 @@ def merge(
         return 1
     stoppable("merge", _rows_to_merge(inputs.unlocked, tables))
 
-    # Find every person: each person key is one.
     sources = _Sources(inputs.unlocked, id_column)
     people: set[str] = set()
     scanned = _scanned_tables(tables, sources, people)
     if scanned is None:
         return 1
-
-    # Give each person one new id, the same in every table.
     sources.person_ids = _merged_person_ids(people)
 
     info_log(msg.MERGE_SITE_ORDER(sites=_wording.listed(sites)))
@@ -187,13 +164,10 @@ def merge(
 
 @dataclass(frozen=True)
 class _Inputs:
-    """What merge works from, once every input has passed its checks.
+    """The checked inputs of merge, except the rows of the tables.
 
-    ``unlocked`` holds each site's tables file, unlocked, by site, in the
-    order of ``sites``. The rows of the tables themselves are not checked
-    yet (see _scanned_tables). The private key file and the opened bundle
-    are the merge agent's. The merged dataset file goes to ``out_path``.
-    ``sites`` and ``tables`` are as merge takes them.
+    ``unlocked`` holds each site's unlocked tables file, in the order of ``sites``.
+    ``merge_bundle`` is the opened bundle.
     """
 
     sites: list[str]
@@ -216,11 +190,7 @@ def _checked_inputs(
     provenance: dict,
     folder: Path | str,
 ) -> _Inputs | None:
-    """Check every input of merge but the tables' rows, and return them.
-
-    The arguments are as merge takes them. Return None if any check fails,
-    once every problem has been shown.
-    """
+    """Check every input of merge but the tables' rows. Return None if a check fails."""
     ctx = ValidationContext()
     check_sites(ctx, sites, msg.MERGE_SITES_NOT_LIST)
     id_ok = check_id_column(ctx, id_column)
@@ -252,7 +222,6 @@ def _checked_inputs(
         return None
     if list(unlocked) != sites:  # Never: a failure would have stopped the run.
         raise AssertionError
-    # Any of these is None only after a failure, which conclude has reported.
     return _Inputs(
         sites=sites,
         tables=tables,
@@ -266,7 +235,7 @@ def _checked_inputs(
 def _check_link_files_gone(
     ctx: ValidationContext, link_files: Sequence[str], folder: Path | str
 ) -> None:
-    """Check that none of ``link_files`` is in ``folder`` (see ``merge``)."""
+    """Check that none of ``link_files`` is in ``folder``."""
     if left := [name for name in link_files if (Path(folder) / name).exists()]:
         ctx.fail(
             Label.HASH_FILES, msg.MERGE_LINK_FILES_LEFT(names=_wording.listed(left))
@@ -279,13 +248,22 @@ def _site_files(
     folder: Path | str,
     provenance: dict,
 ) -> dict[str, PprlFile | None]:
-    """Read and check each site's packed tables, keyed by site.
-
-    Return the PprlFile, or None, for each site (see _check_site_file).
-    """
+    """Check each site's packed tables file, and return them by site."""
     if not isinstance(sites, list):
         return {}
-    return {site: _check_site_file(ctx, site, folder, provenance) for site in sites}
+    return {
+        site: check_pprl_input(
+            ctx,
+            Label.SITE_FILE(site=site),
+            file_name("tables", site),
+            folder,
+            "tables",
+            provenance=provenance,
+            site=site,
+            lazy=True,
+        )
+        for site in sites
+    }
 
 
 def _check_same_linkage(
@@ -293,9 +271,8 @@ def _check_same_linkage(
 ) -> None:
     """Check that every site packed with linkage files from one run of pprl link.
 
-    Each tables file's lineage holds its site's linkage file, and that file's
-    lineage every site's hash file. The hash files must be the same in every
-    tables file, and must be those of every site.
+    A tables file names its linkage file as its input, and that names every site's hash
+    file. So every tables file must name the same hash files, one from each site.
     """
     linked = {
         site: lineage_ids(site_file.header["inputs"], "hashes")
@@ -324,13 +301,11 @@ def _unlocked_sites(
 ) -> dict[str, Unlocked]:
     """Unlock each site's tables file with the merge agent's ``private_file``.
 
-    A file that failed its own checks is not unlocked, and none is if the
-    private key file failed its own. Return each site's unlocked tables, by
-    site; ``ctx`` records each failure. The tables themselves are decrypted,
-    and checked, only as they are read (see _scan).
+    Skip each file that failed its own check. The tables are decrypted, and checked,
+    only as they are read.
     """
     unlocked: dict[str, Unlocked] = {}
-    if private_file is None:  # Its own check failed, and ctx has the problem.
+    if private_file is None:  # Its own check failed.
         return unlocked
     for site, site_file in site_files.items():
         if site_file is None:
@@ -353,10 +328,9 @@ def _rows_to_merge(site_files: dict[str, Unlocked], tables: dict) -> int:
 def _scanned_tables(
     tables: dict, sources: _Sources, people: set[str]
 ) -> dict[str, _Scanned] | None:
-    """Read and check every table, one chunk at a time, before merging any.
+    """Read and check every table, before any is merged. Return None if one fails.
 
-    Add each row's person to ``people``. Return each table's _Scanned, keyed
-    by name, or None if any table failed.
+    Add each row's person to ``people``.
     """
     ctx = ValidationContext()
     step(msg.STEP_SCANNING, _rows_to_merge(sources.site_files, tables))
@@ -376,18 +350,16 @@ def _merged_tables(
     sources: _Sources,
     working: WorkingFiles,
 ) -> tuple[dict, dict[str, Compressed], dict]:
-    """Merge every table, and compress it, into ``working`` files.
+    """Merge and compress every table, into ``working`` files.
 
-    Merge one bucket of people at a time (see _merge_in_buckets). Raise
-    _InconsistentError if a table fails its check. Return what merging did
-    and each compressed table, each keyed by table name, and how many people
-    have rows from each number of sites, in any table (see _people_by_sites).
+    Return what merging did and the compressed table, each by table name, and how many
+    people have rows from each number of sites, in any table. Raise _InconsistentError
+    if a table fails merge's check of its own counts.
     """
     reports, compressed = {}, {}
     # Whether each person, by new id, has rows from each site, in any table.
     held = np.zeros((len(sources.person_ids) + 1, len(inputs.sites)), dtype=bool)
-    # Each row counts twice: once as it goes into a bucket, and once as its
-    # bucket is merged.
+    # Each row counts twice: when it goes into a bucket, and when its bucket is merged.
     step(msg.STEP_MERGING, 2 * sum(table.facts.rows for table in scanned.values()))
     for name, config in inputs.tables.items():
         reports[name], compressed[name] = _merge_in_buckets(
@@ -403,10 +375,10 @@ def _merged_tables(
 
 
 def _people_by_sites(held: np.ndarray) -> dict:
-    """Count the people with rows from each number of sites, from 1 to every site.
+    """Count the people with rows from each number of sites.
 
-    ``held`` has a row for each person and a column for each site, true
-    where the site has rows for the person. Keys are the numbers as text.
+    ``held`` has a row for each person and a column for each site, and is true where the
+    site has rows for the person.
 
     >>> _people_by_sites(np.array([[1, 0, 0], [1, 1, 0], [0, 1, 1]], dtype=bool))
     {'1': 1, '2': 2, '3': 0}
@@ -417,11 +389,7 @@ def _people_by_sites(held: np.ndarray) -> dict:
 
 
 def _report_merged(reports: dict, written: str) -> None:
-    """Report what merging each table did, and the file ``written``.
-
-    See _log_report. Record the same, partition by partition, in the run's
-    data line (see _facts).
-    """
+    """Report and record what merging each table did, and the file ``written``."""
     for name, report in reports.items():
         _log_report(name, report)
     fact(
@@ -437,8 +405,8 @@ def _report_merged(reports: dict, written: str) -> None:
     ok_user(msg.WROTE_MERGED(name=written))
 
 
-# A bucket holds about this many rows of a table, from all sites together.
-# merge holds one bucket at a time, whatever the table's size.
+# How many rows a bucket holds, from all sites together. merge holds one bucket in
+# memory at a time.
 BUCKET_ROWS = 1_000_000
 
 
@@ -457,9 +425,8 @@ class _InconsistentError(Exception):
 class _Scanned:
     """A table that has been read and checked.
 
-    It holds the table's facts, the columns of every site's rows together,
-    and which primary-key columns hold only numbers. Rows are sorted by
-    those columns numerically (see _sorted_by_key).
+    ``columns`` are the columns of every site's rows together. ``numeric`` says which
+    columns of the primary key hold only numbers.
     """
 
     facts: TableFacts
@@ -469,11 +436,9 @@ class _Scanned:
 
 @dataclass
 class _Sources:
-    """Where merge reads every site's rows, and which person each row belongs to.
+    """Where merge reads every site's rows, and each person's new id.
 
-    ``site_files`` holds each site's unlocked tables, by site. Each
-    row belongs to the person its person key names. Once every table is
-    scanned, it also holds each person's new id (see _merged_person_ids).
+    ``person_ids`` is empty until every table is scanned.
     """
 
     site_files: dict[str, Unlocked]
@@ -481,13 +446,13 @@ class _Sources:
     person_ids: dict = field(default_factory=dict)
 
     def people(self, rows: pd.DataFrame) -> pd.Series:
-        """Name the person each of a table's ``rows`` belongs to: its person key."""
+        """Return the person key of each of ``rows``."""
         return rows[self.id_column]
 
     def chunks(self, table_name: str) -> Iterator[pd.DataFrame]:
         """Read every site's rows of a table, one chunk at a time, site by site.
 
-        Each chunk gets SITE_COLUMN, and its person key becomes the id column.
+        Each chunk also has SITE_COLUMN, and its person key is in the id column.
         """
         for site, site_file in self.site_files.items():
             for chunk in site_file.chunks(table_name, CHUNK_ROWS):
@@ -499,10 +464,9 @@ class _Sources:
 def _site_columns(
     ctx: ValidationContext, table_name: str, sources: _Sources
 ) -> list[str] | None:
-    """Return a table's columns, combined from every site's copy.
+    """Return the columns of every site's copy of a table, with the id column.
 
-    The person key column becomes the id column. Return None if a site's table
-    is missing or not as pack wrote it.
+    Return None if a site's table is missing, or not as pack wrote it.
     """
     id_column = sources.id_column
     columns, ok = [], True
@@ -542,9 +506,8 @@ def _scan(
 ) -> _Scanned | None:
     """Read and check every site's rows of a table, one chunk at a time.
 
-    The rows are checked against the table's rules (see check_table), and
-    each row's person is added to ``people``. Return a _Scanned, or None if
-    a site's table is missing or not as pack wrote it.
+    Add each row's person to ``people``. Return None if a site's table is missing, or
+    not as pack wrote it.
     """
     id_column = sources.id_column
     columns = _site_columns(ctx, table_name, sources)
@@ -561,7 +524,7 @@ def _scan(
         key = []
     numeric = {c: True for c in key if c != id_column and c in columns}
     label = Label.TABLE(table=table_name)
-    with ctx.attempt(label, _pprl_file.PprlFileError) as attempt:
+    with ctx.attempt(label, PprlFileError) as attempt:
         for chunk in sources.chunks(table_name):
             advance(len(chunk))
             facts.add(chunk)
@@ -587,17 +550,13 @@ def _merge_in_buckets(
 ) -> tuple[dict[str | None, PartCounts], Compressed]:
     """Merge a table, and compress it, one bucket of people at a time.
 
-    Return what merging did (see merge_table) and the merged table. Mark,
-    in ``held``, each site that has rows for each person (see _merged_tables).
+    Return what merging did, and the merged table. In ``held``, mark each site that has
+    rows for each person.
 
-    Every site's rows are written into buckets of ``working`` files. Each bucket
-    covers a range of new person ids, so all of a person's rows land in one
-    bucket. Each bucket is merged the same way the whole table would be,
-    checked (see inconsistency), sorted by primary key, and appended after
-    the previous bucket. Since the person id is the first column of the
-    primary key, the rows come out in the same order as for the whole table.
-    A table whose primary key starts with another column is merged as a
-    single bucket.
+    All of a person's rows go into one bucket, and each bucket covers a range of new
+    ids. So if the primary key starts with the id column, the rows come out in the same
+    order as if the whole table was merged at once. If it starts with another column,
+    there is only one bucket.
     """
     id_column, primary_key = sources.id_column, config["primary_key"]
     count = 1
@@ -641,19 +600,17 @@ def _merge_in_buckets(
 def inconsistency(
     result: pd.DataFrame, primary_key: list[str], report: dict[str | None, PartCounts]
 ) -> str | None:
-    """Describe what is wrong with a merged table, using merge's own counts.
+    """Describe what is wrong with a merged table, or return None if nothing is.
 
-    Return None if nothing is wrong. The counts are in PartCounts. Each check
-    must hold whatever the data, so a failure means a fault in pprl. The
-    checks are:
+    Each check must hold for any data, so a failure is a fault in pprl:
 
     - Each primary key appears once.
     - No more rows come out than went in.
     - No merged row holds two rows from the same site.
-    - For each column, the rows that differed, and the rows with no value,
-      are each no more than the number of rows.
-    - The values not kept are no more than the rows merged into others,
-      since each merged row keeps every value of its winning row.
+    - For each column, the rows that differed, and the rows with no value, are each no
+      more than the number of rows.
+    - The values not kept are no more than the rows merged into others, because each
+      merged row keeps every value of its winning row.
     - Every row that differed has a recorded decision.
     """
     if len(result.columns) and result.duplicated(primary_key).any():
@@ -681,7 +638,7 @@ def inconsistency(
 
 
 def _described(criterion: tuple[str, str | None]) -> str:
-    """Describe what decided a conflict: a strategy, on a column or not."""
+    """Describe what decided a conflict."""
     strategy, column = criterion
     if strategy == BY_SITES:
         return msg.MERGE_BY_SITES
@@ -691,7 +648,7 @@ def _described(criterion: tuple[str, str | None]) -> str:
 
 
 def _how(counts: ColumnCounts) -> str:
-    """Describe, in brackets, what decided a column's rows where the sites differed."""
+    """Describe, in brackets, what decided a column's conflicts."""
     if not counts.conflicts:
         return ""
     if counts.lead is not None:
@@ -762,35 +719,11 @@ def _log_report(table_name: str, report: dict[str | None, PartCounts]) -> None:
         )
 
 
-def _check_site_file(
-    ctx: ValidationContext,
-    site: str,
-    folder: Path | str,
-    provenance: dict,
-) -> PprlFile | None:
-    """Check a site's packed tables. Return the PprlFile, or None.
-
-    The file must be complete, belong to this project and bundle set, and be
-    the site's.
-    """
-    return check_pprl_input(
-        ctx,
-        Label.SITE_FILE(site=site),
-        file_name("tables", site),
-        folder,
-        "tables",
-        provenance=provenance,
-        site=site,
-        lazy=True,
-    )
-
-
 def _merged_person_ids(people: set[str]) -> dict[str, str]:
-    """Map each person to the id they have in every merged table.
+    """Give each person key a new id, the same in every merged table.
 
-    The people are every person key in the sites' tables. The ids are a
-    random shuffle of 1 to M, drawn from the operating system's randomness,
-    so they reveal nothing about the sites or their person keys.
+    The ids are a random shuffle of 1 to M, from the operating system's randomness. So
+    they reveal nothing about the sites or the person keys.
     """
     ordered = sorted(people)
     ids = secrets.SystemRandom().sample(range(1, len(ordered) + 1), len(ordered))
@@ -800,10 +733,9 @@ def _merged_person_ids(people: set[str]) -> dict[str, str]:
 def _sorted_by_key(
     result: pd.DataFrame, primary_key: list[str], numeric: dict[str, bool]
 ) -> pd.DataFrame:
-    """Sort rows by primary key, comparing numeric columns as numbers.
+    """Sort rows by primary key, comparing ``numeric`` columns as numbers.
 
-    ``numeric`` says which columns hold only numbers in the whole table, not
-    just in this bucket.
+    ``numeric`` is for the whole table, so that every bucket is sorted the same way.
     """
     sort_cols = [c for c in primary_key if c in result.columns]
     keys = {
@@ -821,17 +753,21 @@ def _sorted_by_key(
 # ---------------------------------------------------------------------------
 
 
-def _criteria(prefer: list) -> list[tuple[Strategy, dict]]:
-    """Return ``prefer`` as ``(strategy, settings)`` pairs, in order.
+BY_SITES = "sites"  # Says that the order of the sites decided a conflict
 
-    Each strategy is one of _merge_rules.STRATEGIES.
+
+class _Winners(NamedTuple):
+    """Which row wins in each group, and why.
+
+    - ``rows`` gives the index label of each group's winning row.
+    - ``decided`` gives, for each group whose values differ, the position of the
+      strategy that decided it, or BY_SITES.
+    - ``no_lead`` counts the groups with two or more rows and no value.
     """
-    return list(map(strategy_of, prefer))
 
-
-# What decided a merged row's value when the sites' values differed: either
-# the strategy's position in its prefer, or the order of the sites.
-BY_SITES = "sites"
+    rows: pd.Series
+    decided: pd.Series
+    no_lead: int
 
 
 def _winners(
@@ -840,23 +776,17 @@ def _winners(
     column: str,
     criteria: list[tuple[Strategy, dict]],
     site_order: list[str],
-) -> tuple[pd.Series, pd.Series, int]:
+) -> _Winners:
     """Find the row whose ``column`` value wins in each group, and why.
 
-    ``groups`` gives each row's group number. Return two Series, keyed by
-    group. The first gives the index label of each group's winning row:
-    every group has one. The second says, for each group whose values
-    differ, what decided it (see BY_SITES). Also return the number of
-    groups with two or more rows and no value in ``column``.
+    ``groups`` gives each row's group number. The rows of a group are ranked by these,
+    in order, and the first row wins:
 
-    The rows of each group are ranked by, in order: whether they have a
-    value in ``column``; each strategy; the site's place in ``site_order``.
-    The first row wins. So in a group with no value in ``column``, every row
-    takes part, and the strategies that rank by other columns still decide.
-    Each strategy in turn keeps the rows it ranks highest, in every group at
-    once, so a tie under one strategy goes to the next. Rows that a strategy
-    cannot rank at all stay tied. A group holds at most one row from each
-    site, so the order of the sites settles every tie that is left.
+    1. Whether they have a value in ``column``. If no row of a group has one, every row
+       takes part, and the strategies that rank by other columns still decide.
+    2. Each strategy. Rows that a strategy cannot rank at all stay tied.
+    3. The site's place in ``site_order``. This settles every tie that is left, because
+       a group holds at most one row from each site.
     """
     filled = has_value(df[column])
     any_filled = filled.groupby(groups).transform("any")
@@ -884,18 +814,25 @@ def _winners(
     ).sort_values(["group", "site", "position"], kind="stable")
     first = ~order["group"].duplicated()
     winners = pd.Series(order.index[first], index=order["group"][first].to_numpy())
-    return winners, decided, no_lead
+    return _Winners(winners, decided, no_lead)
 
 
-def _lead_rules(column_config: dict) -> dict:
-    """List the columns that have ``prefer``, each with the columns that follow it."""
+class _LeadRule(NamedTuple):
+    """How to choose a lead column's row, and the columns that follow it."""
+
+    criteria: list[tuple[Strategy, dict]]
+    followers: list[str]
+
+
+def _lead_rules(column_config: dict) -> dict[str, _LeadRule]:
+    """Return the rule of each column that has ``prefer``."""
     return {
-        name: {
-            "criteria": _criteria(spec["prefer"]),
-            "followers": [
+        name: _LeadRule(
+            criteria=[strategy_of(item) for item in spec["prefer"]],
+            followers=[
                 f for f, fs in column_config.items() if fs.get("same_row_as") == name
             ],
-        }
+        )
         for name, spec in column_config.items()
         if "prefer" in spec
     }
@@ -905,16 +842,14 @@ def _lead_rules(column_config: dict) -> dict:
 class ColumnCounts:
     """What merging decided for one column of a table or partition.
 
-    - ``conflicts``: merged rows whose sites had different values.
-    - ``changed``: sites' values that differ from the merged row's value.
-    - ``empty``: merged rows with no value.
-    - ``decided``: for a column with prefer, how many conflicts each
-      criterion decided, keyed by (strategy, the column it ranks by or None).
-      The order of the sites is (BY_SITES, None).
-    - ``no_lead``: for a column with prefer, merged rows from two or more
-      sites, none with a value in it, whose row the other criteria chose.
-    - ``lead``: for a column that follows another, the column whose row its value
-      comes from.
+    - ``lead`` is the column that this one follows, or None.
+    - ``conflicts`` counts the merged rows whose sites had different values.
+    - ``changed`` counts the sites' values that differ from the merged row's value.
+    - ``empty`` counts the merged rows with no value.
+    - ``decided`` counts the conflicts that each criterion decided, by (strategy, the
+      column it ranks by). The order of the sites is (BY_SITES, None).
+    - ``no_lead`` counts the merged rows from two or more sites where no site has a
+      value, so that the other criteria chose the row.
     """
 
     lead: str | None
@@ -938,15 +873,12 @@ class ColumnCounts:
 class PartCounts:
     """What merging one table, or one partition of it, did.
 
-    It holds the rows read and written, and each column's counts. It also
-    holds each site's rows (``rows_by_site``), the people with rows
-    (``people``), each site's people with rows (``people_by_site``), and
-    the people with rows from two or more sites (``several_sites``), and
-    the rows that another row of the same site merges into (``site_twice``),
-    which only a fault in pprl can make.
+    ``people`` counts the people with rows, and ``several_sites`` those with rows from
+    two or more sites. ``site_twice`` counts the rows that merge into another row of the
+    same site, which only a fault in pprl can cause.
 
-    The counts of people add up across buckets, which hold different
-    people, but not across partitions, which may hold the same people.
+    The counts of people add up across buckets, which hold different people. They do not
+    add up across partitions, which can hold the same people.
     """
 
     rows_in: int = 0
@@ -959,10 +891,7 @@ class PartCounts:
     site_twice: int = 0
 
     def add(self, other: PartCounts) -> None:
-        """Add the counts from ``other``.
-
-        ``other`` covers another bucket of the same rows, or another partition.
-        """
+        """Add the counts from ``other``, another bucket or partition."""
         self.rows_in += other.rows_in
         self.rows_out += other.rows_out
         for column, counts in other.columns.items():
@@ -981,10 +910,9 @@ class PartCounts:
 def _criterion(
     position: object, criteria: Sequence[tuple[Strategy, dict]]
 ) -> tuple[str, str | None]:
-    """Name what decided a conflict, as (strategy, the column it ranks by or None).
+    """Name what decided a conflict, as (strategy, the column it ranks by).
 
-    That is a strategy in ``criteria``, given by its position, or the order
-    of the sites, (BY_SITES, None).
+    ``position`` is as in _Winners. For the order of the sites, return (BY_SITES, None).
     """
     if not isinstance(position, int):  # BY_SITES
         return BY_SITES, None
@@ -1002,11 +930,10 @@ def _counted(
     decided: pd.Series | None = None,
     criteria: Sequence[tuple[Strategy, dict]] = (),
 ) -> ColumnCounts:
-    """Count what merging one column did.
+    """Count what merging one column did. ``merged`` holds each group's value.
 
-    The column's rule is ``criteria``, and ``decided`` records what decided
-    each conflict. Alternatively, the column follows ``lead``.
-    ``merged`` holds each group's value.
+    The column either has ``criteria``, with what ``decided`` each conflict, or follows
+    ``lead``.
     """
     filled = has_value(df[column])
     values, keys = df.loc[filled, column], groups[filled].to_numpy()
@@ -1026,11 +953,7 @@ def _counted(
 
 
 def _site_counts(df: pd.DataFrame, site_order: list[str]) -> PartCounts:
-    """Count the rows in ``df`` and the people they belong to, site by site.
-
-    ``df`` holds every site's rows, with GROUP_COLUMN and SITE_COLUMN. Every
-    site in ``site_order`` is counted, even one with no rows.
-    """
+    """Count the rows in ``df`` and their people, for every site in ``site_order``."""
     rows = df[SITE_COLUMN].value_counts()
     held = df[[GROUP_COLUMN, SITE_COLUMN]].drop_duplicates()
     people = held[SITE_COLUMN].value_counts()
@@ -1047,29 +970,13 @@ def _site_counts(df: pd.DataFrame, site_order: list[str]) -> PartCounts:
 def merge_table(
     df: pd.DataFrame, table_config: dict, site_order: list[str], id_column: str
 ) -> tuple[pd.DataFrame, dict[str | None, PartCounts]]:
-    """Merge a single table's combined rows from every site.
+    """Merge every site's rows of one table, which check_table has checked.
 
-    ``check_table`` has already checked the data and config.
+    ``df`` has GROUP_COLUMN and SITE_COLUMN. In the result, ``id_column`` holds the
+    values of GROUP_COLUMN. ``site_order`` breaks ties.
 
-    Parameters
-    ----------
-    df : DataFrame
-        Every site's rows, with GROUP_COLUMN and SITE_COLUMN.
-    table_config : dict
-        The table's merge rules, from the bundle.
-    site_order : list[str]
-        The sites, in tie-breaking order.
-    id_column : str
-        The id column of the primary key, whose values are GROUP_COLUMN's.
-
-    Returns
-    -------
-    DataFrame
-        Merged output.
-    dict
-        What merging did (a PartCounts). For an unpartitioned table, the key
-        is None. Otherwise there is one entry for each partition value that
-        has rows.
+    Return the merged rows, and what merging did, by partition value. A partition with
+    no rows is left out. The key is None for a table without partitions.
     """
     primary_key = table_config["primary_key"]
     report = {}
@@ -1105,8 +1012,8 @@ def _merge_simple_table(
 ) -> tuple[pd.DataFrame, PartCounts]:
     """Merge a table, or one partition of it, with one set of column rules.
 
-    Return the merged rows, one per primary-key value, in the order each
-    value first appears. Also return what merging did (a PartCounts).
+    Return the merged rows, in the order that each primary key first appears, and what
+    merging did.
     """
     group_cols = [GROUP_COLUMN if c == id_column else c for c in primary_key]
     groups = df.groupby(group_cols, sort=False).ngroup()
@@ -1116,14 +1023,14 @@ def _merge_simple_table(
     counts.site_twice = int(df.duplicated([*group_cols, SITE_COLUMN]).sum())
 
     for lead, rule in _lead_rules(column_config).items():
-        winners, decided, no_lead = _winners(
-            df, groups, lead, rule["criteria"], site_order
-        )
-        for column in (lead, *rule["followers"]):
+        winners = _winners(df, groups, lead, rule.criteria, site_order)
+        for column in (lead, *rule.followers):
             if "drop_after_merge" in column_config[column]:
                 continue
             merged = pd.Series("", index=result.index, dtype=object)
-            merged[winners.index] = df.loc[winners.to_numpy(), column].to_numpy()
+            merged[winners.rows.index] = df.loc[
+                winners.rows.to_numpy(), column
+            ].to_numpy()
             result[column] = merged
             if column == lead:
                 found = _counted(
@@ -1132,10 +1039,10 @@ def _merge_simple_table(
                     column,
                     merged,
                     None,
-                    decided=decided,
-                    criteria=rule["criteria"],
+                    decided=winners.decided,
+                    criteria=rule.criteria,
                 )
-                found.no_lead = no_lead
+                found.no_lead = winners.no_lead
             else:
                 found = _counted(df, groups, column, merged, lead)
             counts.columns[column] = found

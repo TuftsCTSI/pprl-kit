@@ -1,4 +1,4 @@
-"""Run the whole synth pipeline: read a scenario, then write every output file.
+"""Read a scenario, and write every output file.
 
 scenario YAML --load_scenario--> Scenario
     Scenario --for each site--+--> SiteTables ---> <site>/OMOP/*.csv
@@ -35,26 +35,15 @@ def synthesize(
     *,
     folder: Path | str,
 ) -> int:
-    """Generate the synthetic dataset that a scenario describes.
+    """Generate the dataset that a scenario describes, and return the exit code.
 
-    The dataset is written to ``<folder>/<scenario name>/``, or to
-    ``<scenario name>_output/`` for a directory scenario. The folder must not
-    exist yet.
-
-    Parameters
-    ----------
-    scenario : str
-        A scenario YAML file, or a directory of numbered YAML files, in
-        ``folder``.
-
-    Returns
-    -------
-    int
-        0 on success, 1 on validation failure.
+    ``scenario`` is a YAML file, or a directory of numbered YAML files, in ``folder``.
+    The dataset goes to a new folder beside it, with the scenario's name, and
+    ``_output`` after that if the scenario is a directory.
     """
     ctx = ValidationContext()
 
-    scenario_path = _ctx_scenario_path(ctx, scenario, folder)
+    scenario_path = _check_scenario_path(ctx, scenario, folder)
     loaded = None
     if scenario_path is not None:
         with ctx.attempt(msg.Label.SCENARIO_CONTENT, ScenarioError):
@@ -90,10 +79,10 @@ def synthesize(
     return 0
 
 
-def _ctx_scenario_path(
+def _check_scenario_path(
     ctx: ValidationContext, scenario: object, folder: Path | str
 ) -> Path | None:
-    """Check that the scenario file or directory exists in ``folder``."""
+    """Check that the scenario is in ``folder``, and return its path."""
     with ctx.attempt(msg.Label.SCENARIO, (TypeError, ValueError)) as attempt:
         validated_name(scenario, what="The scenario name")
     if attempt.failed:
@@ -108,9 +97,8 @@ def _ctx_scenario_path(
 def write_dataset(scenario: Scenario, output_dir: Path) -> None:
     """Write every output file for ``scenario`` into ``output_dir``.
 
-    A multi-site scenario gets ``population.csv`` and ``true_linkages.csv``,
-    plus one folder per site. A single-site scenario writes its site's files
-    directly into ``output_dir``.
+    If there are several sites, each has a folder of its own, and ``population.csv`` and
+    ``true_linkages.csv`` relate them.
     """
     is_multi_site = len(scenario.sites) > 1
     make_folder(output_dir)
@@ -136,8 +124,7 @@ def write_dataset(scenario: Scenario, output_dir: Path) -> None:
             (individual, true_record(scenario, individual, with_pii=with_pii))
         )
         advance()
-    # Each record counts twice: once as it is made, and once as its site's
-    # files are written.
+    # A record counts once as it is made, and once as its site's files are written.
     step(
         msg.STEP_WRITING_SITES,
         2 * sum(len(individual.sites) for individual in scenario.individuals),

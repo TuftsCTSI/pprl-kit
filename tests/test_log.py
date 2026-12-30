@@ -1,11 +1,8 @@
 """Test the run log.
 
-Every run in a workspace is logged in the workspace's log (such as
-site_a.log): a header, everything the run showed, and a footer with the
-exit code. A log that can't be opened or written stops the run. The
-usability tests check, for every case, that the log matches what the
-terminal showed. A maintainability test checks that nothing in pprl prints
-around the log.
+Every run in a workspace is logged in the workspace's log, such as site_a.log: a header,
+everything that the run showed, and a footer with the exit code. A log that cannot be
+opened or written stops the run.
 """
 
 import errno
@@ -78,20 +75,20 @@ _HEADER = re.compile(
 
 
 def _hash_workspace(folder: Path) -> None:
-    """Make a site's workspace that holds the exports pprl hash reads."""
+    """Make a site's workspace with the exports that pprl hash reads."""
     make_workspace(folder)
     assert synthesize_exports(folder, n=5) == 0
 
 
 def _inspect_workspace(folder: Path, role: str = "site") -> Marker:
-    """Make a workspace that holds a file to inspect."""
+    """Make a workspace with a file to inspect."""
     marker = make_workspace(folder, role=role)
     write_text(folder / "hashes.csv", "study_id,site,hash\n")
     return marker
 
 
 class _FailingLog:
-    """A log file whose writes start failing with ``error`` after ``writes`` writes."""
+    """A log file whose writes fail with ``error`` after the first ``writes``."""
 
     def __init__(self, handle: TextIO, writes: int, error: OSError) -> None:
         self.handle, self.writes, self.error = handle, writes, error
@@ -110,13 +107,13 @@ class _FailingLog:
 
 
 class TestSections:
-    """The section each run adds to the log."""
+    """The section that each run adds to the log."""
 
     def test_one_section_per_run(self, tmp_path: Path) -> None:
-        """Each run appends one section to the log.
+        """Each run adds one section to the log.
 
-        The section has a header naming the time, the release, the role and
-        the command; the system; what the run showed; and the exit code.
+        It has a header with the time, the release, the role and the command. After it
+        are the system, what the run showed, and the exit code.
         """
         _inspect_workspace(tmp_path)
         outputs = [run_in(tmp_path, ["inspect", "hashes.csv"]) for _ in range(2)]
@@ -137,7 +134,7 @@ class TestSections:
         assert [rc for rc, _ in outputs] == [0, 0, 1]
 
     def test_roles_named(self, tmp_path: Path) -> None:
-        """The header names whose workspace it is, for every role."""
+        """The header says whose workspace it is, for every role."""
         expected = {
             "coordinator": "coordinator",
             "site": "site_a",
@@ -163,7 +160,7 @@ class TestSections:
         assert b"\x1b" not in raw, "No color codes"
 
     def test_no_identifiers(self, tmp_path: Path) -> None:
-        """The log never holds the marker's ids."""
+        """The log never has the marker's ids."""
         marker = _inspect_workspace(tmp_path)
         run_in(tmp_path, ["inspect", "hashes.csv"])
         log = read_text(log_of(tmp_path))
@@ -175,12 +172,12 @@ class TestStrictLogging:
     """A run that cannot log does not run."""
 
     def test_log_cannot_open(self, tmp_path: Path) -> None:
-        """A log that can't be opened stops the run before anything is done.
+        """A log that cannot be opened stops the run before anything is done.
 
-        A message is shown on the terminal.
+        The terminal shows a message.
         """
         _hash_workspace(tmp_path)
-        log_of(tmp_path).mkdir()  # A folder can't be opened as a file.
+        log_of(tmp_path).mkdir()  # A folder cannot be opened as a file.
         before = files_in(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
         assert rc == 1, output
@@ -191,8 +188,8 @@ class TestStrictLogging:
     def test_write_fails(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A failed write to the log stops the run.
 
-        Nothing more is shown or written. The message says why, on the
-        terminal only.
+        Nothing more is shown or written. Only the terminal shows the message that says
+        why.
         """
         _hash_workspace(tmp_path)
         full = OSError(errno.ENOSPC, "No space left on device")
@@ -217,9 +214,9 @@ class TestStrictLogging:
         assert footer is None, "Nothing after the header is logged"
 
     def test_reasons(self) -> None:
-        """The reason a log couldn't be used is a plain phrase, never the error's text.
+        """The reason that a log could not be used is plain words, not the error's text.
 
-        The phrase is chosen by the kind of error.
+        The kind of error decides the words.
         """
 
         class _InUseError(PermissionError):
@@ -242,10 +239,7 @@ class TestInterruptions:
     """How the log records Ctrl+C and warnings."""
 
     def test_ctrl_c(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Ctrl+C stops the run with its own message and exit code 130.
-
-        Both are logged.
-        """
+        """Ctrl+C stops the run with its own message and exit code 130, both logged."""
         _hash_workspace(tmp_path)
 
         def interrupted(_func: object, _configuration: object) -> Never:
@@ -261,9 +255,9 @@ class TestInterruptions:
         assert footer == "----- exit code 130 -----"
 
     def test_second_ctrl_c(self) -> None:
-        """A second Ctrl+C, while the first is being reported, is ignored.
+        """A second Ctrl+C, while the first is reported, is ignored.
 
-        This keeps it from interrupting the report with a traceback.
+        So it cannot interrupt the report with a traceback.
         """
         try:
             with pytest.raises(KeyboardInterrupt):
@@ -275,7 +269,7 @@ class TestInterruptions:
     def test_ctrl_c_while_starting(self, tmp_path: Path) -> None:
         """Ctrl+C while pprl is starting stops it with its message and exit code 130.
 
-        This happens before pprl can log, and without a traceback.
+        pprl cannot log yet. There is no traceback.
         """
         result = run_text(
             [
@@ -298,10 +292,10 @@ class TestInterruptions:
         assert files_in(tmp_path) == [], "Nothing is written"
 
     def test_ctrl_c_after_starting_line(self, tmp_path: Path) -> None:
-        """Ctrl+C while the starting line is shown starts its message on a new line.
+        """Ctrl+C while the starting line is shown puts its message on a new line.
 
-        The terminal is a fake, so that the test also runs on Windows, and pprl's
-        command line is one that is stopped by Ctrl+C as it loads.
+        The terminal is a fake, so that the test also runs on Windows. The command line
+        is one that Ctrl+C stops as it loads.
         """
         result = run_text(
             [
@@ -334,7 +328,7 @@ class TestInterruptions:
         assert files_in(tmp_path) == [], "Nothing is written"
 
     def test_main_takes_ctrl_c(self, tmp_path: Path) -> None:
-        """Once a command is running, the command reports and logs Ctrl+C itself."""
+        """Once a command is running, the command itself reports and logs Ctrl+C."""
         _inspect_workspace(tmp_path)
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
@@ -348,7 +342,7 @@ class TestInterruptions:
     ) -> None:
         """A Python warning is shown and logged as a [WARN] line.
 
-        The line gives the warning's kind and place, never its text.
+        The line gives the warning's kind and place, and never its text.
         """
         _hash_workspace(tmp_path)
 
@@ -404,14 +398,14 @@ class TestStarting:
 
     @pytest.fixture(autouse=True)
     def _restore_ctrl_c(self) -> Iterator[None]:
-        """Put back the Ctrl+C handler that pprl's terminal setup replaces."""
+        """Put back the Ctrl+C handler that pprl replaces."""
         yield
         signal.signal(signal.SIGINT, signal.default_int_handler)
 
     def test_line_erased_before_output(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """In a terminal, the line is shown at once and erased before any output."""
+        """In a terminal, the line is shown at once, and erased before any output."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setattr(sys, "stderr", io.StringIO())
         monkeypatch.setattr(sys, "argv", ["pprl", "--version"])
@@ -453,8 +447,8 @@ class TestProgress:
     def test_done_logged(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """In a terminal, a command leaves one [DONE] line.
 
-        The line is logged with its time, before the command's result. None of
-        the bar's frames are logged.
+        It is logged with its time, before the command's result. None of the bar's
+        frames are logged.
         """
         _hash_workspace(tmp_path)
         monkeypatch.setattr(_ui, "is_terminal", lambda _stream: True)
@@ -493,7 +487,7 @@ class TestProgress:
     def test_one_width(self, columns: int) -> None:
         """The line keeps one width for every step's words, and fits the terminal.
 
-        This holds at any share done and any time.
+        This is so for any share that is done, and any time.
         """
         widths = {
             len(strip_ansi(_progress._frame(share, words, spent, whole, columns)))
@@ -506,20 +500,20 @@ class TestProgress:
         assert widths.pop() < columns
 
     def test_width_at_80(self) -> None:
-        """In an 80-column terminal the line is 78 columns, as designed."""
+        """In an 80-column terminal, the line is 78 columns."""
         line = strip_ansi(_progress._frame(0.42, msg.STEP_HASHING, 36, 90, 80))
         assert len(line) == 78
         assert line.startswith("[ 42%] ██████████░░░░░░░░░░░░░░  Hashing records   ")
         assert line.endswith("  00:00:36 / 00:01:30")
 
     def test_time_spent_rounds_up(self) -> None:
-        """A command under a second does not read 00:00:00."""
+        """A command that takes under a second does not read 00:00:00."""
         assert _progress._clock(0.003) == "00:00:01"
         assert _progress._clock(1.0) == "00:00:01"
         assert _progress._clock(1.2) == "00:00:02"
 
     def test_bar_full_only_when_done(self) -> None:
-        """The filled cells round down, so a bar with work to follow is not full."""
+        """A bar with work to follow is never full, because filled cells round down."""
 
         def filled(share: float) -> int:
             return strip_ansi(
@@ -530,29 +524,29 @@ class TestProgress:
         assert filled(1) == _progress._BAR_WIDEST
 
     def test_short_run_whole_time(self) -> None:
-        """Under a minute, the total time is rounded up to 5 seconds."""
+        """If the total time is under a minute, it is rounded up to 5 seconds."""
         assert _progress._steadied(None, 2, 0.5) == 5
         assert _progress._steadied(None, 12, 3) == 15
         assert _progress._steadied(None, 84, 30) == 90
 
     def test_words_fit_their_column(self) -> None:
-        """No step has more words than its column holds."""
+        """No step has more words than their column has room for."""
         assert all(len(words) <= _progress._WORDS_WIDTH for words in _step_words())
 
     @pytest.mark.parametrize("columns", [59, 58, 30])
     def test_narrow_never_wraps(self, columns: int) -> None:
-        """A terminal too narrow for the line cuts it off instead of wrapping.
+        """A line that is too wide for the terminal is cut off, and not wrapped.
 
-        A wrapped line could not be redrawn.
+        A wrapped line could not be drawn again.
         """
         line = strip_ansi(_progress._frame(0.5, msg.STEP_HASHING, 1, 2, columns))
         assert len(line) < columns
 
     def test_frames_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Each frame reaches the terminal in one write, along with the line clear.
+        """Each frame reaches the terminal in one write, which also clears the line.
 
-        If they were separate writes, the line would be blank between them
-        whenever the main thread kept Python busy, and the timer would flash.
+        With separate writes, the line would be blank between them whenever the main
+        thread kept Python busy, and the timer would flash.
         """
         terminal = _in_terminal(monkeypatch)
         with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
@@ -566,10 +560,10 @@ class TestProgress:
         assert all(frame.startswith("\r\x1b[K") for frame in frames)
 
     def test_faked_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Driven by a fake clock through every step, the bar follows the clock.
+        """With a fake clock, through every step, the bar follows the clock.
 
-        The line keeps one width on each redraw, the time spent matches the
-        clock, and the bar never goes backward.
+        The line keeps one width, the time spent is the clock's, and the bar never goes
+        backward.
         """
         terminal = _in_terminal(monkeypatch)
         clock = [100.0]
@@ -598,10 +592,9 @@ class TestProgress:
         assert all(spent <= whole for spent, whole in known)
 
     def test_whole_time_holds_steady(self) -> None:
-        """A wavering estimate does not change the time shown.
+        """The time shown does not change if the estimate only wavers around it.
 
-        An estimate that wavers around a rounded value leaves it unchanged,
-        but one that truly moves changes it.
+        It changes if the estimate truly moves.
         """
         shown = _progress._steadied(None, 88, 10)
         wavering = [91, 89, 90.5, 88, 92, 87, 90.1, 79] * 20
@@ -610,7 +603,7 @@ class TestProgress:
         assert _progress._steadied(shown, 40, 12) == 40
 
     def test_never_goes_back(self) -> None:
-        """A total that turns out larger does not move the bar backward."""
+        """A total that turns out to be larger does not move the bar backward."""
         bar = _progress._Bar("hash", ((msg.STEP_CHECKING_PATIENTS, 1),))
         bar.add_work(2)
         bar.advance(2)
@@ -619,7 +612,7 @@ class TestProgress:
         assert bar.share() == 1
 
     def test_repeated_words_are_steps_in_turn(self) -> None:
-        """Steps may share their words, and are reached in turn."""
+        """Steps can have the same words, and are reached in turn."""
         bar = _progress._Bar(
             "link",
             ((msg.STEP_HASHING, 1), (msg.STEP_COMPARING, 1), (msg.STEP_COMPARING, 1)),
@@ -630,7 +623,7 @@ class TestProgress:
         assert bar.share() == pytest.approx(2 / 3)
 
     def test_plan_keeps_what_is_done(self) -> None:
-        """Steps planned later share out the rest of the bar."""
+        """Steps that are planned later share the rest of the bar."""
         bar = _progress._Bar(
             "link", ((msg.STEP_READING_HASHES, 2), (msg.STEP_COMPARING, 98))
         )
@@ -639,7 +632,7 @@ class TestProgress:
         assert bar.share() == pytest.approx(0.02 + 0.98 * 3 / 4)
 
     def test_inner_bar_moves_outer(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A silenced command inside another advances the outer bar's step.
+        """A silenced command inside another moves the outer bar's step.
 
         It leaves no [DONE] line of its own.
         """
@@ -675,7 +668,7 @@ class TestProgress:
 
     @pytest.mark.usefixtures("capsys")
     def test_problem_erases_bar(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A problem found by a command's checks erases the bar for good.
+        """A problem that a command's checks find erases the bar for good.
 
         No [DONE] line follows.
         """
@@ -704,7 +697,7 @@ class TestProgress:
         assert text.endswith("\r\x1b[K")
 
     def test_not_a_terminal(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Output that is not a terminal shows no bar and no [DONE] line."""
+        """If the output is not a terminal, there is no bar and no [DONE] line."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setattr(terminal, "isatty", lambda: False)
         with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
@@ -720,7 +713,7 @@ class TestProgress:
         assert terminal.writes == []
 
     def test_no_color(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """NO_COLOR turns off every color, on the bar and every line."""
+        """NO_COLOR turns off every color, on the bar and on every line."""
         terminal = _in_terminal(monkeypatch)
         monkeypatch.setenv("NO_COLOR", "1")
         with _progress.progress("hash", ((msg.STEP_HASHING, 1),)):
@@ -752,7 +745,7 @@ class TestProgress:
     ) -> None:
         """Writing a file moves the bar through all its work, one block at a time.
 
-        It writes the same bytes as writing all at once would.
+        The bytes are the same as if they were written all at once.
         """
         frame = pd.DataFrame(
             {"a": [str(i) for i in range(7)], "b": ["x, y", *"123456"]}
@@ -779,10 +772,10 @@ class TestProgress:
     def test_hashing_counts_records_not_chunks(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The bar counts records, not chunks.
+        """The bar counts records, and not chunks.
 
-        With a record salt, the number of chunks depends on the salt values,
-        so showing it could reveal something about them.
+        With a record salt, the number of chunks depends on the salt values, so showing
+        it could reveal something about them.
         """
         moved = []
         monkeypatch.setattr(_hash, "advance", moved.append)
@@ -791,7 +784,7 @@ class TestProgress:
         assert moved == [2, 1]
 
     def test_color_codes_do_not_count_to_wrap(self) -> None:
-        """A line is wrapped by its visible text, ignoring its color codes."""
+        """A line is wrapped by its visible text, without its color codes."""
         bold = "\x1b[1mthree\x1b[22m"
         assert _ui._wrapped(f"one two {bold} four", 14) == [
             f"one two {bold}",
@@ -802,13 +795,12 @@ class TestProgress:
         )
 
 
-# Stands for text a user supplies: a folder name, a file name, or an export's
-# column names.
+# Text that a user supplies: the name of a folder, a file or an export's column.
 CANARY = "Canary_Q7"
 
 
 def _diag_patterns() -> list[re.Pattern[str]]:
-    """Match each [INFO] line's message."""
+    """Return a pattern for each [INFO] line's message."""
     return [
         re.compile(_wording.template_pattern(message.text))
         for name, message in vars(msg).items()
@@ -822,9 +814,9 @@ def _counted(count: int, word: str) -> str:
 
 
 def _read_line(folder: Path, name: str) -> str:
-    """Write the line the log gives the pprl file ``name`` in ``folder``, once read.
+    """Return the line that the log has once the pprl file ``name`` is read.
 
-    A member that the header gives no rows or columns is logged by name alone.
+    If the header gives no rows or columns for a member, the line has only its name.
     """
     path = folder / name
     pprl_file = _pprl_file.read(path, lazy=True)
@@ -851,7 +843,7 @@ def _read_line(folder: Path, name: str) -> str:
 
 
 class TestReadLogged:
-    """The log describes each file that a command read, never its contents."""
+    """The log describes each file that a command read, and never its contents."""
 
     @pytest.mark.parametrize(
         ("data", "rows", "saved"),
@@ -871,7 +863,7 @@ class TestReadLogged:
     def test_csv_file(self, tmp_path: Path, data: bytes, rows: int, saved: str) -> None:
         """A CSV file's size, rows and columns are logged, and how it was saved.
 
-        The name the user gave is withheld.
+        The log withholds the name that the user gave it.
         """
         _inspect_workspace(tmp_path)
         (tmp_path / "table.csv").write_bytes(data)
@@ -887,8 +879,8 @@ class TestReadLogged:
     def test_pprl_files(self, tmp_path: Path) -> None:
         """A pprl file's size, kind, build, ids and members are logged.
 
-        So are the ids of the files it was made from, and its set of bundles,
-        if it has them.
+        So are the ids of the files it was made from, and its bundle set, if it has
+        them.
         """
         _hash_workspace(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
@@ -902,8 +894,8 @@ class TestReadLogged:
             "outbox/link/site_a.hashes.pprl",
         ]
         expected = [_read_line(tmp_path, name) for name in names]
-        # Some have a set of bundles and some not, some are made from others,
-        # and some have members with no shape to log.
+        # Some have a bundle set, some are made from others, and some have members with
+        # no rows or columns to log.
         assert any(" · key · " in line for line in expected), expected
         assert any(" · made from " in line for line in expected), expected
         assert any(" · bundle set " not in line for line in expected), expected
@@ -923,8 +915,7 @@ class TestDataLine:
     def test_round_trip(self) -> None:
         """What a command records is read back as plain values.
 
-        A numpy number becomes a plain one, and a number that JSON cannot
-        hold becomes null.
+        A numpy number becomes a plain one. A number that JSON cannot have becomes null.
         """
         facts = {
             "command": "link",
@@ -956,12 +947,11 @@ class TestWithheld:
     """What the log withholds."""
 
     def test_user_text_withheld(self, tmp_path: Path) -> None:
-        """Text the user supplied is shown, but withheld from the log.
+        """Text that the user supplied is shown, but withheld from the log.
 
-        Examples are a column name in an export, a file name typed on the
-        command line, even in a problem with the file, and an unknown
-        command. The log, which is sent to others, has <withheld> in its
-        place.
+        Examples are a column name in an export, a file name typed on the command line,
+        even in a problem with the file, and an unknown command. The log, which is sent
+        to others, has <withheld> in its place.
         """
         folder = tmp_path / "workspace"
         make_workspace(folder)
@@ -1002,8 +992,7 @@ class TestWithheld:
     def test_hashing_details_withheld(self, tmp_path: Path) -> None:
         """No log reveals how a site hashes.
 
-        Hash logs none of its settings. Inspect shows them, but they are
-        withheld from the log.
+        Hash logs none of its settings. Inspect shows them, but the log withholds them.
         """
         folder = tmp_path / "workspace"
         make_workspace(
@@ -1035,7 +1024,7 @@ class TestWithheld:
             assert detail not in log, f"{detail} logged:\n{log}"
 
     def test_bad_hashing_settings_withheld(self, tmp_path: Path) -> None:
-        """A wrong setting is shown, and no log is left to hold its value.
+        """A wrong setting is shown, and no log is left with its value.
 
         pprl invite makes no workspace, and so no log, when a setting is wrong.
         """
@@ -1060,6 +1049,20 @@ class TestWithheld:
         assert files_in(folder) == ["project.yml"]
 
     @pytest.mark.parametrize(
+        ("typed", "logged"),
+        [("YES", "YES"), (CANARY, _wording.WITHHELD)],
+        ids=["expected", "other"],
+    )
+    def test_typed_answer_withheld(
+        self, monkeypatch: pytest.MonkeyPatch, typed: str, logged: str
+    ) -> None:
+        """An answer typed at a prompt is logged only if it is an expected one."""
+        monkeypatch.setattr(sys, "stdin", io.StringIO(f"{typed}\n"))
+        with _log.held() as lines:
+            assert _ui.ask("Go on? ", answers=("yes",)) == typed
+        assert lines == [f"[Y/N?] Go on? {logged}"]
+
+    @pytest.mark.parametrize(
         ("setting", "value", "words"),
         [
             ("xor_folds", -918273, "`xor_folds` should be"),
@@ -1072,8 +1075,8 @@ class TestWithheld:
     ) -> None:
         """Hash checks a bundle's hashing settings, and withholds them from the log.
 
-        A bundle that pprl bundles wrote always passes, but one changed by
-        hand must still stop hash with a message rather than an error.
+        Those that pprl bundles wrote always pass. But settings changed by hand must
+        stop hash with a message, and not an error.
         """
         folder = tmp_path / "workspace"
         make_workspace(folder)
@@ -1090,15 +1093,14 @@ class TestWithheld:
 
 
 class TestDiagnostics:
-    """The [INFO] lines every run logs."""
+    """The [INFO] lines that every run logs."""
 
     def test_every_run(self, tmp_path: Path) -> None:
         """Every run logs how it ran, in lines that are never shown.
 
-        The lines give how pprl was installed, its packages, the computer and
-        each file it read. The last is the run's data line, with how long each
-        step took and the peak memory. Each line is one of the catalog's
-        messages.
+        They give how pprl was installed, its packages, the computer and each file that
+        it read. The last is the run's data line, with how long each step took, and the
+        peak memory. Each line is one of the catalog's messages.
         """
         _hash_workspace(tmp_path)
         rc, output = run_in(tmp_path, ["hash"])
@@ -1138,7 +1140,7 @@ class TestDiagnostics:
     def test_never_stops_a_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A detail that can't be found is logged as unknown; the run goes on."""
+        """A detail that cannot be found is logged as unknown, and the run goes on."""
 
         def broken(*_args: object) -> Never:
             reason = "no such call on this computer"
@@ -1163,10 +1165,9 @@ class TestDiagnostics:
 
     @pytest.mark.skipif(sys.platform != "linux", reason="/proc is Linux's")
     def test_peak_memory_own(self) -> None:
-        """On Linux, peak memory is this process's own (its VmHWM).
+        """On Linux, peak memory is this process's own.
 
-        It is not the peak of the process that started it, which getrusage
-        would report.
+        It is not that of the process that started it, which getrusage would report.
         """
         peak = _system._own_peak()
         assert peak, peak
@@ -1187,7 +1188,7 @@ class _Installed:
 
 
 def _receipt(*indexes: str) -> str:
-    """Write uv's receipt for a tool installed from ``indexes``, or none named."""
+    """Write uv's receipt for a tool installed from ``indexes``, or with none named."""
     lines = ["[tool]", 'requirements = [{ name = "pprl-kit" }]']
     if indexes:
         named = ", ".join(f'{{ url = "{url}" }}' for url in indexes)
@@ -1269,9 +1270,9 @@ class TestInstallMethod:
     def test_detected(
         self, tmp_path: Path, *, receipt: bool, files: dict, kind: str, source: str
     ) -> None:
-        """How pprl was installed is detected, and logged without any local path.
+        """How pprl was installed is found, and logged without any local path.
 
-        It is detected from uv's receipt and the installer's records.
+        It comes from uv's receipt and the installer's records.
         """
         if receipt:
             write_text(tmp_path / "uv-receipt.toml", "")
@@ -1290,7 +1291,7 @@ class TestInstallMethod:
         ],
     )
     def test_wheel_hash(self, tmp_path: Path, archive: str, sha256: str | None) -> None:
-        """A wheel's SHA-256 is recorded when its installer recorded it."""
+        """A wheel's SHA-256 is recorded if its installer recorded it."""
         direct = (
             '{"url": "https://github.com/TuftsCTSI/pprl-kit/releases/download/v3.0.0/'
             f'pprl_kit-3.0.0-py3-none-any.whl", "archive_info": {archive}}}'
@@ -1317,10 +1318,10 @@ class TestInstallMethod:
     def test_index(
         self, tmp_path: Path, receipt: str, source: str, host: str | None
     ) -> None:
-        """An install from a package index is told apart by uv's receipt.
+        """Uv's receipt says which package index an install came from.
 
-        With no index named, or only PyPI, it is the release from PyPI. A
-        receipt that can't be read leaves the index unknown.
+        If it names no index, or only PyPI, this is the release from PyPI. If it cannot
+        be read, the index is unknown.
         """
         write_text(tmp_path / "uv-receipt.toml", receipt)
         method = _system.install_method(tmp_path, _Installed(INSTALLER="uv"))
@@ -1331,7 +1332,7 @@ class TestInstallMethod:
         assert host is None or host in shown, shown
 
     def test_git_commit(self, tmp_path: Path) -> None:
-        """A git install records its commit, which the log shows."""
+        """An install from git records its commit, which the log shows."""
         files = {
             "INSTALLER": "uv",
             "direct_url.json": '{"url": "https://github.com/TuftsCTSI/pprl-kit", '
@@ -1344,14 +1345,14 @@ class TestInstallMethod:
 
 
 def _crash_line(folder: Path) -> str:
-    """Return the last run's line about its crash, checking it holds no path."""
+    """Return the last run's line about its crash, and check that it has no path."""
     [line] = [line for line in log_info_lines(folder)[-1] if line.startswith("crash ")]
     assert str(folder) not in line, line
     return line
 
 
 def _fail_with_data(*_args: object, **_kwargs: object) -> None:
-    """Crash with an error that quotes data, raised while handling another."""
+    """Crash with an error that quotes data, raised while another is handled."""
     reason = f"{CANARY} was in the data"
     try:
         {}[reason]
@@ -1360,15 +1361,15 @@ def _fail_with_data(*_args: object, **_kwargs: object) -> None:
 
 
 class TestCrashes:
-    """What pprl says of an error that it doesn't expect."""
+    """What pprl says of an error that it does not expect."""
 
     def test_logged(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A crash is logged with where it happened, never with its text.
+        """A crash is logged with where it happened, and never with its text.
 
-        The log gives the places in pprl's code it passed through, the place
-        outside it where it was raised, and the same for the error that was
-        being handled. The message and the log share a code, which is the same
-        each time, and another for a crash elsewhere.
+        The log gives the places in pprl's code that it passed through, and the place
+        outside it where it was raised. It gives the same for the error that was being
+        handled. The message and the log have the same code, which is the same each
+        time, and different for a crash elsewhere.
         """
         _hash_workspace(tmp_path)
         codes = []
@@ -1396,8 +1397,8 @@ class TestCrashes:
     ) -> None:
         """A crash in a worker process is logged with its place in the worker.
 
-        It has the same code as the same crash in pprl's own process, which
-        is where a small example of the problem would run.
+        It has the same code as the same crash in pprl's own process, where a small
+        example of the problem would run.
         """
         _hash_workspace(tmp_path)
         hash_all = _hash.hash_all
@@ -1433,11 +1434,11 @@ class TestCrashes:
     @pytest.mark.parametrize(
         ("task", "argument", "attach", "message", "traced"),
         [
-            # More memory than any computer has
+            # More memory than any computer has.
             (bytearray, sys.maxsize, None, msg.OUT_OF_MEMORY, "MemoryError at "),
-            # A worker that ends at once, as when the system stops it
+            # A worker that ends at once, as when the system stops it.
             (os._exit, 1, None, msg.WORKER_STOPPED, "BrokenProcessPool at "),
-            # A worker that can't attach to the hashes
+            # A worker that cannot attach to the hashes.
             (
                 len,
                 "",
@@ -1458,7 +1459,7 @@ class TestCrashes:
         message: _wording.Message,
         traced: str,
     ) -> None:
-        """A worker that runs out of memory, is stopped or can't start is reported."""
+        """A worker that runs out of memory, is stopped or cannot start is reported."""
         _hash_workspace(tmp_path)
 
         def run(*_args: object) -> int:
@@ -1502,7 +1503,7 @@ class TestCrashes:
         assert files_in(tmp_path) == before
 
     def test_endless_calls(self) -> None:
-        """A function that calls itself without end is traced in a few places."""
+        """A function that calls itself without end is traced in only a few places."""
 
         def again(value: int) -> int:
             return again(value + 1) + 1
@@ -1517,10 +1518,10 @@ class TestCodeFingerprint:
     """The fingerprint of pprl's code, which says exactly which code ran."""
 
     def test_same_code_same_fingerprint(self, tmp_path: Path) -> None:
-        """A copy of pprl's files has its fingerprint; a change to them gives another.
+        """A copy of pprl's files has the same fingerprint. A change gives another.
 
-        Files that pprl doesn't ship (compiled files, an editor's backup) are
-        left out, and CRLF line endings count as LF.
+        It leaves out files that pprl does not ship, such as compiled files and an
+        editor's backup. CRLF line endings count as LF.
         """
         package = Path(_shipped.__file__).parent
         copy = tmp_path / "pprl"

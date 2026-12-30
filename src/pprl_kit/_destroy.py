@@ -1,38 +1,30 @@
 """Destroy a workspace with ``pprl destroy`` at the end of the project.
 
-The user runs ``pprl destroy`` in the workspace, with no arguments. It does
-the following:
+``pprl destroy`` does the following:
 
-1. Check that the current folder holds a marker, so that it never deletes
-   any other folder. A damaged marker, or one from another build, is
-   enough.
-2. List every file in the folder with its size, and ask the user to type
-   "yes". The list includes hidden and system files, whoever made them.
-3. Delete every file it can. The private key is deleted first, so if the
-   run is cut short, the files locked to that key no longer open, unless
-   there is another copy of it. The marker is deleted last, once nothing
-   else is left. The receipt is the record of this run, ending with its data
-   line (see _facts), followed by the workspace's log. Like everything a
-   role sends, it is written to the outbox:
-   outbox/coordinator/<owner>.receipt.txt, such as
-   outbox/coordinator/site_a.receipt.txt. If a receipt is already there, the
-   new one ends in _2, then _3 and so on. If the marker cannot be read, the
-   owner is unknown, and the receipt is named workspace.receipt.txt.
+1. Check that the current folder holds a marker, so that it never deletes any other
+   folder. A damaged marker, or one from another build, is enough.
+2. List every file in the folder, and ask the user to type "yes". The list includes
+   hidden and system files, whoever made them.
+3. Write the receipt.
+4. Delete every file that it can. The private keys are first. So if the run is cut
+   short, the files locked to those keys no longer open, unless there is another copy of
+   the keys. The marker is last, once nothing else is left.
+5. Complete the receipt.
 
-The folder itself stays, because the user created it. It holds the receipt
-and any files that could not be deleted, which the receipt lists. Running
-``pprl destroy`` again deletes the rest and keeps the receipts. In the
-coordinator's workspace, the final report, report.pdf, is kept too, and the
-receipt says so (see _report). In any other, a file of that name is deleted
-like the rest.
+The folder itself stays, because the user created it. It holds the receipt and any files
+that could not be deleted, which the receipt lists. If the user runs ``pprl destroy``
+again, it deletes the rest and keeps the receipts. It also keeps the final report in the
+coordinator's workspace. In any other workspace, a file of that name is deleted like the
+rest.
 
-The command writes no log, since it deletes the log. The receipt serves
-as its log. Its data line names the workspace's participant and project,
-the bundle set of the bundle in it, and the fingerprint of each role's
-public key, which lets the coordinator's report match the receipt to the
-bundles and the public key file the coordinator saved for the participant.
-A key that pprl link deleted has no fingerprint here, but link's own data
-line, earlier in the receipt, gives it.
+The receipt goes in the outbox, like everything that a role sends. It has the record of
+this run and then the workspace's log. The command writes no log, because it deletes the
+log.
+
+The data line of the run lets the coordinator's report match the receipt to the bundles
+and the public key files that the coordinator saved. If pprl link deleted a key, only
+link's own data line has its fingerprint.
 """
 
 import contextlib
@@ -82,11 +74,7 @@ if TYPE_CHECKING:
 
 
 def _listing(files: list[tuple[str, int]], known: set[str]) -> str:
-    """List each (name, size) on its own line, with the sizes lined up.
-
-    The numbers are right-aligned, and their units follow them. A name not in
-    ``known`` belongs to the user (see ``_named``).
-    """
+    """List each (name, size) on its own line, with the sizes lined up."""
     sizes = [_wording.size(size).split() for _, size in files]
     # pragma: no mutate start, a workspace holds its marker, so files is never empty
     name_width = max((len(name) for name, _ in files), default=0)
@@ -102,9 +90,8 @@ def _listing(files: list[tuple[str, int]], known: set[str]) -> str:
 def _named(name: str, known: set[str], text: str | None = None) -> str:
     """Prepare ``text`` (the file name, by default) for use in a message.
 
-    If pprl gave the file its name, the name is shown as it is. Otherwise the
-    file is one the user put in the workspace, so its name counts as text
-    the user supplied and is withheld from the log and the receipt.
+    A name that is not in ``known`` is one that the user gave, so the log and the
+    receipt withhold it.
     """
     text = name if text is None else text
     return text if name in known else _wording.supplied(text)
@@ -113,17 +100,9 @@ def _named(name: str, known: set[str], text: str | None = None) -> str:
 def known_names(marker: Marker | None, settings: dict | None) -> set:
     """List the names that pprl gives the files in a workspace, based on its roles.
 
-    The names include the marker, the log, the invitation, the bundle and
-    the public key file, and for each role, its private key, its inputs and
-    outputs, and the files it receives. An
-    upload is listed under its own name and also under the name the role
-    that receives it gives it.
-    The coordinator's are its private key, its settings, and the files named
-    for each participant (see ``_project_files``), and if they are also a
-    site's participant, the site's
-    files too, with no invitation.
-    Each table's CSV file in a folder of tables is listed too. If the marker
-    cannot be read, no role-specific names are included.
+    A file to send can have two names: the one its sender writes, and the one its
+    receiver saves. If the marker cannot be read, no names that depend on a role are
+    included.
     """
     # pragma: no mutate start, the outbox is listed only if a link replaces it
     known = {_workspace.MARKER_NAME, "outbox"}
@@ -175,17 +154,9 @@ def known_names(marker: Marker | None, settings: dict | None) -> set:
 
 
 def _project_files(settings: dict) -> list[str]:
-    """List the files in the coordinator's workspace named for each participant.
+    """List the files in the coordinator's workspace that are named for a participant.
 
-    These are the ones for each entry in `people` that holds anything: the
-    guide that pprl invite writes, and for each participant who holds a role
-    besides the coordinator's, the public key file they send back and the
-    bundle that pprl bundles writes. Every participant but the coordinator
-    also has an invitation, and the receipt they send at the end (see
-    receipt_name). The coordinator's own guide and bundle are in the
-    workspace itself, and every other participant's in the outbox folder
-    named for them. ``settings`` are the project's, in which only the roles
-    and sites that are text are read.
+    Nothing has checked ``settings``, so this skips any part that is not valid.
 
     >>> _project_files({"people": ["jo", {"site": 2}, {"site": "site_a"}]})
     ['outbox/site_a/site_a.guide.pdf', 'outbox/site_a/site_a.invitation.pprl', \
@@ -229,8 +200,7 @@ def _project_files(settings: dict) -> list[str]:
 def _written(file: File, site: str | None, settings: dict) -> list[str]:
     """List where a role keeps ``file``, which it writes to send.
 
-    An agent that writes a copy for each site keeps every copy, each in the
-    outbox folder of its site.
+    If an agent writes a copy for each site, it keeps every copy.
     """
     # pragma: no mutate start, no site sends a copy of a file to each site
     if file.sent_to == SITE and site is None:
@@ -240,12 +210,11 @@ def _written(file: File, site: str | None, settings: dict) -> list[str]:
 
 
 def contents(folder: Path, marker: Marker | None) -> list[tuple[str, int]]:
-    """List every file and link under ``folder``, with its size.
+    """List every file and link under ``folder``, with its size, in order.
 
-    Links are never followed, so nothing outside the folder is listed or
-    deleted. Each entry is (path relative to ``folder``, size), and the list
-    is sorted. Receipts from earlier runs of pprl destroy are left out, and
-    so is the final report if ``marker`` is the coordinator's.
+    Links are never followed, so nothing outside the folder is listed or deleted.
+    Receipts from earlier runs are left out, and so is the final report if ``marker`` is
+    the coordinator's.
     """
     kept = _kept_report(marker)
     found = []
@@ -258,12 +227,9 @@ def contents(folder: Path, marker: Marker | None) -> list[tuple[str, int]]:
 
 
 def _settings(folder: Path, marker: Marker | None) -> dict | None:
-    """Return the workspace's settings, or None if they cannot be read.
+    """Return what can be read of the workspace's settings.
 
-    These are project.yml's, in the coordinator's workspace, and those of
-    every part of the bundle that can be opened. A missing or damaged
-    marker, bundle or project.yml must not stop a workspace from being
-    destroyed.
+    A missing or damaged marker, bundle or project.yml must not stop pprl destroy.
     """
     if marker is None:
         return {}
@@ -288,11 +254,7 @@ def _key_roles(marker: Marker) -> list[Role]:
 
 
 def _notes(marker: Marker | None) -> list:
-    """Note anything unusual about the workspace being destroyed, for the receipt.
-
-    This is either a marker that cannot be read, or a workspace made by
-    another build of pprl.
-    """
+    """Note anything unusual about the workspace, for the receipt."""
     if marker is None:
         return [msg.DESTROY_NOTE_MARKER]
     note = _workspace.other_build(
@@ -304,11 +266,7 @@ def _notes(marker: Marker | None) -> list:
 
 
 def destroy() -> int:
-    """Run ``pprl destroy`` in a workspace and return the exit code.
-
-    Delete every file in the workspace. Leave the folder, with
-    the receipt in it.
-    """
+    """Run ``pprl destroy`` in a workspace, and return the exit code."""
     folder = workspace()
     if not _workspace.is_workspace(folder):
         return fail(msg.DESTROY_NOT_A_WORKSPACE())
@@ -348,12 +306,7 @@ def destroy() -> int:
 
 
 def _facts(folder: Path, marker: Marker | None, settings: dict | None) -> dict:
-    """Start the data line of pprl destroy's record (see _facts).
-
-    It names the workspace's participant, project, the bundle set of its
-    bundle, whose contents are ``settings``, and each role's key fingerprint.
-    Each is null if it is unknown.
-    """
+    """Start the data line of pprl destroy's record. A fact is null if it is unknown."""
     if marker is None:
         return {"participant": None, "command": "destroy"} | dict.fromkeys(
             ("project", "bundle_set", "key_fingerprints")
@@ -370,9 +323,8 @@ def _facts(folder: Path, marker: Marker | None, settings: dict | None) -> dict:
 def _fingerprints(folder: Path, marker: Marker) -> dict[str, str | None]:
     """Return the fingerprint of each role's public key, by role.
 
-    Each is read from the role's private key, and is None if that file
-    cannot be read, or was deleted earlier. The coordinator's private key
-    only signs, so it has none.
+    It is None if the private key file cannot be read, or was deleted earlier. The
+    coordinator's private key only signs, so it has none.
     """
     from ._locking import fingerprint  # noqa: PLC0415 (loads cryptography)
 
@@ -398,52 +350,48 @@ def _delete(
     receipt: Path,
     known: set[str],
 ) -> int:
-    """Delete every file in the workspace ``folder``, and write the ``receipt``.
+    """Delete every file in the workspace ``folder``, and return the exit code.
 
-    Files never go to a recycle bin. The private key is deleted first. The
-    marker is deleted last, once nothing else is left, including files that
-    appeared after ``files`` was listed. Those are reported as left. Return
-    the exit code.
+    Files never go to a recycle bin. A file that appeared after ``files`` was listed is
+    left, and is reported.
 
-    The receipt is written first, starting with the workspace's log,
-    which is about to be deleted. It is completed at the end with this run's
-    record (``shown`` and what follows), the files that could not be
-    deleted, and then the log.
+    The receipt is written before anything is deleted, so that a run that is cut short
+    leaves one. It holds the workspace's log, which is about to be deleted.
     """
-    role = (
+    holder = (
         msg.log_holder(marker.roles, marker.site)
         if marker
         else msg.DESTROY_UNKNOWN_OWNER
     )
     log = folder / marker.log_name if marker else None
-    # Users may edit the log, perhaps in another encoding, which must not
-    # stop destroy.
-    appendix = "\n" + (
+    # A user can save the log in another encoding, which must not stop destroy.
+    log_copy = "\n" + (
         f"{msg.DESTROY_RECEIPT_LOG}\n{read_text(log, errors='replace')}"
         if log and log.is_file()
         else f"{msg.DESTROY_RECEIPT_NO_LOG}\n"
     )
-    draft = [*shown, msg.DESTROY_RECEIPT_UNFINISHED]
-    made = [p for p in (receipt.parent.parent, receipt.parent) if not p.exists()]
+    unfinished = [*shown, msg.DESTROY_RECEIPT_UNFINISHED]
+    new_folders = [p for p in (receipt.parent.parent, receipt.parent) if not p.exists()]
     try:
         make_folder(receipt.parent)
-        write_text(receipt, record(role, "pprl destroy", run, draft, 1) + appendix)
+        write_text(
+            receipt, record(holder, "pprl destroy", run, unfinished, 1) + log_copy
+        )
     except OSError:
-        for path in reversed(made):  # Leave the workspace as it was.
+        for path in reversed(new_folders):  # Leave the workspace as it was.
             with contextlib.suppress(OSError):
                 remove_folder(path)
         return fail(msg.DESTROY_RECEIPT_FAILED())
     left = _delete_files(folder, files)
     if not left:
-        # A file that appeared after the listing is still there, so the
-        # marker stays until it is deleted too.
+        # While a file that appeared after the listing is there, the marker stays.
         left = [e for e in contents(folder, marker) if e[0] != _workspace.MARKER_NAME]
     if not left:
         try:
             remove(folder / _workspace.MARKER_NAME)
         except OSError:
             left = [e for e in files if e[0] == _workspace.MARKER_NAME]
-    # The receipt shows what this run showed, wherever it runs, so no [DONE].
+    # The receipt must not depend on where pprl runs, so it has no [DONE] line.
     if not left:
         finish_progress()
     with held() as rest:
@@ -451,28 +399,29 @@ def _delete(
             fail(msg.DESTROY_INCOMPLETE(count=len(left)))
             show(_listing(left, known))
         else:
-            _report(receipt.relative_to(folder).as_posix())
+            ok_user(msg.DESTROYED())
+            ok_user(msg.DESTROY_RECEIPT(name=receipt.relative_to(folder).as_posix()))
             kept = _kept_report(marker)
             if kept and (folder / kept).is_file():
                 ok_user(msg.DESTROY_KEPT_REPORT(name=kept))
     code = 1 if left else 0
     write_text(
         receipt,
-        record(role, "pprl destroy", run, [*shown, *rest], code) + appendix,
+        record(holder, "pprl destroy", run, [*shown, *rest], code) + log_copy,
         replace=True,
     )
     return code
 
 
 def _delete_files(folder: Path, files: list[tuple[str, int]]) -> list[tuple[str, int]]:
-    """Delete each of ``files`` in ``folder`` except the marker, then empty folders.
+    """Delete each of ``files`` except the marker, and then the empty folders.
 
-    Delete any private key first. Return the entries of the files that could
-    not be deleted, sorted by name.
+    Return the entries of the files that could not be deleted, sorted by name.
     """
     left = []
     add_work(len(files))
-    for name, size in sorted(files, key=lambda entry: not _is_private_key(entry[0])):
+    keys_first = sorted(files, key=lambda entry: not _is_private_key(entry[0]))
+    for name, size in keys_first:
         if name != _workspace.MARKER_NAME:
             try:
                 remove(folder / name)
@@ -486,21 +435,15 @@ def _delete_files(folder: Path, files: list[tuple[str, int]]) -> list[tuple[str,
 def _is_private_key(name: str) -> bool:
     """Tell whether ``name``, a path in a workspace, is named as a private key.
 
-    Any owner's counts, since the marker that names the owner may be damaged.
+    Any owner's counts, because the marker that names the owner can be damaged.
     """
     return name.endswith(_pprl_file.file_name("private_key"))
-
-
-def _report(receipt: str) -> None:
-    """Show that the workspace was deleted, and the receipt's path."""
-    ok_user(msg.DESTROYED())
-    ok_user(msg.DESTROY_RECEIPT(name=receipt))
 
 
 def _kept_report(marker: Marker | None) -> str | None:
     """Return the final report's path in a workspace that keeps it, or None.
 
-    Only the coordinator's does. Another role's file of that name may hold
+    Only the coordinator's does. In another workspace, a file of that name can hold
     patient data.
     """
     return REPORT if marker and Role.COORDINATOR in marker.roles else None
@@ -513,11 +456,7 @@ def _is_receipt(name: str) -> bool:
 
 
 def _receipt_path(folder: Path, marker: Marker | None) -> Path:
-    """Return the receipt's path, in the outbox, named for the owner.
-
-    The owner is unknown if the marker cannot be read. Add _2, _3... if a
-    file with that name is already there.
-    """
+    """Return a path for the receipt that no file has yet."""
     owner = marker.name if marker else msg.DESTROY_NO_OWNER
     n = 1
     while (path := folder / RECEIPTS / receipt_name(owner, n)).exists():

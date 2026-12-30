@@ -1,10 +1,12 @@
-"""Merge one table the way pprl 3.0.0.dev0 did, one group at a time.
+"""Merge one table as pprl 3.0.0.dev0 did, one group at a time.
 
-This is the reference that the faster merge in pprl must match, row for
-row (the merge tests compare them). It is copied unchanged, except for this
-docstring, ``_as_dates``, which reads only dates without a time,
-``_winning_row``, which ranks every row of a group that has no value in the
-column, and ``_ranks``, without take_first_site, which pprl no longer has.
+This is the reference that pprl's faster merge must match, row for row. Do not change
+it. It is a copy of that release's code, except for:
+
+- this docstring
+- ``_as_dates``, which reads only dates without a time
+- ``_winning_row``, which ranks every row of a group with no value in the column
+- ``_ranks``, without take_first_site, which pprl no longer has
 """
 
 import pandas as pd

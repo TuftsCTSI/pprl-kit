@@ -1,4 +1,4 @@
-"""Collect every file that a block of a test writes, even one deleted again."""
+"""Collect every file that a block of a test writes, even one that is then deleted."""
 
 import contextlib
 import os
@@ -14,18 +14,18 @@ if TYPE_CHECKING:
 
 @dataclass
 class Written:
-    """The files that a ``written`` block has written, with what they held.
+    """The files that a ``written`` block wrote, and what they held.
 
-    ``opened`` holds the path of each file opened to write, and ``contents``
-    each (path, contents), read just before the file was deleted or renamed,
-    or else once the block ended.
+    ``opened`` has the path of each file that was opened to write. ``contents`` has each
+    (path, contents), read just before the file was deleted or renamed, or once the
+    block ended.
     """
 
     opened: set[Path] = field(default_factory=set)
     contents: list[tuple[Path, bytes]] = field(default_factory=list)
 
     def keep(self, path: Path) -> None:
-        """Read what the file at ``path`` holds, if the block wrote it."""
+        """Keep what the file at ``path`` holds, if the block wrote it."""
         if path in self.opened and path.is_file():
             self.contents.append((path, path.read_bytes()))
 
@@ -41,10 +41,10 @@ class Written:
         )
 
     def holding(self, values: Iterable[str | bytes]) -> dict[str, bytes]:
-        """Find which of ``values`` can be read in each file, by its name.
+        """Find which of ``values`` can be read in each file, by the file's name.
 
-        Compressed files are decompressed first, as are the insides of pprl
-        files and working files. Only one value is given for each file.
+        This also looks in what the file decompresses to. It finds only one value for
+        each file.
         """
         sought = [v.encode("utf-8") if isinstance(v, str) else v for v in values]
         assert sought, "There is something to look for"
@@ -59,9 +59,9 @@ class Written:
 def _readable(held: bytes) -> list[bytes]:
     """Return a file's bytes, and what they decompress to, if they do.
 
-    The bytes of a working file are also returned without the length before
-    each piece, with and without the tag that encryption adds to its end, so
-    that data that was not encrypted is seen even if it runs across pieces.
+    A working file is in pieces, each after its length, and encryption adds a tag to the
+    end of each. So also return its pieces joined, with and without their last 16 bytes.
+    This finds data that was not encrypted, even if it runs across pieces.
     """
     pieces = _pieces(held)
     joined = [b"".join(pieces), b"".join(piece[:-16] for piece in pieces)]
@@ -74,7 +74,7 @@ def _readable(held: bytes) -> list[bytes]:
 
 
 def _pieces(held: bytes) -> list[bytes]:
-    """Split a working file's bytes into its pieces. Any other file gives none."""
+    """Return a working file's pieces, or none for any other file."""
     pieces, start = [], 0
     while start < len(held):
         end = start + 4 + int.from_bytes(held[start : start + 4], "big")
@@ -85,12 +85,12 @@ def _pieces(held: bytes) -> list[bytes]:
     return pieces
 
 
-# What the written() block in progress has written, if there is one.
+# What each ``written`` block in progress has written, the innermost last.
 _writing: list[Written] = []
 
 
 def _note_written(event: str, args: tuple) -> None:
-    """Note each file written, and what it holds before it goes, for ``written``."""
+    """Note each file that is opened to write, and what it holds before it goes."""
     if not _writing or not args or not isinstance(args[0], str | os.PathLike):
         return
     found, path = _writing[-1], Path(args[0]).absolute()
@@ -99,7 +99,7 @@ def _note_written(event: str, args: tuple) -> None:
             found.opened.add(path)
     elif event in ("os.remove", "os.rename", "os.link"):
         found.keep(path)
-    elif event == "shutil.rmtree":  # It deletes the files by name alone.
+    elif event == "shutil.rmtree":  # Its own deletions give no full paths.
         for inside in [p for p in found.opened if p.is_relative_to(path)]:
             found.keep(inside)
 
@@ -109,10 +109,10 @@ sys.addaudithook(_note_written)
 
 @contextlib.contextmanager
 def written() -> Generator[Written]:
-    """Collect every file written inside the block, even one deleted again.
+    """Collect every file that the block writes, even one that is then deleted.
 
-    Only this process's files are collected, and not its worker processes'.
-    Fail if what a file held could not be read.
+    This does not see what worker processes write. Fail if what a file held could not be
+    read.
     """
     found = Written()
     _writing.append(found)

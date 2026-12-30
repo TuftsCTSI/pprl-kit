@@ -1,10 +1,9 @@
-"""Search over thresholds and fields' shares for linkage settings.
+"""Link synthetic data with many settings, to help choose a threshold and shares.
 
 uv run python -m tools.sweep <settings file>
 
-A coordinator runs this on synthetic data, to choose a project's threshold
-and its fields' shares. It hashes the patient files with each set of
-shares, and links them at each threshold.
+A sweep hashes the patient files with each set of shares, and links them at each
+threshold.
 """
 
 import sys
@@ -50,26 +49,21 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-# The steps of the bar. The sweep prepares first. Then, for each set of
-# shares, it prepares again, hashes each site's records, and links them once
-# for every threshold (see _planned). Each step's share of the bar is the
-# number of pairs it compares, or the equivalent amount of time.
+# The steps of the progress bar, until the patient files are read and the rest can be
+# planned. Each has the number of pairs it compares, or that take as long.
 STEPS = ((msg.STEP_PREPARING, 1), (msg.STEP_LINKING, 99))
 
 # The prefix of the result columns that hold each field's share.
 SHARE = "share_"
 
-
+# How many pairs link compares in the time that it takes to prepare, or to hash, one
+# record.
 PREPARING_PAIRS_PER_RECORD = 1_000
 HASHING_PAIRS_PER_RECORD = 11_000
 
 
 def _linking_pairs(sizes: list[int], thresholds: int) -> int:
-    """Count the work of linking files of ``sizes`` at each of ``thresholds``.
-
-    The work is in pairs compared, or the equivalent in time (see
-    _link.sweep_work).
-    """
+    """Count the pairs compared to link files of ``sizes``, or that take as long."""
     return sum(pairs for _, pairs in _link.sweep_work(sizes, thresholds))
 
 
@@ -78,7 +72,6 @@ def _site(i: int) -> str:
     return f"file_{i + 1}"
 
 
-# Every key a sweep config may have.
 SWEEP_KEYS = (
     "patients",
     "patient_id",
@@ -101,10 +94,7 @@ def _is_share(value: object) -> bool:
 
 
 def _check_workers(ctx: ValidationContext, workers: object) -> int:
-    """Check the number of worker processes.
-
-    It must be a positive whole number, or absent, meaning all cores.
-    """
+    """Check `workers`, and return it, or the number of processors if it is absent."""
     if workers is None:
         return _system.cpus()
     if is_whole_number(workers) and workers > 0:
@@ -114,9 +104,7 @@ def _check_workers(ctx: ValidationContext, workers: object) -> int:
 
 
 def _threshold_problem(thresholds: object) -> str | None:
-    """Check that ``thresholds`` is a list of numbers from 0 to 1.
-
-    Return a message if it is not, or None if it is.
+    """Return a message if ``thresholds`` is not a list of numbers from 0 to 1.
 
     >>> _threshold_problem([0.9, 0.95]) is None
     True
@@ -133,16 +121,15 @@ def _threshold_problem(thresholds: object) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# Config expansion
+# Settings
 # ---------------------------------------------------------------------------
 
 
 def _share_sets(ctx: ValidationContext, config: dict) -> list[dict] | None:
     """Check a sweep's `fields`, which is one set of shares or a list of them.
 
-    Return the list, or None after recording the problems in ctx.
+    Return the list, or None after reporting the problems. For example:
 
-    Example config YAML:
         fields:
           - name: {type: text, share: 0.50, required_for_hashing: false}
             dob: {type: date, share: 0.50, required_for_hashing: false}
@@ -158,49 +145,31 @@ def _share_sets(ctx: ValidationContext, config: dict) -> list[dict] | None:
     return share_sets
 
 
-def _format_schema_label(fields: dict) -> str:
-    """Label a grid entry compactly by its shares."""
-    return ", ".join(f"{name}={w}" for name, w in field_shares(fields).items())
+def _share_label(fields: dict) -> str:
+    """Name a set of fields by its shares, such as name=0.5, dob=0.5."""
+    return ", ".join(f"{name}={share}" for name, share in field_shares(fields).items())
 
 
 # ---------------------------------------------------------------------------
-# Shared sweep helpers
+# Linking and showing results
 # ---------------------------------------------------------------------------
 
 
-def _sweep_thresholds(
+def _linked_results(
     hash_files: list[HashFile],
     thresholds: list[float],
-    n: int | None,
+    true_pairs: int | None,
     workers: int,
 ) -> list[dict]:
-    """Link the hash files at each threshold and collect linkage metrics.
+    """Link the hash files at each threshold, and return a row of results for each.
 
-    The records are compared once, for every threshold (see
-    _link.linked_at). The results are the same as from running link at
-    each threshold.
-
-    Parameters
-    ----------
-    hash_files : list of HashFile
-        The hash files, as check_hash_files checked them.
-    thresholds : list of float
-        Thresholds to evaluate (will be sorted internally).
-    n : int or None
-        Ground-truth pair count. Enables precision/recall/f1 when set.
-    workers : int
-        The number of processes to compare records in.
-
-    Returns
-    -------
-    list of dict
-        Result dicts with keys: threshold, matches, and (if n is set)
-        precision, recall, f1, tp, fp, fn.
+    The records are compared once for every threshold. The results are the same as from
+    linking at each one. If the number of ``true_pairs`` is known, each row also has the
+    linkage's precision, recall and F1.
     """
     thresholds = sorted(thresholds)
     sizes = [len(hash_file.hashes) for hash_file in hash_files]
     step(msg.STEP_LINKING)
-    # The bar starts before the comparison, as link's does.
     steps = [
         (pprl_msg.STEP_READING_HASHES, 0),
         *_link.sweep_work(sizes, len(thresholds)),
@@ -208,25 +177,21 @@ def _sweep_thresholds(
     with silenced(), progress("link", steps):
         linked = _link.linked_at(hash_files, thresholds, workers)
     results = []
-    for t, linkages in paired(thresholds, linked):
-        match_count = linkages["group_id"].nunique()
-        row = {
-            "threshold": t,
-            "matches": match_count,
-        }
+    for threshold, linkages in paired(thresholds, linked):
+        row = {"threshold": threshold, "matches": linkages["group_id"].nunique()}
 
-        if n is not None:
-            pr = precision_recall(linkages, n)
-            row.update(pr)
-            row["f1"] = f1_score(pr["precision"], pr["recall"])
+        if true_pairs is not None:
+            quality = precision_recall(linkages, true_pairs)
+            row.update(quality)
+            row["f1"] = f1_score(quality["precision"], quality["recall"])
 
         results.append(row)
 
     return results
 
 
-def _format_best_result(best: dict) -> str:
-    """Format the threshold and shares of a best-result row for display."""
+def _shown_settings(best: dict) -> str:
+    """Write the threshold and the shares of a row of results, to show them."""
     shares = ", ".join(
         f"{key.removeprefix(SHARE)}={value:g}"
         for key, value in best.items()
@@ -244,17 +209,15 @@ def _finish_sweep(count: int, out_path: Path | None) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Sweep entry point
+# The sweep
 # ---------------------------------------------------------------------------
 
 
 def sweep(config_path: str) -> int:
-    """Run a search over linkage settings.
+    """Link the patient files with every combination of shares and threshold.
 
-    For each set of shares, hash the patient files and measure their
-    density. Then try each threshold and compute linkage quality metrics.
+    The settings file is, for example:
 
-    Config YAML (see _share_sets):
         patients: ["site_a.csv", "site_b.csv"]
         patient_id: person_id
         fields:
@@ -270,13 +233,14 @@ def sweep(config_path: str) -> int:
         output: sweep_results.csv
         assessment: true
 
-    With ``assessment: true``, precision and recall treat the ``patient_id``
-    column as the ground truth. Records at different sites with the same id
-    are the same person. This holds for patient files that synth wrote with
-    shared person ids.
+    ``fields`` can also be a list, with one item for each set of shares.
 
-    A sweep hashes with a new secret, and only in memory. The
-    choice of secret does not affect how well records link.
+    With ``assessment: true``, records at different sites with the same ``patient_id``
+    must be of the same person, as in patient files that synth wrote with shared person
+    ids. Precision and recall depend on it.
+
+    A sweep makes a new secret, and keeps its hashes only in memory. The choice of
+    secret does not affect how well records link.
     """
     config = load_config(config_path, SWEEP_KEYS)
     if isinstance(config, int):
@@ -285,32 +249,32 @@ def sweep(config_path: str) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Search over shares with re-hashing
+# Steps of a sweep
 # ---------------------------------------------------------------------------
 
 
 def _check_hashed(
     ctx: ValidationContext, config: dict
 ) -> tuple[list[dict] | None, bool]:
-    """Check the settings that say how a sweep hashes, written as in project.yml.
+    """Check the settings that say how to hash, which are as in project.yml.
 
-    Return the sets of fields (see _share_sets), and whether `patient_id` is
-    usable. Every setting that the config leaves out is reported.
+    Return the sets of fields, and whether `patient_id` can be used.
     """
     for key in ("patient_id", "fields", "hashing", "assessment"):
         if key not in config:
             ctx.fail(msg.Label.SETTINGS, msg.SWEEP_MISSING_KEY(key=key))
-    grid = _share_sets(ctx, config)
+    share_sets = _share_sets(ctx, config)
     if "hashing" in config:
-        _encoding.check_settings(ctx, config["hashing"], grid or [])
+        _encoding.check_settings(ctx, config["hashing"], share_sets or [])
     id_ok = "patient_id" in config and all(
-        check_id_column(ctx, config["patient_id"], each) for each in (grid or [None])
+        check_id_column(ctx, config["patient_id"], each)
+        for each in (share_sets or [None])
     )
-    return grid, id_ok
+    return share_sets, id_ok
 
 
 def _check_assessment(ctx: ValidationContext, value: object) -> bool | None:
-    """Return `assessment`, or None after recording that it is not true or false."""
+    """Return `assessment`, or None after reporting that it is not true or false."""
     if isinstance(value, bool):
         return value
     ctx.fail(
@@ -320,14 +284,11 @@ def _check_assessment(ctx: ValidationContext, value: object) -> bool | None:
     return None
 
 
-def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tuple:
-    """Check every setting and input file of a sweep, recording problems in ctx.
+def _check_config(ctx: ValidationContext, config: dict, folder: Path) -> tuple:
+    """Check every setting and patient file, so that hashing cannot fail later.
 
-    The patient files are checked the same way hash checks them, except that
-    extra columns are allowed, since only the schema's fields are hashed.
-    This way hashing cannot fail once the sweep has started. Each patient
-    file is read here, once, and its rows are returned for the sweep to use,
-    or None for a file that failed.
+    A patient file may have columns that are not fields. Return its rows, or None in
+    their place if it has a problem, so that no file is read twice.
     """
     patients = config.get("patients")
     if not (isinstance(patients, list) and len(patients) > 1):
@@ -343,7 +304,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
     if "assessment" in config:
         assessment = _check_assessment(ctx, config["assessment"])
     workers = _check_workers(ctx, config.get("workers"))
-    grid, id_ok = _check_hashed(ctx, config)
+    share_sets, id_ok = _check_hashed(ctx, config)
 
     out_path = None
     if config.get("output") is not None:
@@ -352,7 +313,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
         )
 
     frames = []
-    if grid and id_ok:
+    if share_sets and id_ok:
         for p in patients:
             _, df = check_input_csv(
                 ctx,
@@ -364,7 +325,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
                 supplied=False,
             )
             frames.append(df)
-            for fields in grid:
+            for fields in share_sets:
                 check_patients(
                     ctx,
                     df,
@@ -373,7 +334,7 @@ def _check_grid_config(ctx: ValidationContext, config: dict, folder: Path) -> tu
                     id_column=config["patient_id"],
                     allow_unhashed=True,
                 )
-    return frames, grid, assessment, workers, out_path
+    return frames, share_sets, assessment, workers, out_path
 
 
 def check_patients(
@@ -387,14 +348,11 @@ def check_patients(
 ) -> pd.DataFrame | None:
     """Check the rows of a synthetic patient file named ``name``, and the fields.
 
-    ``df`` is None if the file could not be read.
+    ``df`` is None if the file could not be read. A row that pprl hash would not hash is
+    a problem, unless ``allow_unhashed`` is set and other rows remain.
 
-    The rows must have the columns study_id and the fields, and any other
-    column is left out. ``id_column`` allows an id column other than
-    study_id. Rows that pprl hash would not hash (see Unhashed) are an
-    error, unless ``allow_unhashed`` is set and other rows remain.
-
-    Return the rows ready to hash, or None if anything failed.
+    Return the ids, as study_ids, and the fields, ready to hash. Any other column is
+    left out. Return None if there was a problem.
     """
     types = check_fields(ctx, fields)
     if df is not None and len(df) == 0:
@@ -433,9 +391,9 @@ def check_patients(
 def _check_ids(
     ctx: ValidationContext, df: pd.DataFrame, name: str | None, column: str
 ) -> None:
-    """Check that every id in ``column`` has no surrounding spaces and is unique.
+    """Check that every id is unique, and has no spaces around it.
 
-    Each offending row is listed by its row number, never by its id.
+    Messages list the rows by number, and never show an id.
     """
     ids = df[column]
     bad = badly_written(ids)
@@ -464,7 +422,7 @@ def _check_ids(
 
 
 def _planned(sizes: list[int], share_sets: int, thresholds: int) -> list:
-    """Plan a sweep's remaining steps, once it has read its patient files."""
+    """Plan the rest of the progress bar, from the number of rows in each file."""
     records = sum(sizes)
     return [
         (msg.STEP_PREPARING, PREPARING_PAIRS_PER_RECORD * records),
@@ -474,9 +432,9 @@ def _planned(sizes: list[int], share_sets: int, thresholds: int) -> list:
 
 
 def _run_sweep(config: dict, folder: Path) -> int:
-    """Search over sets of shares, re-hashing for each set."""
+    """Check the settings and files, and then hash and link with each set of shares."""
     ctx = ValidationContext()
-    frames, grid, assessment, workers, out_path = _check_grid_config(
+    frames, share_sets, assessment, workers, out_path = _check_config(
         ctx, config, folder
     )
     if ctx.conclude():
@@ -486,31 +444,29 @@ def _run_sweep(config: dict, folder: Path) -> int:
     if len(patients) != len(frames):
         raise AssertionError
     sizes = [len(df) for df in patients]
-    plan_steps(_planned(sizes, len(grid), len(config["thresholds"])))
-    stoppable("link", _link.comparisons(sizes) * len(grid))
+    plan_steps(_planned(sizes, len(share_sets), len(config["thresholds"])))
+    stoppable("link", _link.comparisons(sizes) * len(share_sets))
     secret = new_secret()
     thresholds = sorted(config["thresholds"])
     id_column = config["patient_id"]
 
-    n = None
-    if assessment:
-        n = count_true_pairs(patients, id_column)
+    true_pairs = count_true_pairs(patients, id_column) if assessment else None
 
     results = []
-    for index, fields in enumerate(grid, 1):
+    for index, fields in enumerate(share_sets, 1):
         place = {
             "index": index,
-            "total": len(grid),
-            "label": _wording.supplied(_format_schema_label(fields)),
+            "total": len(share_sets),
+            "label": _wording.supplied(_share_label(fields)),
         }
         step(msg.STEP_PREPARING)
         hash_files = _hashed(patients, id_column, secret, fields, config["hashing"])
         row_base = (
-            _schema_columns(fields)
-            | _folded_columns(config["hashing"])
+            _share_columns(fields)
+            | _folding_columns(config["hashing"])
             | _density_columns(hash_files)
         )
-        threshold_results = _sweep_thresholds(hash_files, thresholds, n, workers)
+        threshold_results = _linked_results(hash_files, thresholds, true_pairs, workers)
 
         _add_marginal_rates(threshold_results)
         results.extend(row_base | row for row in threshold_results)
@@ -521,11 +477,11 @@ def _run_sweep(config: dict, folder: Path) -> int:
             note_user(msg.SWEEP_CONFIG_DONE(**place))
 
     if out_path is not None:
-        _write_grid_results(results, out_path)
+        _write_results(results, out_path)
     finish_progress()
     show()
     _report_best(results, assessment=assessment)
-    _finish_sweep(len(thresholds) * len(grid), out_path)
+    _finish_sweep(len(thresholds) * len(share_sets), out_path)
     return 0
 
 
@@ -536,14 +492,11 @@ def _hashed(
     fields: dict,
     hashing: dict,
 ) -> list[HashFile]:
-    """Hash each patient file's rows for one grid entry, in memory.
+    """Hash each patient file's rows with one set of fields, in memory.
 
-    ``patients`` holds each file's rows, as the checks read them. Hashing
-    uses the grid entry's shares and the ``hashing`` settings.
-    Use the file's ids as study_ids, so the assessment can compare them.
-    Leave out the rows that pprl hash would not hash. The
-    assessment counts their matches as missed, so it shows what a required
-    field costs.
+    The file's ids become study_ids, so that the assessment can compare them. Rows that
+    pprl hash would not hash are left out. The assessment counts their matches as
+    missed, so it shows what a required field costs.
     """
     settled = _encoding.settle(fields, hashing)
     types = field_types(fields)
@@ -562,26 +515,22 @@ def _hashed(
     return hash_files
 
 
-def _schema_columns(fields: dict) -> dict:
-    """Put a grid entry's shares in the first columns of its result rows."""
-    return {f"{SHARE}{name}": w for name, w in field_shares(fields).items()}
+def _share_columns(fields: dict) -> dict:
+    """Return the result columns that hold each field's share."""
+    return {f"{SHARE}{name}": share for name, share in field_shares(fields).items()}
 
 
-def _folded_columns(hashing: dict) -> dict:
-    """Give the hashes' length once folded, and the share a full record sets.
+def _folding_columns(hashing: dict) -> dict:
+    """Return the length of the hashes that link compares, and a full record's density.
 
-    These describe the hashes that link compares. The hashing settings
-    describe them before folding.
+    The hashing settings give both as they are before folding.
     """
     length, share = _encoding.after_folding(hashing)
     return {"compared_bits": length, "expected_density": share}
 
 
 def _density_columns(hash_files: list[HashFile]) -> dict:
-    """Measure the density of a grid entry's hashes, as result columns.
-
-    The density covers all of the entry's files together.
-    """
+    """Return the density of every file's hashes together, as result columns."""
     density = density_stats([h for hash_file in hash_files for h in hash_file.hashes])
     return {
         "density_mean": density["density_mean"],
@@ -591,10 +540,9 @@ def _density_columns(hash_files: list[HashFile]) -> dict:
 
 
 def _add_marginal_rates(threshold_results: list[dict]) -> None:
-    """Add each threshold's marginal match rate to its row.
+    """Add to each row how many matches are lost per unit of threshold, up to the next.
 
-    The rate is the number of matches lost per unit of threshold between this
-    threshold and the next (a finite difference). The last row gets NaN.
+    The last threshold has no next one, so its rate is NaN.
     """
     for row, following in pairwise(threshold_results):
         dt = following["threshold"] - row["threshold"]
@@ -604,10 +552,10 @@ def _add_marginal_rates(threshold_results: list[dict]) -> None:
         threshold_results[-1]["marginal_match_rate"] = nan
 
 
-def _write_grid_results(results: list[dict], out_path: Path) -> None:
-    """Write a sweep's result rows to the CSV file ``out_path``."""
+def _write_results(results: list[dict], out_path: Path) -> None:
+    """Write the rows of results to the CSV file ``out_path``."""
     results_df = pd.DataFrame(results)
-    schema_cols = [c for c in results_df.columns if c.startswith(SHARE)]
+    share_cols = [c for c in results_df.columns if c.startswith(SHARE)]
     linkage_cols = ["threshold", "matches", "precision", "recall", "f1"]
     security_cols = [
         "compared_bits",
@@ -617,16 +565,15 @@ def _write_grid_results(results: list[dict], out_path: Path) -> None:
         "density_max",
     ]
     signal_cols = ["marginal_match_rate"]
-    desired_order = schema_cols + linkage_cols + security_cols + signal_cols
+    desired_order = share_cols + linkage_cols + security_cols + signal_cols
     ordered_cols = [c for c in desired_order if c in results_df.columns]
     write_csv_frame(results_df[ordered_cols], out_path)
 
 
 def _report_best(results: list[dict], *, assessment: bool) -> None:
-    """Show the best of a sweep's results.
+    """Show the result with the highest F1, or suggest one if there is no assessment.
 
-    With an assessment, the best result has the highest F1. Without one, it
-    is the result that the marginal match rate suggests.
+    The suggested threshold is the one above which matches are lost fastest.
     """
     if assessment:
         best = max(results, key=lambda r: r["f1"])
@@ -635,7 +582,7 @@ def _report_best(results: list[dict], *, assessment: bool) -> None:
                 f1=best["f1"],
                 precision=best["precision"],
                 recall=best["recall"],
-                settings=_format_best_result(best),
+                settings=_shown_settings(best),
             )
         )
     else:
@@ -644,7 +591,7 @@ def _report_best(results: list[dict], *, assessment: bool) -> None:
             best = max(rated, key=lambda r: r["marginal_match_rate"])
             ok_user(
                 msg.SWEEP_SUGGESTED(
-                    settings=_format_best_result(best),
+                    settings=_shown_settings(best),
                     matches=int(best["matches"]),
                 )
             )

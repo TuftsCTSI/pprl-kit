@@ -1,19 +1,11 @@
 """Draw identifying information: dates of birth, names and addresses.
 
-Everything synth draws about who an individual is goes through the three
-functions below. Another source can replace this module, as long as it
-provides the same three functions with the same meaning:
+Another source can replace this module, if it has the same three functions:
+``draw_birth_date``, ``draw_name`` and ``draw_address``.
 
-- ``draw_birth_date(rng, first_year, last_year)``: a date of birth, drawn
-  from the record's stream
-- ``draw_name(seed)``: a first and last name
-- ``draw_address(seed)``: a city, state and ZIP code
-
-Names and addresses come from Mimesis (US English locale). Each draw reseeds
-the provider from the scenario seed, so nothing depends on global random
-state or on earlier draws. There is one provider of each kind, since reading
-its data takes far longer than a draw. The output is fixed by the pinned
-Mimesis version.
+Names and addresses come from Mimesis (US English locale). Each draw reseeds the
+provider from the scenario's seed, so nothing depends on global random state or on
+earlier draws. The pinned Mimesis version fixes the output.
 """
 
 import calendar
@@ -29,8 +21,7 @@ from .seeded_random import draw_between
 if TYPE_CHECKING:
     import random
 
-# Unless the scenario gives `birth_years`, drawn dates of birth fall within
-# these years, inclusive.
+# The years of birth, both included, unless the scenario gives `birth_years`.
 FIRST_BIRTH_YEAR = 1930
 LAST_BIRTH_YEAR = 2010
 
@@ -47,15 +38,17 @@ def draw_birth_date(
     return date(year, month, day)
 
 
+# There is one provider of each kind, because reading its data takes far longer than a
+# draw.
 @functools.cache
 def _person() -> Person:
-    """Return the name provider, made the first time a name is drawn."""
+    """Return the name provider."""
     return Person(Locale.EN)
 
 
 @functools.cache
 def _address() -> Address:
-    """Return the address provider, made the first time an address is drawn."""
+    """Return the address provider."""
     return Address(Locale.EN)
 
 
@@ -69,7 +62,7 @@ def draw_name(seed: int) -> tuple[str, str]:
 def draw_address(seed: int) -> tuple[str, str, str]:
     """Draw a city, a two-letter state abbreviation and a five-digit ZIP code.
 
-    The three are drawn independently, so they don't agree with each other.
+    The three are drawn independently, so they do not agree with each other.
     """
     address = _address()
     address.reseed(seed)

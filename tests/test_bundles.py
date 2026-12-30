@@ -1,10 +1,8 @@
 """Test bundles, and the commands on the project that write them.
 
-The coordinator starts a project with pprl invite, which checks every
-setting, and then writes every bundle with pprl bundles, in their workspace.
-Each bundle holds only its role's settings, and none holds the secret. A
-bundle is a pprl file without a checksum. pprl reads a bundle only once it
-is sure the bundle is complete and meant for its release.
+The coordinator starts a project with pprl invite, which checks every setting, and
+writes every bundle with pprl bundles. Each bundle has only its role's settings. pprl
+reads a bundle only if it is complete, and from the same build.
 """
 
 import copy
@@ -87,12 +85,12 @@ if TYPE_CHECKING:
 
 SITES = ["site_a", "site_b", "site_c"]
 PROJECT = PROJECT_SETTINGS | with_sites(SITES)
-# Names that pprl keeps for columns of its own: each that it names, and any
-# that starts and ends with two underscores.
+# Names that pprl keeps for its own columns: each that it names, and any that starts and
+# ends with two underscores.
 OWN_NAMES = ["__x__", "__", *sorted(OWN_COLUMNS), *sorted(WORKING_COLUMNS)]
 
 
-# A table's settings, which a test changes
+# A table's settings, which a test changes.
 _SCORES = {"primary_key": ["person_id", "day"], "keep": [], "columns": {}}
 
 
@@ -104,18 +102,15 @@ def _block(project: dict, path: tuple) -> dict:
 
 
 def _coordinator(folder: Path, **project: object) -> Marker:
-    """Make the coordinator's workspace at ``folder``, for a project of three sites.
-
-    The workspace holds project.yml and the bundles written from it.
-    """
+    """Make the coordinator's workspace, with the bundles, for three sites."""
     return coordinator_workspace(folder, **PROJECT | project)
 
 
 def _invite(folder: Path, project: dict | str) -> tuple[int, str]:
     """Run pprl invite in a new folder ``folder``, with ``project`` as project.yml.
 
-    ``project`` is the settings, or the file's text. Return (exit code,
-    everything shown).
+    ``project`` is the settings, or the file's text. Return the exit code, and
+    everything shown.
     """
     folder.mkdir(parents=True, exist_ok=True)
     text = project if isinstance(project, str) else yaml_text(project)
@@ -133,17 +128,17 @@ def _read(path: Path) -> dict:
 
 
 def _bundle_path(folder: Path, name: str) -> Path:
-    """Return where pprl bundles writes the bundle ``name``: outbox/<role>/."""
+    """Return where pprl bundles writes the bundle ``name``."""
     return _outbox(folder) / name.partition(".")[0] / name
 
 
 class TestBundleContents:
-    """What each role's bundle holds."""
+    """What is in each role's bundle."""
 
     def test_each_role_its_own(self, tmp_path: Path) -> None:
-        """Each bundle holds only its role's settings.
+        """Each bundle has only its role's settings.
 
-        None holds the secret, and no site's holds another site's name.
+        None shows the secret, and no site's has another site's name.
         """
         marker = _coordinator(tmp_path)
         bundles = {
@@ -202,9 +197,9 @@ class TestBundleContents:
         )
 
     def test_hashing_settings_to_sites_only(self, tmp_path: Path) -> None:
-        """project.yml's hashing settings reach each site, since only sites hash.
+        """project.yml's hashing settings reach each site, because only sites hash.
 
-        They are there as project.yml writes them.
+        They are there as project.yml has them.
         """
         given = {
             "bits": 4096,
@@ -238,7 +233,7 @@ class TestBundleContents:
     def test_selection_rules_to_sites_only(self, tmp_path: Path) -> None:
         """Every site gets the same rules for pprl hash to apply.
 
-        The merge agent never gets them. Its bundle holds only how to merge.
+        The merge agent never gets them. Its bundle has only how to merge.
         """
         rules = {
             "keep": [{"not_empty": "score"}, {"one_of": {"score": ["5", "7"]}}],
@@ -251,12 +246,11 @@ class TestBundleContents:
         assert agent["tables"] == MERGE_TABLES, "No selection rule"
 
     def test_nothing_derived_from_the_secret(self, tmp_path: Path) -> None:
-        """No bundle, and no workspace made from one, holds anything from the secret.
+        """No bundle, and no workspace made from one, has anything from the secret.
 
-        Neither holds a checksum or any other value computed from the secret:
-        a site's bundle holds the secret only locked to its key. The
-        bundle's header has no checksum, and the marker names no bundle set,
-        since a workspace is made before its bundle.
+        Neither has a checksum, or any other value computed from the secret. A site's
+        bundle has the secret only locked to its key. The marker names no bundle set,
+        because a workspace is made before its bundle.
         """
         _coordinator(tmp_path)
         path = _bundle_path(tmp_path, "site_a.bundle.pprl")
@@ -275,8 +269,8 @@ class TestBundleContents:
     def test_locked_to_owner(self, tmp_path: Path) -> None:
         """Each bundle is locked, whole, to its owner's public key.
 
-        Its file shows no setting and no key, and no other role's private key
-        opens it: a bundle sent to the wrong person is of no use to them.
+        Its file shows no setting and no key, and no other role's private key opens it.
+        So a bundle that is sent to the wrong person is of no use to them.
         """
         _coordinator(tmp_path)
         owners = ("site_a", "site_b", "site_c", "link", "merge", "recipient")
@@ -297,7 +291,7 @@ class TestBundleContents:
     def test_new_set_each_run(self, tmp_path: Path) -> None:
         """Each run of pprl bundles writes a new bundle set, even for the same project.
 
-        This lets pprl tell a stale bundle from a current one.
+        So pprl can tell an old bundle from a current one.
         """
         _coordinator(tmp_path)
         first = _read(_bundle_path(tmp_path, "site_a.bundle.pprl"))
@@ -322,11 +316,10 @@ class TestBundleContents:
         assert _read(_bundle_path(tmp_path, "merge.bundle.pprl"))["sites"] == order
 
     def test_people_only_in_guides(self, tmp_path: Path) -> None:
-        """No file but a guide holds a participant's name or email address.
+        """No file but a guide has a participant's name or email address.
 
-        The coordinator writes the invitations and guides, then the bundles.
-        The invitations, the bundles, opened as their owners open them, the
-        marker and the log hold neither.
+        This covers the invitations, the bundles as their owners open them, the marker
+        and the log.
         """
         invited = tmp_path / "invited"
         rc, output = _invite(invited, PROJECT)
@@ -360,14 +353,13 @@ class TestBundleContents:
 
 
 class TestReadingBundles:
-    """Reading a bundle, either as it was written or after a change."""
+    """Reading a bundle, as it was written or after a change."""
 
     def test_saved_again(self, tmp_path: Path) -> None:
-        """A bundle re-saved in an editor never turns into different settings.
+        """A bundle that is saved again in an editor never becomes different settings.
 
-        If it is saved as text with other line endings, it is refused as
-        damaged. If the editor changed only its readable first line, it is
-        read as it was.
+        If it is saved as text with other line endings, it is refused as damaged. If the
+        editor changed only its first line, which is text, it is read as it was.
         """
         _coordinator(tmp_path)
         for name in ("site_a", "site_b", "site_c", "link", "merge", "recipient"):
@@ -396,7 +388,7 @@ class TestReadingBundles:
         ],
     )
     def test_other_build(self, tmp_path: Path, changes: dict, says: Message) -> None:
-        """A bundle from another build is refused, since it may hash differently."""
+        """A bundle from another build is refused, because it may hash differently."""
         _coordinator(tmp_path)
         path = _bundle_path(tmp_path, "site_a.bundle.pprl")
         rewrite_header(path, **changes)
@@ -407,8 +399,8 @@ class TestReadingBundles:
     def test_unusable_never_written(self, tmp_path: Path) -> None:
         """No bundle is written that its roles could not open.
 
-        That would be a bundle with two parts for one role, or with a part
-        whose key member is not the one its role needs.
+        Such a bundle has two parts for one role, or a part whose key member is not the
+        one that its role needs.
         """
         _coordinator(tmp_path)
         valid_path = _bundle_path(tmp_path, "site_a.bundle.pprl")
@@ -469,8 +461,8 @@ class TestReadingBundles:
         ) -> Callable[[], object]:
             """Write a bundle with ``settings``, for ``site``, as pprl never would.
 
-            Its ``key`` member is ``own_key``, if any. It is locked to the test
-            key of ``owner``, as a bundle pprl wrote would be.
+            Its ``key`` member is ``own_key``, if that is given. It is locked to the
+            test key of ``owner``.
             """
             keyed = {} if own_key is None else {"key": own_key}
             of = of_site_a | {"site": site}
@@ -549,14 +541,14 @@ class TestReadingBundles:
 
 
 class TestProjectCommands:
-    """The commands on the project: init, bundles and the others."""
+    """The commands on the project: invite, bundles and report."""
 
     def test_invite(self, tmp_path: Path) -> None:
         """Pprl invite next to project.yml makes the coordinator's workspace.
 
-        The workspace is for a new project, holds every invitation and guide,
-        records project.yml's fingerprint, and logs the run. Invite notes what
-        the hashing settings give once hashes are folded.
+        The workspace is for a new project, has every invitation and guide, records
+        project.yml's fingerprint, and logs the run. Invite notes what the hashing
+        settings give once hashes are folded.
         """
         for name in ("one", "two"):
             folder = tmp_path / name
@@ -586,8 +578,8 @@ class TestProjectCommands:
     def test_invite_makes_nothing_on_a_problem(self, tmp_path: Path) -> None:
         """Pprl invite reports every problem together, and then makes nothing.
 
-        A setting is checked, though no invitation or guide needs it, and a
-        file that pprl invite would make is never replaced.
+        It checks a setting even if no invitation or guide needs it. It never replaces a
+        file that it would make.
         """
         project = PROJECT | {"linkage": {"threshold": 2}}
         folder = tmp_path / "study"
@@ -603,9 +595,9 @@ class TestProjectCommands:
     def test_invite_asks_to_accept_a_risk(self, tmp_path: Path, answers: str) -> None:
         """Pprl invite explains a risk, and goes on only if the coordinator accepts it.
 
-        The coordinator who is also a site's participant types "yes", and the
-        log records the prompt, the answer and the combination accepted.
-        With any other answer, or none, pprl invite makes nothing.
+        Here the coordinator is also a site's participant. If they type "yes", the log
+        records the prompt, the answer and the combination that they accepted. With any
+        other answer, or none, pprl invite makes nothing.
         """
         coordinator = {**people()[0], "site": "site_a"}
         others = [p for p in people(SITES)[1:] if p.get("site") != "site_a"]
@@ -633,9 +625,8 @@ class TestProjectCommands:
     def test_invite_asks_for_each_risk(self, tmp_path: Path, answers: str) -> None:
         """Pprl invite asks the coordinator to accept each risk at a prompt of its own.
 
-        The coordinator is also a site's participant, and one person is the
-        link and merge agent. The coordinator must accept both, and pprl
-        invite makes nothing unless they do.
+        Here the coordinator is also a site's participant, and one person is the link
+        and merge agent. Unless the coordinator accepts both, pprl invite makes nothing.
         """
         coordinator = {**people()[0], "site": "site_a"}
         others = [
@@ -710,7 +701,7 @@ class TestProjectCommands:
         assert files_in(tmp_path) == []
 
     def test_no_file_argument(self, tmp_path: Path) -> None:
-        """The commands on the project take no file: each reads its own."""
+        """The commands on the project take no file, because each reads its own."""
         make_workspace(tmp_path, role="coordinator")
         for command in ("invite", "bundles", "report"):
             rc, output = run_in(tmp_path, [command, "project.yml"])
@@ -718,7 +709,7 @@ class TestProjectCommands:
             assert shows(msg.EXTRA_ARGUMENTS, output), output
 
     def test_outside_workspace(self, tmp_path: Path) -> None:
-        """The commands on the project but invite are refused outside a workspace."""
+        """The commands on the project, but invite, are refused outside a workspace."""
         for command in ("bundles", "report"):
             rc, output = run_in(tmp_path, [command])
             assert rc == 1, output
@@ -736,10 +727,7 @@ class TestProjectCommands:
         assert "review" not in output, output
 
     def test_example_project(self, tmp_path: Path) -> None:
-        """Pprl invite and pprl bundles accept the example project.yml.
-
-        CI makes its test bundles from it.
-        """
+        """Pprl invite and pprl bundles accept the example project.yml."""
         example = for_running_release(read_text(EXAMPLES / "project.yml"))
         rc, output = _invite(tmp_path / "invited", example)
         assert rc == 0, output
@@ -755,10 +743,9 @@ class TestProjectCommands:
             assert (_bundle_path(tmp_path, f"{site}.bundle.pprl")).exists()
 
     def test_rules_as_written(self, tmp_path: Path) -> None:
-        """Rules written unquoted, as the reference doc shows them, are read correctly.
+        """Rules without quotes, as the reference shows them, are read correctly.
 
-        `on` (found_in's key) and `no` (a one_of value) are never read as
-        booleans.
+        `on` (found_in's key) and `no` (a one_of value) are never read as booleans.
         """
         tables = """
 tables:
@@ -789,7 +776,7 @@ tables:
             {"found_in": {"table": "visits", "on": ["person_id"]}}
         ]
 
-    # Each setting that lists values a column may have, with the values to fill in
+    # Each setting that lists values a column may have, with the values to fill in.
     LISTED_VALUES: ClassVar = {
         "one_of": """
     keep: [{one_of: {kind: [VALUES]}}]
@@ -820,7 +807,7 @@ tables:
     def test_listed_values_as_text(self, tmp_path: Path, setting: str) -> None:
         """Text, whole numbers and dates are listed as they are written.
 
-        Every bundle that has the values holds them as text.
+        Every bundle that has the values has them as text.
         """
         text = self._listing(setting, ["low", "1", "-2", "2024-01-01", "'1.50'"])
         expected = ["low", "1", "-2", "2024-01-01", "1.50"]
@@ -858,7 +845,7 @@ tables:
     def test_listed_values_refused(
         self, tmp_path: Path, setting: str, values: list[str], problem: str
     ) -> None:
-        """A value whose form would change as text is refused, and so is a repeat."""
+        """A value that would look different as text is refused, and so is a repeat."""
         rc, output = _invite(tmp_path, self._listing(setting, values))
         assert rc == 1, output
         assert shows(msg.VALUE_PROBLEMS[problem], output), output
@@ -895,11 +882,11 @@ tables:
     def test_values_as_written(
         self, tmp_path: Path, written: str, value: object
     ) -> None:
-        """Only plain numbers are read as numbers, and only true and false as such.
+        """Only plain numbers are read as numbers, and only true and false as booleans.
 
-        Anything else stays text, exactly as written. A code such as 010 is
-        never read as 8, nor a time as a number of seconds. A date that does
-        not exist stays text, for the setting's own check to report.
+        Anything else stays text, exactly as written. A code such as 010 is never read
+        as 8, nor a time as a number of seconds. A date that does not exist stays text,
+        for the setting's own check to report.
         """
         path = tmp_path / "values.yml"
         write_text(path, f"value: {written}\n")
@@ -923,7 +910,10 @@ tables:
         ],
     )
     def test_tag_refused(self, tmp_path: Path, tagged: str) -> None:
-        """An explicit tag is refused at its place, so only the plain form counts."""
+        """An explicit tag is refused at its place.
+
+        So only the plain form counts.
+        """
         path = tmp_path / "values.yml"
         write_text(path, f"name: Example\nvalue: {tagged}\n")
         with pytest.raises(YamlParseError) as problem:
@@ -944,8 +934,8 @@ tables:
     ) -> None:
         """An anchor, an alias or a merge key is refused at its place.
 
-        Each setting is written out where it applies, so that a small file
-        can never stand for far more settings than it holds.
+        Each setting is written out where it applies. So a small file can never stand
+        for far more settings than it has.
         """
         path = tmp_path / "values.yml"
         write_text(path, "name: Example\n" + text)
@@ -954,14 +944,14 @@ tables:
         assert (problem.value.line, problem.value.column) == (line, column)
 
     def test_equals_key(self, tmp_path: Path) -> None:
-        """A key written `=`, which YAML gives a tag of its own, is read as text."""
+        """A key written `=`, which has a tag of its own in YAML, is read as text."""
         path = tmp_path / "values.yml"
         write_text(path, "=: 1\nname: Example\n")
         assert load_yaml(path) == {"=": 1, "name": "Example"}
 
     @pytest.mark.parametrize("quoted", ["'010'", '"!!int 010"', "'&rules'", "'<<'"])
     def test_quoted_value_is_text(self, tmp_path: Path, quoted: str) -> None:
-        """A quoted value is read as text, exactly as written inside the quotes."""
+        """A value in quotes is read as text, exactly as it is written there."""
         path = tmp_path / "values.yml"
         write_text(path, f"value: {quoted}\n")
         assert load_yaml(path) == {"value": quoted[1:-1]}
@@ -982,8 +972,8 @@ tables:
     def test_unreadable_value(self, tmp_path: Path, value: str) -> None:
         """A value that cannot be read is refused like any other bad layout.
 
-        The message never quotes it, and gives its place, unless it is nested
-        too deeply to have one.
+        The message never quotes it. It gives the value's place, unless the value is
+        nested too deeply to have one.
         """
         text = f"name: Example\npatient_id: {value}\n"
         path = tmp_path / "values.yml"
@@ -1009,10 +999,10 @@ tables:
         ids=["linkage", "tables", "table", "inline", "quoted"],
     )
     def test_repeated_key(self, tmp_path: Path, written: str, repeated: str) -> None:
-        """A key given twice in the same settings is refused, at any level.
+        """A key that is given twice in the same settings is refused, at any level.
 
-        Keeping either value would silently ignore the other, which could be
-        a rule that leaves rows out.
+        If pprl kept either value, it would silently ignore the other, which could be a
+        rule that leaves rows out.
         """
         own = {k: v for k, v in PROJECT.items() if k not in ("tables", "fields")}
         text = yaml_text(own) + (
@@ -1042,8 +1032,8 @@ tables:
     def test_every_setting_required(self, tmp_path: Path) -> None:
         """Pprl invite names each setting that project.yml leaves out, at every level.
 
-        All of them are reported at once, with the block that each belongs in.
-        Alone, each is enough to refuse the file.
+        It reports all of them at once, with the block that each belongs in. Each alone
+        is enough to refuse the file.
         """
         partitioned = {
             "primary_key": ["person_id", "kind"],
@@ -1143,7 +1133,7 @@ tables:
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
     def test_person_key_as_id(self, tmp_path: Path) -> None:
-        """The id column may be named person_key, since pprl's own replaces it."""
+        """The id column may be named person_key, because pprl's own replaces it."""
         tables = {"scores": {"primary_key": [PERSON_KEY], "keep": [], "columns": {}}}
         project = PROJECT | {"patient_id": PERSON_KEY, "tables": tables}
         rc, output = _invite(tmp_path, project)
@@ -1163,10 +1153,9 @@ tables:
     def test_field_name_not_text(
         self, tmp_path: Path, name: object, shown: str
     ) -> None:
-        """Pprl invite refuses a field whose name YAML reads as other than text.
+        """Pprl invite refuses a field whose name YAML does not read as text.
 
-        Each such name is named in the message as it was written, and nothing
-        is made.
+        The message shows each such name as it was written, and nothing is made.
         """
         fields: dict[object, dict] = dict(SYNTH_FIELDS)
         fields[name] = fields.pop("city")
@@ -1176,8 +1165,8 @@ tables:
         assert f"do not: {shown}." in " ".join(output.split()), output
         assert files_in(tmp_path) == ["project.yml"], "Nothing is made"
 
-    # Each setting that names a column, and the message that refuses a name
-    # that is not one there
+    # Each setting that names a column, and the message that refuses a name that is not
+    # one there.
     COLUMN_PLACES: ClassVar[dict[str, Message]] = {
         "field": msg.FIELD_NAMES_INVALID,
         "patient_id": msg.ID_COLUMN_INVALID,
@@ -1224,7 +1213,7 @@ tables:
     def test_longest_column_names(self) -> None:
         """A column may have a name as long as pprl allows, in any setting.
 
-        It may hold spaces and letters from outside ASCII.
+        It may have spaces, and letters from outside ASCII.
         """
         name = ("Prénom de l'exemple " * LONGEST_COLUMN)[: LONGEST_COLUMN - 1] + "x"
         for place in self.COLUMN_PLACES:
@@ -1258,8 +1247,8 @@ tables:
     def test_bad_column_names(self, place: str, name: object, shown: str) -> None:
         """Every setting that names a column refuses a name that cannot be one.
 
-        The name is shown as it is written, with its control characters
-        escaped, and cut short if it is too long.
+        The name is shown as it is written, with its control characters escaped, and cut
+        short if it is too long.
         """
         problems = "\n".join(self._problems(self._column_named(place, name)))
         message = self.COLUMN_PLACES[place]
@@ -1305,13 +1294,11 @@ tables:
 
     @staticmethod
     def _contact(place: str, text: str) -> dict:
-        """Return the project's settings, with ``text`` in a name or an email.
+        """Return the project's settings, with ``text`` in a name or an email address.
 
-        ``place`` is project for the project's name, or name or email for the
-        first person's.
-
-        The text goes in the middle of what the setting holds, so that it is
-        still a name, or an email address, once the text is left out.
+        ``place`` is project for the project's name, or name or email for the first
+        person's. The text goes in the middle, so that without it, what is left is still
+        a name or an email address.
         """
         if place == "project":
             return PROJECT | {"name": f"Study {text}2026"}
@@ -1328,9 +1315,9 @@ tables:
     def test_names_with_control_characters(
         self, place: str, character: str, shown: str
     ) -> None:
-        """A name or an email address may not hold a character that isn't shown.
+        """A name or an email address may not have a character that is not shown.
 
-        The character is named, escaped, and only once.
+        The message names the character, escaped, and only once.
         """
         problems = self._problems(self._contact(place, character))
         assert len(problems) == 1, problems
@@ -1344,7 +1331,7 @@ tables:
 
     @pytest.mark.parametrize("place", ["project", "name", "email"])
     def test_names_from_any_script(self, place: str) -> None:
-        """A name or an email address may hold letters from outside ASCII."""
+        """A name or an email address may have letters from outside ASCII."""
         assert self._problems(self._contact(place, "Zoë-Ελένη-李-")) == []
 
     @pytest.mark.parametrize(
@@ -1419,7 +1406,7 @@ tables:
     def test_merge_rules_checked(
         self, tmp_path: Path, rules: dict, message: Message
     ) -> None:
-        """Pprl invite refuses merge rules that are wrong without any data."""
+        """Pprl invite refuses merge rules that are wrong whatever the data is."""
         tables = {
             "scores": {
                 "primary_key": ["person_id"],
@@ -1439,8 +1426,8 @@ class TestLongestSettings:
     def _settings(self, count: int) -> dict:
         """Return a project's settings, whose rules list ``count`` values.
 
-        Each value is of the longest length, and each rule lists the most
-        values that it may.
+        Each value has the longest length, and each rule lists the most values that it
+        may.
         """
         values = [f"{n:0{LONGEST_VALUE}}" for n in range(count)]
         keep = [
@@ -1457,8 +1444,8 @@ class TestLongestSettings:
 
     def test_accepted_ones_are_written(self, tmp_path: Path) -> None:
         """Settings nearly as long as pprl invite accepts make a readable bundle."""
-        # Each value takes its length in a bundle, and four characters more
-        # with its quotes and the comma and space after it.
+        # In a bundle, each value takes its length, and four characters more for its
+        # quotes and the comma and space after it.
         room = (MAX_JSON - _coordinator_files._ROOM_FOR_KEYS) // 2
         most = room // (LONGEST_VALUE + 4)
         [problem] = self._problems(self._settings(most + 1))
@@ -1473,8 +1460,8 @@ class TestLongestSettings:
     def test_prepared_file_is_readable(self, tmp_path: Path) -> None:
         """The largest tables that pprl invite accepts make a readable prepared file.
 
-        They are the most tables, with the most columns, each with the
-        longest name allowed.
+        They are the most tables, with the most columns, and each name is the longest
+        allowed.
         """
         names = [f"{n:0{LONGEST_COLUMN}}" for n in range(MOST_COLUMNS - 1)]
         table = {
@@ -1500,9 +1487,9 @@ class TestLongestSettings:
         assert len(header["members"]) == len(members)
 
     def test_room_for_every_key(self, tmp_path: Path) -> None:
-        """The room kept for keys holds the most that a project can have.
+        """The room kept for keys is enough for the most that a project can have.
 
-        They are the link agent's, with the most sites, of the longest names.
+        These are the link agent's, with the most sites, and the longest names.
         """
         sites = [f"{n:0{LONGEST}}" for n in range(MOST_SITES)]
         coordinator_workspace(tmp_path, **with_sites(sites))

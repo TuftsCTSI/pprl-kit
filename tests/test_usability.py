@@ -1,11 +1,8 @@
 """Test usability.
 
-Every kind of user input runs through the CLI and is either accepted or
-rejected with a message the user can act on. The cases are defined in one
-module, and run by another.
-
-Every message comes from the message catalog, and every case's output
-follows the same rules (see ``style_problems``).
+Every kind of user input runs through the CLI. pprl accepts it, or rejects it with a
+message that the user can act on. Every message comes from the message catalog, and the
+output of every case follows the same rules.
 """
 
 import contextlib
@@ -43,7 +40,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Build the valid files that every case starts from (see build_inputs)."""
+    """Build the valid files that every case starts from."""
     folder = tmp_path_factory.mktemp("usability") / "inputs"
     build_inputs(folder)
     return folder
@@ -58,7 +55,7 @@ def _case_params(cases: Iterable[Case]) -> list:
     return [pytest.param(case, id=_case_id(case)) for case in cases]
 
 
-# Text showing that a message leaked Python or library internals.
+# Text that shows that a message has Python or library internals in it.
 _INTERNALS = ("NoneType", "got: None", "Traceback", "C error", "tokenizing", "['", "{'")
 _TAG = re.compile(r"^\[ ?(OK|NOTE|Y/N\?|WARN|STOP|FAIL|IDEA) ?\] ")
 
@@ -66,7 +63,7 @@ _TAG = re.compile(r"^\[ ?(OK|NOTE|Y/N\?|WARN|STOP|FAIL|IDEA) ?\] ")
 def _messages(output: str) -> list[tuple[str, str]]:
     """Split an output into its tagged messages.
 
-    Each message is (tag, text including continuation lines).
+    Each message is (tag, text with its continuation lines).
     """
     messages = []
     for line in output.splitlines():
@@ -81,8 +78,8 @@ def _messages(output: str) -> list[tuple[str, str]]:
 def _logged(case: Case, result: object) -> bool:
     """Tell whether a case's run, which ended with ``result``, is logged.
 
-    Every run is logged except pprl on its own, help and the version, and a
-    run that was to make the workspace but did not.
+    Every run is logged except pprl on its own, help and the version, and a run that
+    should have made the workspace but did not.
     """
     argv = case.argv if case.argv is not None else (case.command,)
     if case.command in STARTING and result != 0:
@@ -91,7 +88,7 @@ def _logged(case: Case, result: object) -> bool:
 
 
 def _without_summary(body: str) -> str:
-    """Return a log's body without link's linkage summary, which is logged only.
+    """Return a log's body without link's linkage summary, which is only logged.
 
     The summary runs from its heading to the key under its text histogram.
     """
@@ -106,11 +103,10 @@ def _without_summary(body: str) -> str:
 
 
 def log_problems(case: Case, result: object, output: str, folder: Path) -> list[str]:
-    """Find every way a case's log differs from what the run showed.
+    """List every way that a case's log differs from what the run showed, as sentences.
 
-    Return the differences as sentences. A logged run must be one section,
-    whose body is the output, line for line, apart from link's linkage
-    summary, which is logged only, and whose footer gives the exit code.
+    A logged run must be one section. Its body is the output, line for line, except for
+    link's linkage summary, which is only logged. Its footer gives the exit code.
     """
     sections = log_sections(folder)
     if not _logged(case, result):
@@ -136,15 +132,15 @@ def log_problems(case: Case, result: object, output: str, folder: Path) -> list[
 def style_problems(
     output: str, *, rejected: bool, shows_paths: Iterable[str] = ()
 ) -> list[str]:
-    """List every way an output breaks the rules for messages, as sentences.
+    """List every way that an output breaks the rules for messages, as sentences.
 
-    * no full path, except one the user gave (``shows_paths``)
-    * no Python or library internals, such as "NoneType" or "['"
-    * every [STOP] is followed immediately by its fix, an [IDEA] line,
-      except the summary that ends a table of problems
-    * in a table, each [FAIL] is followed by another [FAIL] or the summary,
-      and its label is named by an [IDEA] line after the summary
-    * a rejected run ends with a [STOP] message, and its fixes if it has any
+    - It has no full path, except one that the user gave (``shows_paths``).
+    - It has no Python or library internals, such as "NoneType" or "['".
+    - Every [STOP] is followed immediately by its fix, an [IDEA] line, except the
+      summary that ends a table of problems.
+    - In a table, each [FAIL] is followed by another [FAIL] or the summary, and an
+      [IDEA] line after the summary names its label.
+    - A rejected run ends with a [STOP] message, and its fixes if it has any.
     """
     problems = [f"shows {fragment!r}" for fragment in _INTERNALS if fragment in output]
     problems.extend(
@@ -269,7 +265,7 @@ class TestUsability:
     def test_terminal_layout(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """The displayed output is the same on every platform."""
+        """The output that is shown is the same on every platform."""
         scenario = {
             "seed": 42,
             "sites": ["site_a"],
@@ -303,7 +299,7 @@ class TestUsability:
 
 
 class _Terminal(io.StringIO):
-    """Output that reports being a terminal, as a user's does."""
+    """Output that says it is a terminal, as a user's does."""
 
     def isatty(self) -> bool:
         return True
@@ -313,9 +309,9 @@ class TestLayout:
     """How messages are laid out."""
 
     def test_tags_one_width(self) -> None:
-        """Every tag is the same width.
+        """Every tag has the same width.
 
-        This way every message's text starts at the same column.
+        So every message's text starts at the same column.
         """
         for word in _ui._TAGS:
             tag = strip_ansi(_ui._tag(word))
@@ -341,9 +337,9 @@ class TestLayout:
     ) -> None:
         """In a table, the fixes follow the summary, in the order of the problems.
 
-        Each line's text starts at the text column, whatever the length of its
-        label. A fix that two problems share is shown once, after both of
-        their labels. The log holds the same lines, with no colour codes.
+        Each line's text starts at the text column, whatever the length of its label. If
+        two problems have the same fix, it is shown once, after both of their labels.
+        The log has the same lines, with no color codes.
         """
         long_label = "a label longer than twenty-two characters"
         ctx = _checks.ValidationContext()
@@ -369,10 +365,10 @@ class TestLayout:
     def test_fix_without_color(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """A fix's tag is coloured in a terminal.
+        """A fix's tag has a color in a terminal.
 
-        It is not when NO_COLOR is set, or when the output is not a terminal
-        (such as output piped or redirected to a file).
+        It has none if NO_COLOR is set, or if the output is not a terminal, such as a
+        pipe or a file.
         """
         message = _wording.Message("It stopped.", "Do this.")()
         monkeypatch.delenv("NO_COLOR", raising=False)
@@ -392,8 +388,8 @@ class TestLayout:
     def test_splash_page(self) -> None:
         """The splash page lists every command once, on one line for each role.
 
-        Each command has a description for its own help. The page names no
-        file: each role's guide says what a command reads.
+        Each command has a description for its own help. The page names no file, because
+        each role's guide says what a command reads.
         """
         shown = strip_ansi(cli._format_help())
         names = [
@@ -415,7 +411,7 @@ class TestLayout:
     ) -> None:
         """Every command's help says how it is written, and names its files.
 
-        The files are those that the command reads and writes.
+        These are the files that the command reads and writes.
         """
         monkeypatch.chdir(tmp_path)
         with pytest.raises(SystemExit) as e:
@@ -439,8 +435,7 @@ class TestLayout:
     ) -> None:
         """A help page has colors in a terminal.
 
-        It has none when NO_COLOR is set, or when the output is not a
-        terminal.
+        It has none if NO_COLOR is set, or if the output is not a terminal.
         """
         monkeypatch.chdir(tmp_path)
 
@@ -464,9 +459,8 @@ class TestLayout:
     ) -> None:
         """In a terminal, a long message is wrapped at the terminal's width.
 
-        Each wrapped line starts at the text column, and the fix starts with
-        its tag. This holds for a row of a table too. The log keeps each
-        message as one line.
+        Each wrapped line starts at the text column, and the fix starts with its tag.
+        This is so for a row of a table too. The log keeps each message as one line.
         """
         terminal = _Terminal()
         monkeypatch.setattr(sys, "stdout", terminal)
@@ -501,18 +495,14 @@ class TestLayout:
         assert f"[FAIL] output file: {text}" in logged, logged
 
     def test_not_wrapped_elsewhere(self, capsys: pytest.CaptureFixture[str]) -> None:
-        """Output that is not a terminal keeps one line per line of the message.
-
-        This covers output to a file or a pipe.
-        """
+        """Output to a file or a pipe has one line for each line of the message."""
         _ui.ok_user("word " * 40)
         assert len(capsys.readouterr().out.splitlines()) == 1
 
     def test_plurals(self) -> None:
         """No message shows "(s)".
 
-        A count is written with its noun in the singular or plural, and with
-        thousands separators.
+        A count has its noun in the singular or plural, and thousands separators.
         """
         assert msg.SELECT_RULE_REPORT(count=1, rule="x") == "Left out 1 row: x."
         assert "1,200 rows" in msg.SELECT_TABLE_REPORT(
@@ -522,12 +512,11 @@ class TestLayout:
         assert "row 3 (" in msg.BLANK_ROWS(name="x", rows=[3])
 
     def test_fixes_for_users(self) -> None:
-        """Every fix that pprl can show its users is one they can follow.
+        """Every fix that pprl can show its users is one that they can follow.
 
-        A fix is either something they can do, in plain words, or a request to
-        send the log to the coordinator. It never asks them to change a
-        setting, read a developer document, or work out what is wrong with
-        another role's files.
+        A fix is something that they can do, in plain words, or a request to send the
+        log to the coordinator. It never asks them to change a setting, read a developer
+        document, or work out what is wrong with another role's files.
         """
         problems = message_catalog.fix_problems()
         assert not problems, "Fixes not written for users:\n" + "\n".join(
@@ -537,8 +526,8 @@ class TestLayout:
     def test_settings_fix_by_audience(self) -> None:
         """A problem with the project's settings has a fix for each audience.
 
-        pprl's users are asked to send the log. The user of the commands on the
-        project is told how to correct the settings.
+        pprl's users are asked to send the log. The user of the commands on the project
+        is told how to correct the settings.
         """
         message = msg.COLUMN_RULE_INVALID
         assert message.kind == _wording.SETTINGS
@@ -552,9 +541,8 @@ class TestLayout:
     def test_what_to_send(self, tmp_path: Path) -> None:
         """A problem for the coordinator says exactly what to send them.
 
-        That is the log, by its file name, if the problem is logged. If it is
-        found before a log is open, it is only on screen, so that is the
-        message itself.
+        If the problem is logged, this is the log, by its file name. If it is found
+        before a log is open, it is only on the screen, so this is the message itself.
         """
         make_workspace(tmp_path)
         rewrite_marker(tmp_path, packages=OTHER_PACKAGES)

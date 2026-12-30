@@ -1,7 +1,6 @@
-"""Define the usability cases: one input given to one command, and what pprl does.
+"""The usability cases: one input given to one command, and what pprl does with it.
 
-Each Case runs through the CLI, and checks the exit code and the text the
-user sees. The cases are grouped by command.
+A function that makes "case arguments" returns some of a Case's arguments, by name.
 """
 
 import io
@@ -79,7 +78,7 @@ PATIENTS_HEADER = "person_id,name,city,state,zip,dob\n"
 
 
 def patients(*rows: str) -> str:
-    """Make patient file text, as a site exports it (keyed by person_id)."""
+    """Make a patient file's text, as a site exports it."""
     return PATIENTS_HEADER + "".join(f"{row}\n" for row in rows)
 
 
@@ -87,19 +86,11 @@ JOHN = "1,John Example,Boston,MA,02101,1990-01-01"
 JANE = "2,Jane Surname,Salem,MA,01970,1985-06-15"
 JANE_AS_1 = JANE.replace("2,", "1,", 1)
 MALFORMED_CSV = 'person_id,name\n1,Jo,extra,fields\n2,"unclosed\n'
-OUTSIDE = "{workspace}/../outside"  # A folder next to the workspace
 
 
 def with_column(name: str) -> Callable[[Path], str]:
-    """Add an extra column to a workspace file."""
+    """Make file text: the workspace's file ``name``, with another column."""
     return edited(name, lambda df: df.assign(ward="7"))
-
-
-def two_sites(name: str) -> Callable[[Path], str]:
-    """Give a hash file's last row another site."""
-    return edited(
-        name, lambda df: df.assign(site=[df["site"][0]] * (len(df) - 1) + ["site_c"])
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -108,11 +99,10 @@ def two_sites(name: str) -> Callable[[Path], str]:
 
 
 def config_cases(command: str, **expect: dict | None) -> list[Case]:
-    """Make the config-file cases for a command.
+    """Make the cases for the config file of ``command``.
 
-    ``expect`` maps a case name below to the Case arguments (says, accepted,
-    crashes) to use instead of those for commands that read a
-    config file. A value of None leaves that case out.
+    ``expect`` replaces the usual Case arguments of a case, by the case's name below.
+    None leaves that case out.
     """
     usual: dict[str, dict[str, Any]] = {
         "missing": {"says": (msg.CONFIG_NOT_FOUND, "missing.yml")},
@@ -171,15 +161,14 @@ def config_cases(command: str, **expect: dict | None) -> list[Case]:
 
 
 def _holds(entry: dict, holds: str) -> bool:
-    """Tell whether an entry of `people` holds the role or site ``holds``."""
+    """Tell whether an entry of `people` has the role or site ``holds``."""
     return holds in (entry.get("role"), entry.get("site"))
 
 
 def _people_with(holds: str, **changes: object) -> list[dict]:
-    """Return the test project's `people`, with one entry's settings changed.
+    """Return the test project's `people`, with changes to the entry for ``holds``.
 
-    The entry is the one that holds the role or site ``holds``. A change to
-    DROP removes that setting.
+    DROP removes a setting.
     """
     return [
         {key: value for key, value in (entry | changes).items() if value is not DROP}
@@ -190,17 +179,17 @@ def _people_with(holds: str, **changes: object) -> list[dict]:
 
 
 def _people_without(holds: str) -> list[dict]:
-    """Return the test project's `people`, without the entry that holds ``holds``."""
+    """Return the test project's `people`, without the entry for ``holds``."""
     return [entry for entry in people() if not _holds(entry, holds)]
 
 
-# The test project's `people`, with the coordinator as site_a's participant.
+# The coordinator is also site_a's participant.
 _COORDINATOR_SITE = [
     entry | {"site": "site_a"} if _holds(entry, "coordinator") else entry
     for entry in _people_without("site_a")
 ]
 
-# The test project's `people`, with the link agent as the merge agent too.
+# The link agent is also the merge agent.
 _LINK_MERGE = [
     entry
     for entry in _people_with("link", role=["link", "merge"])
@@ -265,10 +254,7 @@ BUNDLES_WROTE = (
 
 
 def _fields_with(field: str, **changes: object) -> dict:
-    """Make a case's `fields`, with ``changes`` to one field's settings.
-
-    DROP removes a setting.
-    """
+    """Make case arguments: `fields`, with changes to one. DROP removes a setting."""
     settings = FIELDS[field] | changes
     return {
         "fields": FIELDS | {field: {k: v for k, v in settings.items() if v is not DROP}}
@@ -276,20 +262,17 @@ def _fields_with(field: str, **changes: object) -> dict:
 
 
 def _equal_fields(count: int) -> dict:
-    """Make a case's `fields`: ``count`` text fields with equal shares."""
+    """Make case arguments: `fields`, with ``count`` text fields of equal share."""
     return {"fields": {f"field_{n}": hashed_field(1 / count) for n in range(count)}}
 
 
 def _scores_rules(**selection: object) -> dict:
-    """Make `tables` for project.yml: the scores table, with ``selection``.
-
-    ``selection`` gives any of the table's settings, such as `keep`.
-    """
+    """Make `tables` with only the scores table, with some settings replaced."""
     rules = MERGE_TABLES["scores"] | {"keep": []}
     return {"scores": rules | selection}
 
 
-# A table with only a primary key, as project.yml gives it.
+# A table with only a primary key.
 NO_RULES: dict[str, object] = {
     "primary_key": ["person_id"],
     "keep": [],
@@ -298,27 +281,24 @@ NO_RULES: dict[str, object] = {
 
 
 def _many_tables(count: int) -> dict:
-    """Make a case's `tables`: ``count`` tables with only a primary key."""
+    """Make case arguments: ``count`` tables."""
     return {"tables": {f"table_{n}": NO_RULES for n in range(count)}}
 
 
 def _many_columns(count: int) -> dict:
-    """Make a case's `tables`: one with ``count`` columns, and its primary key's."""
+    """Make case arguments: a table with ``count`` columns, one in its primary key."""
     rules = {f"column_{n}": {"prefer": []} for n in range(count - 1)}
     return {"tables": _scores_rules(primary_key=["person_id"], columns=rules)}
 
 
 def _many_rules(count: int) -> dict:
-    """Make a case's `tables`: one whose `keep` has ``count`` different rules."""
+    """Make case arguments: a table whose `keep` has ``count`` different rules."""
     keep = [{"one_of": {"score": [str(n)]}} for n in range(count)]
     return {"tables": _scores_rules(keep=keep)}
 
 
 def _many_strategies(count: int) -> dict:
-    """Make a case's `tables`: one whose `prefer` has ``count`` strategies.
-
-    Each compares a column of its own.
-    """
+    """Make case arguments: a table whose `prefer` has ``count`` strategies."""
     compared = [f"column_{n}" for n in range(count)]
     columns = {
         "score": {"prefer": [{"highest": column} for column in compared]},
@@ -327,9 +307,9 @@ def _many_strategies(count: int) -> dict:
 
 
 def _listing(setting: str, values: list[str]) -> dict:
-    """Make a case's `tables`: one whose ``setting`` lists ``values``.
+    """Make case arguments: a table whose ``setting`` lists ``values``.
 
-    The setting is `one_of` in a rule, `scale` in a strategy, or `partitions`.
+    The setting is `one_of`, `scale` or `partitions`.
     """
     if setting == "one_of":
         return {"tables": _scores_rules(keep=[{"one_of": {"score": values}}])}
@@ -349,15 +329,15 @@ def _listing(setting: str, values: list[str]) -> dict:
     }
 
 
-# Each setting that lists values, with where a message says it is, and the
-# most values it may list.
+# Each setting that lists values, how a message names its place, and the most values
+# that it may list.
 LISTINGS = {
     "one_of": ("Rule 1 of the table scores's `keep`", MOST_ONE_OF),
     "scale": ("`scale` in the rule for score", MOST_SCALE),
     "partitions": ("`partitions` of the table scores", MOST_PARTITIONS),
 }
 
-# Each list in a table's rules, at its limit and one item over it.
+# Each list in a table's rules, at its limit and one item over.
 LIST_LIMIT_CASES = [
     *(
         case
@@ -420,9 +400,8 @@ LIST_LIMIT_CASES = [
                 ),
                 config=_listing(setting, ["x" * (LONGEST_VALUE + 1)]),
             ),
-            # Only one_of may list an empty value, to keep rows without one.
-            # No row has an empty partition, and an empty value ranks lowest
-            # whether or not a scale lists it.
+            # Only one_of may list an empty value, to keep rows without one. No row has
+            # an empty partition, and an empty value ranks lowest in any scale.
             Case(
                 "invite",
                 f"listed an empty value in `{setting}`",
@@ -439,7 +418,7 @@ ANA = {"name": "Ana Example", "email": "ana@example.org"}
 
 
 def _long_name(length: int) -> str:
-    """Make a name of ``length`` characters, an obviously made-up one."""
+    """Make an obviously made-up name of ``length`` characters."""
     return ("Lee " + "Example " * length)[: length - 1] + "X"
 
 
@@ -449,8 +428,7 @@ def _long_email(length: int) -> str:
     return ("lee." * length)[: length - len(domain) - 1] + "x" + domain
 
 
-# The mistakes in `sites`, `people`, `waive_role_separation` and `output`,
-# which pprl invite checks.
+# What pprl invite checks in `sites`, `people`, `waive_role_separation` and `output`.
 PEOPLE_CASES = [
     Case(
         "invite",
@@ -1227,8 +1205,7 @@ INVITE = [
         "invite",
         "gave more rules than a bundle can hold",
         (msg.SETTINGS_TOO_LONG, f"at most {MAX_JSON >> 20} MiB"),
-        # Rules within every limit but the bundle's, each listing the most
-        # values, each of the longest length.
+        # These rules are within every limit except the bundle's.
         config={
             "tables": _scores_rules(
                 keep=[
@@ -1389,24 +1366,23 @@ BUNDLES = [
 # The bundle, for every pprl command in a workspace
 # ---------------------------------------------------------------------------
 
-# Each pprl command's bundle, and a command that another role runs.
+# For each command, a role that does not run it. For any other command, this is link.
 _OTHER_ROLE = {"link": "merge", "merge": "link"}
 
 
 def _resaved(path: Path) -> bytes:
-    """Resave a bundle's bytes, as an editor would.
+    """Make bundle bytes: resaved by an editor, with Windows line endings.
 
-    The editor uses Windows line endings, and changes a byte it can't show.
+    The editor also changes a byte that it cannot show.
     """
     changed = path.read_bytes().replace(b"\n", b"\r\n")
     return changed[:-1] + bytes([changed[-1] ^ 1])
 
 
 def _replaced(path: Path) -> bytes:
-    """Rewrite a site's bundle's bytes, as a later run of pprl bundles would.
+    """Make bundle bytes: a site's bundle from a later run of pprl bundles.
 
-    The settings are the same, but in a different bundle set, locked anew
-    to the site's public key.
+    Only the bundle set differs.
     """
     staged = path.with_name("replaced.tmp")
     site = _pprl_file.read_header(path)["site"]
@@ -1430,7 +1406,7 @@ def _replaced(path: Path) -> bytes:
 
 
 def _forged(path: Path) -> bytes:
-    """Rewrite a site's bundle's bytes, as anyone with its public key could."""
+    """Make bundle bytes: one that anyone with the site's public key could write."""
     contents = read_test_bundle(path, "site_a")
     staged = path.with_name("forged.tmp")
     _coordinator_files.write(
@@ -1450,7 +1426,7 @@ def _forged(path: Path) -> bytes:
 def bundle_cases() -> list[Case]:
     """Make the cases for the bundle that a command reads its settings from.
 
-    Every command reads the bundle the same way, so these run only on hash.
+    Every command reads its bundle in the same way, so these run only on hash.
     """
     command, name = "hash", "site_a.bundle.pprl"
     return [
@@ -1496,7 +1472,7 @@ def bundle_cases() -> list[Case]:
 
 
 def setting_case(command: str) -> Case:
-    """Make the case for a command whose bundle lacks a setting it needs."""
+    """Make the case for a bundle that lacks a setting that ``command`` needs."""
     role = _OTHER_ROLE.get(command, "link")
     return Case(
         command,
@@ -1517,10 +1493,7 @@ OTHER_HASHES = "33333333-3333-4333-8333-333333333333"
 
 
 def _bundle_bytes(folder: Path) -> bytes:
-    """Read the bytes of the workspace's own bundle, or of a site's bundle.
-
-    The coordinator's workspace has no bundle, so it uses a site's.
-    """
+    """Return the workspace's bundle, or a site's if it has none, as a coordinator's."""
     bundles = [
         p
         for p in Path(folder).glob("*.pprl")
@@ -1556,12 +1529,7 @@ def _bundle_bytes(folder: Path) -> bytes:
 
 
 def _resaved_file(name: str) -> Callable[[Path], bytes]:
-    """Make file bytes for a pprl file resaved by an editor, with a byte changed.
-
-    The workspace's pprl file ``name`` is changed as an editor would leave
-    it when saving with Windows line endings, and one byte is changed, as a
-    spreadsheet would change it.
-    """
+    """Make file bytes: a pprl file with Windows line endings and a byte changed."""
 
     def data(folder: Path) -> bytes:
         original = (Path(folder) / name).read_bytes()
@@ -1571,6 +1539,13 @@ def _resaved_file(name: str) -> Callable[[Path], bytes]:
     return data
 
 
+# A private key belongs to no bundle set, so a header that names one, or another kind of
+# file, is damaged.
+PRIVATE_KEY_DAMAGED = dict.fromkeys(
+    ("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED
+)
+
+
 def pprl_cases(
     command: str,
     name: str,
@@ -1578,10 +1553,9 @@ def pprl_cases(
     skip: Iterable[str] = (),
     **expect: str | Message | tuple,
 ) -> list[Case]:
-    """Make the cases for a pprl file ``name`` that a command reads.
+    """Make the cases for the pprl file ``name``, which ``command`` reads.
 
-    There is one case per kind of pprl file mistake, with the message it
-    gets. ``expect`` replaces the usual message for a case, and ``skip``
+    ``expect`` replaces the usual message of a case, by the case's name below. ``skip``
     leaves cases out.
     """
     usual = {
@@ -1642,7 +1616,7 @@ def pprl_cases(
 # hash
 # ---------------------------------------------------------------------------
 
-# The end of the message that hash shows once it has written the hash file.
+# The end of what hash shows once it has written the hash file.
 HASHED = "from site_a to outbox/link/site_a.hashes.pprl."
 PREPARED = "Wrote site_a.prepared.pprl, which pprl pack reads"
 PREPARED_FILE = "site_a.prepared.pprl"
@@ -1650,30 +1624,27 @@ DOB_REQUIRED = FIELDS | {"dob": FIELDS["dob"] | {"required_for_hashing": True}}
 
 
 def exported(text: str) -> dict:
-    """Make case files: tables/scores.csv, the table that hash reads, as ``text``."""
+    """Make case arguments: ``text`` as the scores table that hash reads."""
     return {"files": {"tables/scores.csv": text}}
 
 
 def _scores_selection(**selection: object) -> dict:
-    """Make case arguments: the bundle's `tables`, with the scores ``selection``.
-
-    ``selection`` gives the scores table's `keep`.
-    """
+    """Make case arguments: the bundle's scores table, with some settings replaced."""
     return {"bundle": {"tables": {"scores": SITE_TABLES["scores"] | selection}}}
 
 
 def raw_file(text: str) -> dict:
-    """Make case files: patients.csv, the raw export hash reads, as ``text``."""
+    """Make case arguments: ``text`` as the patient file that hash reads."""
     return {"files": {"patients.csv": text}}
 
 
 def raw(*rows: str) -> dict:
-    """Make case files: patients.csv, the raw export that hash reads."""
+    """Make case arguments: a patient file with ``rows``."""
     return {"files": {"patients.csv": patients(*rows)}}
 
 
 def copied(name: str) -> Callable[[Path], bytes]:
-    """Make file bytes: the workspace's file ``name``, unchanged."""
+    """Make file bytes: a copy of the workspace's file ``name``."""
 
     def data(folder: Path) -> bytes:
         return (Path(folder) / name).read_bytes()
@@ -1682,11 +1653,7 @@ def copied(name: str) -> Callable[[Path], bytes]:
 
 
 def _earlier_private_key(folder: Path) -> bytes:
-    """Make file bytes: a private key of site_a's from another key pair.
-
-    It is site_b's test key, under site_a's name, as an earlier pprl init in
-    another folder could have left it.
-    """
+    """Make file bytes: a private key of site_a's from an earlier pprl init."""
     path = Path(folder) / ".earlier.private_key.pprl"
     _pprl_file.write(
         path,
@@ -1700,7 +1667,7 @@ def _earlier_private_key(folder: Path) -> bytes:
 
 
 def _site_b_bundle(bundle: Path) -> bytes:
-    """Make bundle bytes: site_b's own bundle, as pprl bundles writes it."""
+    """Make bundle bytes: site_b's own bundle."""
     path = bundle.with_name(".site_b.bundle.pprl")
     write_bundle_file(path, "site", site="site_b")
     data = path.read_bytes()
@@ -1708,14 +1675,12 @@ def _site_b_bundle(bundle: Path) -> bytes:
     return data
 
 
-# The coordinator's key, which signs the bundles, is read only by pprl bundles.
+# Only pprl bundles reads the coordinator's private key.
 BUNDLES += pprl_cases(
     "bundles",
     "coordinator.private_key.pprl",
     skip=("pprl-other-site",),
-    # A private key belongs to no set of bundles, and is read as one, so a
-    # header that says otherwise is damaged.
-    **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+    **PRIVATE_KEY_DAMAGED,
 )
 
 HASH = [
@@ -1731,9 +1696,7 @@ HASH = [
         "hash",
         "site_a.private_key.pprl",
         skip=(),
-        # A private key belongs to no set of bundles, and is read as one, so
-        # a header that says otherwise is damaged.
-        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+        **PRIVATE_KEY_DAMAGED,
     ),
     Case(
         "hash",
@@ -2036,11 +1999,9 @@ SENT_HASHES = "outbox/link/site_a.hashes.pprl"
 
 
 def _prepared_file(text: str) -> Callable[[Path], bytes]:
-    """Make file bytes for site_a's prepared file, with other rows of the tables.
+    """Make file bytes: site_a's prepared file, with the CSV ``text`` as its scores.
 
-    Its scores table holds the rows of the CSV ``text``. The file keeps its
-    id, its study ids and the patients not hashed, so that the linkage file
-    still names it.
+    It keeps its id, so that the linkage file still names it.
     """
 
     def data(folder: Path) -> bytes:
@@ -2057,7 +2018,7 @@ def _prepared_file(text: str) -> Callable[[Path], bytes]:
 
 
 def prepared(text: str) -> dict:
-    """Make case files: site_a.prepared.pprl, with the rows of the CSV ``text``."""
+    """Make case arguments: site_a's prepared file, with ``text`` as its scores."""
     return {"files": {PREPARED_FILE: _prepared_file(text)}}
 
 
@@ -2272,12 +2233,12 @@ MERGE_PRIVATE_KEY = "merge.private_key.pprl"
 
 
 def site_b_hashes(data: object) -> dict:
-    """Make case files: site_b.hashes.pprl, one of the two files that link reads."""
+    """Make case arguments: ``data`` as site_b's hash file."""
     return {"files": {SITE_B_HASHES: data}}
 
 
 def _link_bundle_of(output: str, key: dict) -> Callable[[Path], bytes]:
-    """Make the link agent's bundle for a project of ``output``, with ``key``."""
+    """Make bundle bytes: the link agent's, for a project of ``output``."""
 
     def data(path: Path) -> bytes:
         project = PROJECT_SETTINGS | {"id": TEST_PROJECT, "output": output}
@@ -2312,9 +2273,7 @@ LINK = [
         "link",
         LINK_PRIVATE_KEY,
         skip=("pprl-other-site",),
-        # A private key belongs to no set of bundles, and is read as one, so
-        # a header that says otherwise is damaged.
-        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+        **PRIVATE_KEY_DAMAGED,
     ),
     Case(
         "link",
@@ -2374,7 +2333,7 @@ MERGE_PRIVATE_KEY = "merge.private_key.pprl"
 
 
 def scores_config(score: dict) -> dict:
-    """Make merge rules for the scores table, with ``score`` as its score rule."""
+    """Make case arguments: merge rules with ``score`` as the rule of the score."""
     return {
         "tables": {
             "scores": {
@@ -2386,16 +2345,13 @@ def scores_config(score: dict) -> dict:
 
 
 def site_table(site: str, change: Callable[[pd.DataFrame], pd.DataFrame]) -> dict:
-    """Make case files: a site's packed tables, with its scores table changed.
-
-    The scores table is passed through ``change``.
-    """
+    """Make a case's files: a site's tables file, with ``change`` to its scores."""
     name = f"{site}.tables.pprl"
     return {name: repacked(name, change, member="scores")}
 
 
 def _tables_without_scores(folder: Path) -> bytes:
-    """Make file bytes for site_b's packed tables, without its scores table."""
+    """Make file bytes: site_b's tables file, without its scores table."""
     path = Path(folder) / "site_b.tables.pprl"
     original = _pprl_file.read(path)
     scores = packed_tables(path)["scores"]
@@ -2412,10 +2368,9 @@ def _tables_without_scores(folder: Path) -> bytes:
 
 
 def _tables_of_another_link(folder: Path) -> bytes:
-    """Make file bytes for site_b's packed tables, as packed after another link.
+    """Make file bytes: site_b's tables file, as packed after another link.
 
-    They are written as pack writes them, with a linkage file from a run of
-    pprl link on another hash file of site_a's.
+    That link had another hash file from site_a.
     """
     path = Path(folder) / "site_b.tables.pprl"
     original = _pprl_file.read(path)
@@ -2442,9 +2397,7 @@ MERGE = [
         "merge",
         MERGE_PRIVATE_KEY,
         skip=("pprl-other-site",),
-        # A private key belongs to no set of bundles, and is read as one, so
-        # a header that says otherwise is damaged.
-        **dict.fromkeys(("pprl-other-kind", "pprl-other-set"), msg.FILE_DAMAGED),
+        **PRIVATE_KEY_DAMAGED,
     ),
     Case(
         "merge",
@@ -2831,7 +2784,7 @@ NOT_UTF8_CASES = [
 
 
 def as_saved(name: str, change: Callable[[str], str]) -> Callable[[Path], str]:
-    """Make file text: the workspace file ``name``, with ``change`` applied to it."""
+    """Make file text: the workspace's file ``name``, with ``change`` applied."""
 
     def text(folder: Path) -> str:
         return change(read_text(Path(folder) / name))
@@ -2850,10 +2803,9 @@ def _short_row(text: str) -> str:
     return "\n".join(lines)
 
 
-# For each command: the file it reads (its fixed name, or for inspect, the name
-# it is given), the input file it is a copy of, and what the command says when
-# it reads that file without problems. A table and sweep's files are read
-# with the same code, so they have no cases here.
+# For each command, the file that it reads, the input that this is a copy of, and what
+# it says if the file has no problems. The same code reads tables and sweep's files, so
+# they have no cases here.
 SAVED_FILES = (
     ("hash", "patients.csv", "patients_a.csv", HASHED),
     ("inspect", "saved.csv", "patients_a.csv", "Rows:     10"),
@@ -2861,11 +2813,7 @@ SAVED_FILES = (
 
 
 def _naming(command: str, name: str, text: str | Callable[[Path], str]) -> dict:
-    """Make case arguments that give the file ``name``, with ``text``, to a command.
-
-    inspect gets the name on the command line. hash reads it by its fixed
-    name.
-    """
+    """Make case arguments: give ``command`` the file ``name``, with ``text``."""
     files = {name: text}
     if command == "inspect":
         return {"files": files, "argv": ("inspect", name)}

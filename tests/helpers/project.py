@@ -13,8 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-# The id column and fields of the patient files synth writes, and example
-# hashing settings. (A real project's settings come from the coordinator.)
+# The id column and fields of the patient files that synth writes.
 SYNTH_ID = "person_id"
 SYNTH_FIELDS = {
     "name": {"type": "text", "share": 0.36, "required_for_hashing": False},
@@ -25,7 +24,6 @@ SYNTH_FIELDS = {
 }
 SYNTH_SECRET = "0123456789abcdef" * 4  # 64 hex characters, like a real secret
 
-# The test project's hashing settings. A real project chooses its own.
 HASHING: dict[str, Any] = {
     "bits": 1024,
     "fill": 0.63,
@@ -37,9 +35,8 @@ HASHING: dict[str, Any] = {
 def folded_hashing(folds: int) -> dict[str, Any]:
     """Return the test project's hashing settings, with ``folds`` folds.
 
-    Each record is hashed into 2 ** ``folds`` times the bits, with the fill
-    that writes the same number of bit positions, so the folded hashes are
-    as long as the unfolded ones, and each field writes as many positions.
+    The folded hashes are as long as the unfolded ones, and each field writes as many
+    bit positions.
     """
     fill = 1 - (1 - HASHING["fill"]) ** (2.0**-folds)
     return HASHING | {
@@ -49,8 +46,7 @@ def folded_hashing(folds: int) -> dict[str, Any]:
     }
 
 
-# The merge agent's merge rules for the scores table that each site has in the
-# usability cases' inputs.
+# The merge rules for the scores table that each test site has.
 MERGE_TABLES: dict[str, dict] = {
     "scores": {
         "primary_key": ["person_id"],
@@ -60,8 +56,8 @@ MERGE_TABLES: dict[str, dict] = {
     }
 }
 
-# The same table as a site's bundle gives it: its columns and primary key,
-# with no rules, so that pprl hash keeps every row.
+# The same table as a site's bundle gives it. It has no rules, so that pprl hash keeps
+# every row.
 SITE_TABLES = {
     "scores": {
         "columns": ["person_id", "score"],
@@ -72,17 +68,14 @@ SITE_TABLES = {
     }
 }
 
-# The sites of a test project, and its link agent's threshold and expected
-# overlap.
 SITES = ("site_a", "site_b")
 LINKAGE = {"threshold": 0.95}
 
 
 def people(sites: Sequence[object] = SITES) -> list[dict]:
-    """Return `people` for a test project with ``sites``, every role separate.
+    """Return `people` for a test project with ``sites``, with every role separate.
 
-    Each site's participant has a name and an address of their own, whatever
-    the site is called.
+    A site participant's name and address do not depend on the site's name.
     """
     return [
         {"name": "Jo Example", "email": "jo@example.org", "role": "coordinator"},
@@ -97,15 +90,12 @@ def people(sites: Sequence[object] = SITES) -> list[dict]:
 
 
 def with_sites(sites: Sequence[object]) -> dict:
-    """Return the settings that name a test project's sites, in this order.
-
-    They are `sites` and `people`, to update a project.yml with.
-    """
+    """Return `sites` and `people`, to replace those in a project.yml."""
     return {"sites": list(sites), "people": people(sites)}
 
 
 def project_sites(settings: dict) -> list[str]:
-    """List the sites in a test project's `people` that are text, in order."""
+    """List the sites in `people`, in order, that are text."""
     entries = settings.get("people")
     return [
         entry["site"]
@@ -114,8 +104,7 @@ def project_sites(settings: dict) -> list[str]:
     ]
 
 
-# A test project's project.yml, as the coordinator writes it for pprl bundles
-# (see ``coordinator_workspace``).
+# The test project's project.yml.
 PROJECT_SETTINGS = {
     "name": "Test project",
     "pprl_version": RELEASE,
@@ -131,11 +120,7 @@ PROJECT_SETTINGS = {
 
 
 def as_linkage_report(settings: dict) -> dict:
-    """Return a merged dataset project's settings, as a linkage report project's.
-
-    It has the same sites, people and settings, but no merge agent, recipient
-    or `tables`.
-    """
+    """Return a merged dataset project's settings, as a linkage report project's."""
     people = [
         entry
         for entry in settings["people"]
@@ -145,15 +130,14 @@ def as_linkage_report(settings: dict) -> dict:
     return kept | {"output": "linkage_report", "people": people}
 
 
-# A linkage report project's project.yml, with the same sites and settings.
+# The project.yml of a linkage report project that is otherwise the same.
 REPORT_SETTINGS = as_linkage_report(PROJECT_SETTINGS)
 
 # The project that every test workspace belongs to, and its bundle set.
 TEST_PROJECT = "00000000-0000-4000-8000-000000000000"
 TEST_SET = "00000000-0000-4000-8000-000000000001"
 
-# Another build of pprl, as a header or a marker records it: its code, how it was
-# installed, and how a message names those.
+# Another build of pprl: its code, how it was installed, and how a message shows both.
 OTHER_CODE = "0123456789ab" + "0" * 52
 OTHER_INSTALL = {"kind": "pip", "installer": "pip", "source": "pypi"}
 OTHER_BUILD_SHOWN = "(code 0123456789ab, installed with pip, from PyPI"
@@ -163,33 +147,27 @@ OTHER_PACKAGES = running_build().packages | {"numpy": "0.0.1"}
 
 
 def provenance(site: str | None = None) -> dict:
-    """Return the project, bundle set and site of a test's pprl files.
-
-    They have the form the commands take.
-    """
+    """Return the provenance of a test's pprl files."""
     return {"project": TEST_PROJECT, "bundle_set": TEST_SET, "site": site}
 
 
 def key_provenance(site: str | None = None) -> dict:
-    """Return the project, bundle set and site of a test's key pair.
-
-    A key pair belongs to no bundle set, as pprl init writes it.
-    """
+    """Return the provenance of a test's key pair, which belongs to no bundle set."""
     return {"project": TEST_PROJECT, "bundle_set": None, "site": site}
 
 
 def hashed_field(share: float, kind: str = "text", *, required: bool = False) -> dict:
-    """Return the settings of one field to hash, as project.yml gives them."""
+    """Return the settings of one field, as in project.yml."""
     return {"type": kind, "share": share, "required_for_hashing": required}
 
 
 def salt_fields(field: str, fields: dict = SYNTH_FIELDS) -> dict:
-    """Return ``fields`` with ``field`` required for hashing, as a record salt needs."""
+    """Return ``fields`` with ``field`` required, as a record salt needs."""
     return fields | {field: fields[field] | {"required_for_hashing": True}}
 
 
 def role_settings(role: str, site: str | None = None) -> dict:
-    """Return the test settings of ``role``'s bundle, for ``site`` if a site's."""
+    """Return the test settings in ``role``'s bundle."""
     return {
         "site": {
             "site": site,
@@ -212,30 +190,22 @@ def role_settings(role: str, site: str | None = None) -> dict:
 
 
 def linkage_names(sites: Sequence[str] = SITES) -> list[str]:
-    """Name each of ``sites``' linkage files, as pprl link names them."""
+    """Return the names of ``sites``' linkage files."""
     return [file_name("linkage", site) for site in sites]
 
 
 class _PlainDumper(yaml.CSafeDumper):
-    """YAML's safe dumper, writing out a repeated value in full each time.
-
-    pprl refuses anchors and aliases, which the safe dumper would use for
-    a list or mapping that appears more than once.
-    """
+    """YAML's safe dumper, without anchors and aliases, which pprl refuses."""
 
     def ignore_aliases(self, data: object) -> bool:  # noqa: ARG002 (as SafeDumper has it)
         return True
 
 
 def yaml_text(contents: object, *, sort_keys: bool = True) -> str:
-    """Write ``contents`` as YAML text, without anchors or aliases."""
+    """Write ``contents`` as YAML that pprl can read."""
     return yaml.dump(contents, Dumper=_PlainDumper, sort_keys=sort_keys)
 
 
 def write_yaml(path: Path, contents: object, *, replace: bool = False) -> None:
-    """Write ``contents`` to ``path`` as YAML, as a person would.
-
-    Keys stay in their given order, as a person would write a config file.
-    An existing file is never overwritten, unless ``replace`` is true.
-    """
+    """Write ``contents`` to ``path`` as YAML, with the keys in the order given."""
     write_text(path, yaml_text(contents, sort_keys=False), replace=replace)

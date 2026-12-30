@@ -1,6 +1,5 @@
-"""Hold the test suite's shared constants and helpers, one module per topic.
+"""The test suite's shared constants and helpers.
 
-Most tests call the internal functions directly, with a pytest tmp_path as
-their data and output folder. Usability cases run through the CLI instead, in a
-workspace made in a tmp_path.
+Most tests call internal functions directly, with a pytest tmp_path as their data and
+output folder. The usability cases run whole commands, in a workspace.
 """

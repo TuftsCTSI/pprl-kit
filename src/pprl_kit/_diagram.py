@@ -1,48 +1,36 @@
 """Draw the steps of a project as SVG diagrams.
 
-A project's protocol lists its steps in order, and a step's number is
-its place in the list. A diagram has one lane for each participant and one
-row for each step, read from top to bottom. The coordinator's lane comes
-first, then each site's, then the link agent's, the merge agent's and the
-recipient's. Each site's lane is headed by the site's name, on a card of a
-stack that shows every name, under one heading for them all. A participant
-who holds several roles has one lane, in the place of the first, headed
-with each of their roles. A site whose participant is the coordinator is in
-the coordinator's lane, and not in the stack. A heading too long for its box
-is set on two lines, and the box is widened if a line is still too long.
+A diagram has one lane for each participant, and one row for each step, from top to
+bottom. Each site's name is on a card, and the cards are in a stack that shows every
+name. A participant with several roles has one lane, in the place of the first, headed
+with each role. If the coordinator is also a site's participant, that site is in the
+coordinator's lane, and not in the stack.
 
-A pprl command is a pill with a solid outline in each lane that runs it, and
-any other action a pill with a dashed one. A step that every site does is
-one pill across the sites' lanes, since nothing passes between them. A
-transfer is an arrow from each participant who sends to each who receives,
-and no two share an arrow: for a secure channel, wide ones stacked as one,
-with one text inside, and for encrypted email, thin ones with one text on
-them all, at the senders' end. Wherever an arrow passes over a lane, the
-lane's line is broken. Every row is as tall as the others.
+These are the marks:
 
-Each guide's diagram is for one participant, its reader. Their lane is
-highlighted, every row they take no part in is faded, and in the other rows,
-so is every other participant's arrow and pill, except the one pill of the
-sites for a site's reader.
+- A pprl command is a pill with a solid outline. Any other action has a dashed outline.
+- A step that every site does is one pill across the sites' lanes, because nothing
+  passes between them.
+- A transfer is an arrow from each sender to each receiver. A secure channel has wide
+  arrows, stacked as one. Encrypted email has thin arrows. One label serves them all.
 
-The README's is for developers and reviewers. It highlights no one, and
-adds each potentially sensitive item as a coloured line, like a line on a
-metro map. The lines are drawn for the first site alone, since every site's
-are the same, and all of them would be too many to follow:
+A guide's diagram highlights the lane of its reader, and fades what they take no part
+in.
 
-- a line starts at a ring, under the pill of the step that makes the item,
-  and beside it is the item's name;
-- it runs down the lane of each participant who can read the item, behind
-  the pills of their steps;
-- it crosses to another lane with the file that carries it, along the
-  file's arrow, or just under it if the arrow is thin. If the sender can still read
-  the item, the line also runs on down the sender's lane. If not, as when
-  the file is locked to its receiver and the sender has no other copy, the
-  line leaves that lane;
-- it ends at a bar, on the pill of the step that deletes it.
+The README's diagram is for developers and reviewers. It highlights no one, and adds
+each potentially sensitive item as a coloured line. It draws the lines for the first
+site only, because every site's are the same, and all of them would be too many to
+follow:
 
-It is drawn once for each colour scheme, light and dark, and the README picks
-the one for the reader's theme.
+- A line starts at a ring, under the pill of the step that makes the item.
+- It runs down the lane of each participant who can read the item.
+- It crosses to another lane with the file that carries the item. If the sender can
+  still read the item, the line also continues down the sender's lane. If not, the line
+  leaves that lane. This happens if the file is locked to its receiver, and the sender
+  has no other copy.
+- It ends at a bar, on the pill of the step that deletes the item.
+
+There is one README diagram for each colour scheme, light and dark.
 """
 
 import html
@@ -59,8 +47,7 @@ if TYPE_CHECKING:
 
     from ._process import Protocol, Step
 
-# How each lane but a site's is headed, the heading over the sites' lanes, and
-# how a step's description names each role.
+# A site's lane has the site's name.
 LANE_NAMES = {
     "coordinator": "Coordinator",
     "link": "Link agent",
@@ -68,14 +55,12 @@ LANE_NAMES = {
     "recipient": "Recipient",
 }
 SITES_HEADING = "Site participants"
-# The words that end an agent's lane name, said once for agents side by side.
+# This ends an agent's lane name. For agents side by side, only the last has it.
 _AGENT = " agent"
 
 
 def lane_label(roles: Iterable[str], site: str | None = None) -> str:
     """Name the lane of a participant who holds ``roles``, as the diagram heads it.
-
-    Each role is named in Role's order, a site's by the site's name.
 
     >>> lane_label(["recipient", "merge"]), lane_label(["coordinator", "site"], "a")
     ('Merge agent / Recipient', 'Coordinator / a')
@@ -100,9 +85,9 @@ METHOD_WORDS = {
 }
 
 
-# How far right of the middle of each lane a sensitive item's line runs, in the
-# lanes of the roles that can read it. The items are the data itself, and not
-# the files that carry it, which have their steps' names.
+# Each sensitive item, with the roles that can read it, and how far right of the middle
+# of their lane its line runs. The items are the data itself, and not the files that
+# carry it.
 ITEM_LANES: dict[str, dict[str, int]] = {
     "secret": {"coordinator": 0, "site": -6},
     "clinical rows": {"site": 6, "merge": -6},
@@ -112,86 +97,61 @@ ITEM_LANES: dict[str, dict[str, int]] = {
     "person keys": {"site": 18, "merge": 0},
     "merged tables": {"merge": 12, "recipient": 0},
 }
-# The furthest that an item's line is from the middle of a lane
+# The furthest that an item's line is from the middle of a lane.
 ITEM_REACH = max(abs(x) for lanes in ITEM_LANES.values() for x in lanes.values())
 
 
 # The layout, in the view box's units.
-# The least width, which the key needs
-KEY_WIDTH = 950
-# The middle of the first lane, and the least distance between the middles of
-# two lanes, unless both are sites', and between their headers
-FIRST_LANE = 140
-LANE_GAP = 178
-HEADER_GAP = 18
-# How far apart the sites' lanes are, and how far down each site's card is
-# from the one before, which leaves its name showing
-SITE_GAP = 32
-STAGGER = 14
+KEY_WIDTH = 950  # The least width of the diagram, which the key needs
+FIRST_LANE = 140  # The middle of the first lane
+LANE_GAP = 178  # The least between the middles of two lanes, unless both are sites'
+HEADER_GAP = 18  # The least between two headers
+SITE_GAP = 32  # Between the middles of two sites' lanes
+STAGGER = 14  # How far down each site's card is from the one before
 HEADER_WIDTH, HEADER_HEIGHT = 160, 32
 SITE_CARD_HEIGHT = 24
 HEADER_TOP = 2
-# The height of the sites' heading, above their cards
-HEADING_HEIGHT = 16
-# How far a header's text is from its card's sides, at least, and how far
-# apart the middles of a header's two lines are
-CARD_PADDING = 10
-HEADER_LEADING = 13
-# How far the rows start below the headers
-ROWS_GAP = 8
-# The height of every row, unless a project has so many sites that its arrows
-# need more
-ROW = 40
+HEADING_HEIGHT = 16  # Of the sites' heading, above their cards
+CARD_PADDING = 10  # The least between a header's text and its card's sides
+HEADER_LEADING = 13  # Between the middles of a header's two lines
+ROWS_GAP = 8  # Between the headers and the rows
+ROW = 40  # The least height of a row. The arrows of many sites need more.
 KEY_HEIGHT = 40
 PILL_HEIGHT = 18
 PILL_PADDING = 8
-# How far a pill across the sites' lanes reaches past the outer two
-PILL_REACH = 20
-# The centre of the column of step numbers, under its heading
-NUMBER_X = 28
+PILL_REACH = 20  # How far a pill across the sites' lanes reaches past the outer two
+NUMBER_X = 28  # The middle of the column of step numbers
 FONT_SIZE = 11
-# An estimate of the width of a character at FONT_SIZE, on the wide side, and
-# of one in the bold text of headers and wide arrows.
+# Estimates of a character's width, on the wide side. Headers and wide arrows are bold.
 CHAR_WIDTH = 0.6 * FONT_SIZE
 BOLD_CHAR_WIDTH = 0.66 * 12
 LABEL_PADDING = 5
-# How far below the middle of a line of text its baseline is
-BASELINE = 4
+BASELINE = 4  # How far below the middle of a line of text its baseline is
 
-# How far a lane, or its outermost line, is from a wide arrow beside it, and
-# from a thin one
+# Between an arrow and the lane beside it, or that lane's outermost line.
 WIDE_MARGIN = 8
 THIN_MARGIN = 4
 ARROW_HEIGHT = 30
-# How far above the one in front each wide arrow of a stack is
-STACK_STEP = 4
-# In a wide arrow, how far above its middle its label is, how far below it the
-# items' lines are, and how far apart they are
-LABEL_RISE = 7
-LINES_DROP = 6
-ITEM_GAP = 5
-# How far apart the thin arrows of a row are, at most and at least, how far
-# the top one is from the bottom one at most, if there are no more than fit,
-# how wide they are, and how far below one an item's line is
-THIN_GAP = 10
+STACK_STEP = 4  # How far above the one in front each wide arrow of a stack is
+LABEL_RISE = 7  # How far above the middle of a wide arrow its label is
+LINES_DROP = 6  # How far below the middle of a wide arrow the items' lines are
+ITEM_GAP = 5  # Between two items' lines in a wide arrow
+THIN_GAP = 10  # The most between two thin arrows
 MIN_THIN_GAP = 5
-THIN_SPAN = 26
-THIN = 3
-UNDER = 6
-# The length of an arrowhead, and how far it sticks out on each side
+THIN_SPAN = 26  # The most between the first and last thin arrows, if they fit
+THIN = 3  # The width of a thin arrow
+UNDER = 6  # How far below a thin arrow an item's line is
+# The length of an arrowhead, and how far it sticks out on each side.
 WIDE_HEAD = (13, 5)
 THIN_HEAD = (10, 4.5)
-# How far a lane's line is broken above and below a thin arrow that passes it
-THIN_BREAK = 5
-# How far a label on thin arrows is from their senders' end
-LABEL_OFFSET = 6
+THIN_BREAK = 5  # How far above and below a thin arrow a lane's line is broken
+LABEL_OFFSET = 6  # Between the label on thin arrows and their senders' end
 CORNER = 5
 RING_RADIUS = 4
 RING_DROP = 2.5
 
-# The colours in each scheme, with each item's after the rest. Items
-# made from identifiers are in warm colours, health data in greens, and the
-# ids that link records in violets.
+# Items made from identifiers have warm colours, health data has greens, and the ids
+# that link records have violets.
 COLOURS = {
     "light": {
         "--text": "#1d1d1f",
@@ -271,10 +231,7 @@ RULES = """\
 
 
 def header_lines(label: str) -> list[str]:
-    """Split a lane's heading into the lines that its box shows: one, or two.
-
-    A heading too wide for HEADER_WIDTH is split after the " /" that leaves
-    the longer of its two lines shortest.
+    """Split a lane's heading into two lines, as evenly as possible, if it is too wide.
 
     >>> header_lines("Recipient"), header_lines("Merge agent / Recipient")
     (['Recipient'], ['Merge agent /', 'Recipient'])
@@ -296,12 +253,12 @@ def header_width(label: str) -> float:
 
 
 def text_width(text: str) -> float:
-    """Estimate how wide a text is drawn, at the diagram's font size."""
+    """Estimate how wide a text is, at the diagram's font size."""
     return len(text) * CHAR_WIDTH
 
 
 def bold_width(text: str) -> float:
-    """Estimate how wide a header's or a wide arrow's text is drawn."""
+    """Estimate how wide the text of a header or a wide arrow is."""
     return len(text) * BOLD_CHAR_WIDTH
 
 
@@ -311,15 +268,12 @@ def pill_width(text: str) -> float:
 
 
 def label_gap(text: str) -> float:
-    """Return the width of the background that a transfer's label has."""
+    """Return the width of the background of a transfer's label."""
     return text_width(text) + 2 * LABEL_PADDING
 
 
 def wide_length(text: str) -> float:
-    """Return how far apart two lanes must be for a wide arrow labelled ``text``.
-
-    The label fits between the head and the lanes' lines.
-    """
+    """Return how far apart two lanes must be for a wide arrow labelled ``text``."""
     return (
         bold_width(text)
         + 2 * LABEL_PADDING
@@ -352,7 +306,7 @@ def _n(value: float) -> str:
 
 
 def _text(x: float, y: float, text: str, *, kind: str = "", colour: str = "") -> str:
-    """Draw a text whose middle is ``y`` down, of a class and in a colour if given."""
+    """Draw a text whose middle is ``y`` down. ``kind`` is its CSS class."""
     kind = f'class="{kind}" ' if kind else ""
     style = f' style="fill: {colour}"' if colour else ""
     return (
@@ -365,7 +319,7 @@ def _polygon(*points: tuple[float, float]) -> str:
 
 
 def _thin(start: float, tip: float, y: float, half: float = THIN_HEAD[1]) -> str:
-    """Draw a thin arrow, with a head ``half`` as high on each side."""
+    """Draw a thin arrow, whose head sticks out by ``half`` on each side."""
     length = THIN_HEAD[0]
     neck = tip - length if tip > start else tip + length
     return (
@@ -405,7 +359,7 @@ def _thin_gap(step: Step) -> float:
 
 
 def _row_height(protocol: Protocol) -> float:
-    """Return the height of every row: enough for the arrows of each."""
+    """Return the height of every row, which is enough for the arrows of each."""
     needed = [ROW]
     for step in protocol.steps:
         if step.method == "channel":
@@ -417,7 +371,7 @@ def _row_height(protocol: Protocol) -> float:
 
 
 def _holds(step: Step, receiver: str) -> list[str]:
-    """List the items that a step sends ``receiver``'s role, rightmost line first."""
+    """List the items that a step sends to ``receiver``, rightmost line first."""
     items = step.carries.get(receiver, ())
     return sorted(items, key=lambda name: -ITEM_LANES[name][receiver])
 
@@ -429,7 +383,7 @@ def _made(protocol: Protocol, name: str) -> Step:
 
 
 def _kept(protocol: Protocol, name: str) -> bool:
-    """Tell whether an item is sent to someone and its sender can still read it."""
+    """Tell whether an item is sent to someone, and its sender can still read it."""
     return any(name in step.keeps for step in protocol.steps)
 
 
@@ -451,7 +405,7 @@ def _path(points: list[tuple[float, float]]) -> str:
 
 
 def _colour(item: str) -> str:
-    """Return the variable for an item's colour (see COLOURS)."""
+    """Return the variable for an item's colour."""
     return f"var(--{item.replace(' ', '-')})"
 
 
@@ -470,7 +424,7 @@ def _bar(x: float, y: float, colour: str) -> str:
 
 
 def _described(step: Step) -> str:
-    """Describe a step in words, with the items it makes, or that its files hold."""
+    """Describe a step, with the items that it makes or that its files hold."""
     sentences = [description(step), *(f"Makes the {name}." for name in step.makes)]
     for receiver in step.carries:
         items = ", the ".join(_holds(step, receiver))
@@ -481,21 +435,17 @@ def _described(step: Step) -> str:
 def _coloured(svg: str, colours: Mapping[str, str]) -> str:
     """Write each colour in place of its variable in ``svg``.
 
-    Some viewers, such as those built on librsvg, don't read CSS variables.
+    Some viewers, such as those built on librsvg, do not read CSS variables.
     """
     return re.sub(r"var\((--[a-z-]+)\)", lambda m: colours[m.group(1)], svg)
 
 
-# An arrow of a transfer: its sender, its receiver, and how far down it is
+# An arrow of a transfer: its sender, its receiver, and how far down it is.
 Arrow = tuple[str, str, float]
 
 
 class _Drawing:
-    """The diagram of a protocol: where each of its parts goes, and how it is drawn.
-
-    Lanes are the participants', by what the protocol calls them, and so is
-    ``highlight``, the reader's, if any.
-    """
+    """The diagram of a protocol. ``highlight`` is the reader's lane, if any."""
 
     protocol: Protocol
     highlight: str | None
@@ -514,7 +464,7 @@ class _Drawing:
     def __init__(self, protocol: Protocol, highlight: str | None) -> None:
         self.protocol = protocol
         self.highlight = highlight
-        # The sites in the stack of cards: all but the coordinator's
+        # The sites in the stack of cards, which leaves out the coordinator's.
         self.sites = [
             person
             for person, who in protocol.participants.items()
@@ -557,8 +507,8 @@ class _Drawing:
     def _lanes(self) -> dict[str, float]:
         """Place each lane's middle, from left to right.
 
-        Lanes are far enough apart for their headers, and for the label of
-        every wide arrow between them.
+        Lanes are far enough apart for their headers and for the label of every wide
+        arrow.
         """
         wide = [
             (sender, receiver, step.text)
@@ -594,12 +544,9 @@ class _Drawing:
     def _place_arrows(self, step: Step) -> list[Arrow]:
         """Return each arrow of a transfer, from the top of its row down.
 
-        Wide arrows are stacked like cards, each a little above the one in
-        front, and the longest, which carries any items, in front at the
-        bottom. Thin ones have the longest on top if they run right, and at
-        the bottom if they run left, so that no item's line under one crosses
-        another. Either way, every lane that arrows pass over has them
-        together, on the far side of its own.
+        The longest wide arrow carries any items, so it is in front, at the bottom. The
+        longest thin arrow is on top if it runs right, and at the bottom if it runs
+        left, so that no item's line under one crosses another.
         """
         if step.method == "channel":
             pairs = sorted(
@@ -615,7 +562,7 @@ class _Drawing:
         return [(*pair, top + n * gap) for n, pair in enumerate(pairs)]
 
     def _person(self, role: str) -> str:
-        """Return whose lane holds ``role``'s items' lines: for a site, the first's."""
+        """Return whose lane has ``role``'s item lines: for a site, the first's."""
         return self.sites[0] if role == Role.SITE else self.protocol.holder(role)
 
     def _item_x(self, name: str, role: str) -> float:
@@ -623,10 +570,7 @@ class _Drawing:
         return self.x[self._person(role)] + ITEM_LANES[name][role]
 
     def _groups(self, step: Step) -> list[list[str]]:
-        """List the pills of a command or action, each with whose lanes it covers.
-
-        The sites who take part share one.
-        """
+        """List the pills of a command or action, each with whose lanes it covers."""
         doing = [person for person in self.x if person in step.people]
         sites = [person for person in doing if person in self.sites]
         return [
@@ -642,7 +586,7 @@ class _Drawing:
         return (left + right) / 2, width
 
     def _carrier(self, step: Step, role: str) -> Arrow:
-        """Return the arrow whose file carries items to ``role``, among the lines."""
+        """Return the arrow whose file carries items to ``role``."""
         senders = {self._person(r) for r in step.senders}
         receiver = self._person(role)
         [found] = [
@@ -653,10 +597,7 @@ class _Drawing:
         return found
 
     def _line_ys(self, step: Step, role: str) -> dict[str, float]:
-        """Return how far down each item's line crosses, in the file for ``role``.
-
-        It runs under the label of a wide arrow, and just under a thin one.
-        """
+        """Return how far down each item's line crosses, in the file for ``role``."""
         drop = LINES_DROP if step.method == "channel" else UNDER
         y = self._carrier(step, role)[2] + drop
         names = _holds(step, role)
@@ -664,15 +605,12 @@ class _Drawing:
         return {name: top + n * ITEM_GAP for n, name in enumerate(names)}
 
     def _find_lines(self, name: str) -> list[list[tuple[float, float]]]:
-        """Return the corners of each of an item's lines, from its ring to a bar.
-
-        There is one line for each role that can read the item in the end.
-        """
+        """Return the corners of each of an item's lines, from its ring to a bar."""
         made = _made(self.protocol, name)
         [maker] = made.roles
 
         def ending(role: str) -> float:
-            """Return where the line of ``role`` ends: where it first deletes."""
+            """Return where ``role`` first deletes the item."""
             end = next(
                 s for s in self.protocol.steps if name in s.deletes and role in s.roles
             )
@@ -695,18 +633,12 @@ class _Drawing:
 
     @cached_property
     def lines(self) -> dict[str, list[list[tuple[float, float]]]]:
-        """Return the corners of the lines of every item the protocol makes, by item.
-
-        They are in the order of ITEM_LANES.
-        """
+        """Return the corners of the lines of every item that the protocol makes."""
         made = {item for step in self.protocol.steps for item in step.makes}
         return {name: self._find_lines(name) for name in ITEM_LANES if name in made}
 
     def _in_lane(self, person: str, step: Step) -> list[int]:
-        """List where the item lines in ``person``'s lane run, in a step's row.
-
-        Each is how far right of the lane's middle the line is.
-        """
+        """List how far right of ``person``'s lane its item lines run in a row."""
         top = self._top(step)
         bottom = top + self.row
         return [
@@ -722,8 +654,7 @@ class _Drawing:
     def _edge(self, step: Step, person: str, side: int) -> float:
         """Return where an arrow meets ``person``'s lane, on its right (1) or left (-1).
 
-        It stops short of the lane, or of the lane's outermost item line on
-        that side, if items are drawn.
+        If items are drawn, it stops short of the outermost item line on that side.
         """
         margin = WIDE_MARGIN if step.method == "channel" else THIN_MARGIN
         around = [] if self.highlight else self._in_lane(person, step)
@@ -731,10 +662,10 @@ class _Drawing:
         return self.x[person] + side * (furthest + margin)
 
     def _breaks(self, person: str) -> list[tuple[float, float]]:
-        """Return where a pill or an arrow covers ``person``'s lane, top to bottom.
+        """Return where to break the line of ``person``'s lane, from top to bottom.
 
-        Its line is broken there. It would show through a faded pill, and an
-        arrow that passes over it might seem to end at it.
+        The line would show through a faded pill, and an arrow that passes over the line
+        could seem to end there.
         """
         x = self.x[person]
         found = []
@@ -758,7 +689,7 @@ class _Drawing:
         return merged
 
     def _lane_top(self, person: str) -> float:
-        """Return where a lane's line starts: under the lowest card that covers it."""
+        """Return where a lane's line starts, which is under the lowest card on it."""
         if person not in self.sites:
             return self.headers_top + HEADER_HEIGHT
         x = self.x[person]
@@ -772,10 +703,10 @@ class _Drawing:
     # The parts
 
     def _fade(self, step: Step, *people: str) -> str:
-        """Return the class that fades a mark of ``people``, if it is to be faded.
+        """Return the class that fades a mark of ``people``, or nothing.
 
-        It is if the reader has a part in the step, but not in the mark. If
-        they have no part in the step, the whole row is faded.
+        A mark is faded if the reader has a part in the step, but not in the mark. If
+        they have no part in the step, the whole row is faded, so its marks are not.
         """
         reader = self.highlight
         own = reader in step.people and reader not in people
@@ -785,7 +716,7 @@ class _Drawing:
         return " own" if person == self.highlight else ""
 
     def _headers(self) -> list[str]:
-        """Draw the lanes' headers, the sites' as a stack of cards under a heading."""
+        """Draw the lanes' headers, with the sites' as a stack of cards."""
         middle = self.headers_top + HEADER_HEIGHT / 2
         parts = [_text(NUMBER_X, middle, "Step", kind="number-heading")]
         for person, x in self.x.items():
@@ -827,7 +758,7 @@ class _Drawing:
         return parts
 
     def _lifelines(self) -> list[str]:
-        """Draw each lane's line down, broken where a pill or an arrow covers it."""
+        """Draw each lane's line, broken where a pill or an arrow covers it."""
         parts = []
         for person, x in self.x.items():
             ends = [self._lane_top(person)]
@@ -870,13 +801,7 @@ class _Drawing:
         )
 
     def _transfer(self, step: Step) -> list[str]:
-        """Draw a transfer's arrows, with their one label.
-
-        Wide arrows are stacked as one, which holds the label, and if items
-        are drawn and a file carries some, their lines under that, each with
-        an edge to stand out from the arrows. Thin arrows have the label on
-        them all, near the senders' end.
-        """
+        """Draw a transfer's arrows, with their one label."""
         arrows = self.arrows[step.number]
         ends = []
         for sender, receiver, _ in arrows:
@@ -913,12 +838,10 @@ class _Drawing:
         ]
 
     def _channel(self, step: Step, ends: list[tuple[float, float]]) -> list[str]:
-        """Draw a stack of wide arrows, its label, and the lines of the items carried.
+        """Draw a stack of wide arrows, its label, and its items' lines.
 
-        The arrow in front is the longest, or else the reader's, which is
-        drawn in front of the others where it is. It holds the label, in the
-        middle of the stretch that every arrow covers, and under that the
-        items' lines, each with an edge to stand out from the arrow.
+        The reader's arrow is in front, or the longest if there is no reader's. It holds
+        the label, in the middle of the stretch that every arrow covers.
         """
         arrows = self.arrows[step.number]
         drawn = {
@@ -958,9 +881,9 @@ class _Drawing:
     def _item_lines(self) -> list[str]:
         """Draw every item's lines, which the rows go on top of.
 
-        Only a line that branches off, where the sender keeps the item, crosses
-        another. A gap shows the other passing under it, which needs the reverse
-        of the order of ITEM_LANES, so that the line on top is the later.
+        Only the line of an item that its sender keeps crosses another line. A gap shows
+        the other line passing under it. So the lines are in the reverse order of
+        ITEM_LANES, which draws the line on top later.
         """
         parts = []
         for name, found in reversed(self.lines.items()):
@@ -999,7 +922,7 @@ class _Drawing:
         return parts
 
     def _key(self) -> list[str]:
-        """Draw the key, under the rows, with the items' marks if they are drawn."""
+        """Draw the key, under the rows."""
         y = self.bottom + KEY_HEIGHT / 2
         parts = [
             f'<g class="arrow channel">{_wide(40, 72, y, 10)}</g>',
@@ -1091,7 +1014,7 @@ def draw(
 ) -> str:
     """Draw a protocol as SVG, in ``scheme``, light or dark.
 
-    With a participant to highlight, by what the protocol calls them, it is
-    their guide's diagram, and with none, the README's, which adds the items.
+    ``highlight`` is the participant whose guide the diagram is for. With none, it is
+    the README's diagram, which adds the items.
     """
     return _coloured(_Drawing(protocol, highlight).svg(), COLOURS[scheme])

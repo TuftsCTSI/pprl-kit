@@ -1,7 +1,7 @@
 """Collect the problems that a command's checks find, and show them together.
 
 A command checks all of its inputs before it writes anything, so that one run
-names every problem. They are shown as a table (see _ui).
+names every problem.
 """
 
 from typing import TYPE_CHECKING, Self
@@ -17,9 +17,11 @@ if TYPE_CHECKING:
 
 
 class ValidationContext:
-    """Collect the problems a command's checks find, and show them as a table.
+    """The problems that a command's checks find, each as a row (label, detail).
 
-    Nothing is shown if there are no problems. Each row is (label, detail).
+    A function that takes a context as ``ctx`` records its problems there. If
+    a problem leaves it with no result, or an input is None because an earlier
+    check failed, it returns None, unless its docstring says otherwise.
     """
 
     _reported: int
@@ -36,14 +38,12 @@ class ValidationContext:
         label: str,
         problems: type[BaseException] | tuple[type[BaseException], ...],
     ) -> _Attempt:
-        """Run a block, recording its problem as a row under ``label``.
+        """Run a block, and record its problem under ``label``.
 
-        If the block raises one of ``problems``, the error's message becomes
-        the row (or a row for each problem of a FileProblemsError), and the
-        block stops there. The code after the block still
-        runs, and ``failed`` says that the block failed. Any other exception
-        propagates. A ``return`` inside the block returns only if nothing
-        went wrong.
+        If the block raises one of ``problems``, record the error's message, and
+        continue after the block. ``failed`` then says that the block failed. A
+        FileProblemsError gives a row for each of its problems. Any other error
+        propagates.
 
         >>> ctx = ValidationContext()
         >>> with ctx.attempt("Site", ValueError) as attempt:
@@ -54,9 +54,9 @@ class ValidationContext:
         return _Attempt(self, label, problems)
 
     def fail_once(self, label: str, detail: str) -> int:
-        """Record a failure under ``label``, conclude, and return the exit code.
+        """Record a problem that stops the command before its other checks.
 
-        Use this for a problem that stops the command before its other checks.
+        Show it, and return the exit code.
         """
         self.fail(label, detail)
         self.conclude()
@@ -66,16 +66,11 @@ class ValidationContext:
     def has_failures(self) -> bool:
         return bool(self.rows)
 
-    def first_failure(self) -> str | None:
-        """Return the detail of the first problem, or None."""
-        return self.rows[0][1] if self.rows else None
-
     def report(self) -> list[str]:
-        """Show the rows that have not been shown yet, on stderr, without their fixes.
+        """Show the rows that have not been shown yet, without their fixes.
 
-        Return the fixes, each as its problems' labels and the fix, for
-        ``conclude`` to show after the summary. A fix that several rows share
-        is returned once, after their labels.
+        Return the fixes, for ``conclude`` to show after the summary. Return a fix that
+        several rows share once, after all of their labels.
         """
         rows = self.rows[self._reported :]
         self._reported = len(self.rows)
@@ -100,12 +95,10 @@ class ValidationContext:
         ]
 
     def conclude(self) -> bool:
-        """Print the table, ending with the summary and the fixes if anything failed.
+        """Show the problems, the summary and the fixes, if anything failed.
 
-        Return whether anything failed.
-
-        A command checks all of its inputs, then runs
-        ``if ctx.conclude(): return 1`` before it writes anything.
+        Return whether anything failed. If it did, the command must stop before it
+        writes anything.
         """
         fixes = self.report()
         if not self.has_failures:

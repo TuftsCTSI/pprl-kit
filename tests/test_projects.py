@@ -1,11 +1,12 @@
 """Test whole projects, from start to finish, by participant.
 
-Each participant works in their own workspace, and does each step of the
-project's protocol as its turn comes (see ``project_flow.walk``). An output
-or a way of combining roles is one more set of settings in PROJECTS. Between
-the steps, the test checks that every file moved is where pprl wrote it,
-and that no workspace ever holds anything that its participant's roles must
-not have.
+Each participant works in their own workspace, and does each step of the project's
+protocol in its turn. To test another output, or another way of combining roles, add its
+settings to PROJECTS.
+
+Between the steps, the test checks that every file that moves is where pprl wrote it. It
+also checks that no workspace ever has anything that its participant's roles must not
+have.
 """
 
 import contextlib
@@ -97,9 +98,9 @@ PROJECTS = {"separate roles": _SEPARATE, "linkage report": _REPORT} | {
 # The test data: people at every site, and more at each site alone.
 AT_EVERY_SITE = 12
 AT_ONE_SITE = 4
-# Each site also has patients in its tables who can't be hashed, by the site's
-# own id: one with no identifying value, and one with no row in the patient
-# file. The ids are the same at every site, which must not link anyone.
+# Each site's tables also have patients who cannot be hashed, by the site's own id: one
+# with no identifying value, and one with no row in the patient file. The ids are the
+# same at every site, which must not link anyone.
 NO_IDENTIFIERS = f"{SITE_ID}unnamed"
 NO_ROW = f"{SITE_ID}unlisted"
 NOT_HASHED = {NO_IDENTIFIERS, NO_ROW}
@@ -119,15 +120,15 @@ RECEIPT_AT_MOST = 100 * 1024
 
 @contextlib.contextmanager
 def _whole_bars() -> Generator[None]:
-    """Check that each progress bar in the block has the steps its command takes.
+    """Check that each progress bar in the block has the steps that its command takes.
 
-    A step on the bar that the command skips makes the bar jump, and a step
-    that the bar lacks is not shown.
+    If the command skips a step on the bar, the bar jumps. If the bar lacks a step, that
+    step is not shown.
     """
     bars = []
 
     class Bar(_progress._Bar):
-        """A progress bar that keeps the words of the steps it is told of."""
+        """A progress bar that keeps the words of its steps."""
 
         @override
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -158,10 +159,10 @@ class Project:
         self.transfers = set()  # (file, from, to)
 
     def run(self, where: Path, argv: list[str], answers: str = "") -> str:
-        """Run pprl in ``where`` and return its output.
+        """Run pprl in ``where``, and return its output.
 
-        Check that other users have no access to anything it made, and that
-        its progress bar has the steps it takes.
+        Check that other users have no access to anything it made, and that its progress
+        bar has the steps that it takes.
         """
         before = files_in(where)
         with _whole_bars():
@@ -174,7 +175,7 @@ class Project:
     def upload(self, sender: str, path: Path, receiver: str) -> None:
         """Upload the file at ``path``, from ``sender`` to ``receiver``.
 
-        Every file is sent from the sender's outbox. No log is ever sent.
+        Every file comes from the sender's outbox. No log is ever sent.
         """
         assert path.parent.parent.name == OUTBOX, f"{path} is not in an outbox"
         box = self.sent / receiver
@@ -185,27 +186,19 @@ class Project:
     def transfer(self, sender: str, path: Path, receiver: str, save: bool) -> None:  # noqa: FBT001 (as Flow calls it)
         """Send the file at ``path`` from ``sender`` to ``receiver``.
 
-        The sender uploads the file. With ``save``, the receiver downloads it
-        into their workspace themselves.
+        With ``save``, the receiver downloads it into their workspace themselves.
         """
         self.upload(sender, path, receiver)
         if save:
             shutil.copy(self.sent / receiver / path.name, self.folder / receiver)
 
 
-# ---------------------------------------------------------------------------
-# What each workspace holds
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class Opened:
     """A file in a workspace, as far as some private keys can read it.
 
-    ``members`` holds what can be read: every member of a file that is not
-    locked, and the opened members of a bundle or a locked file that one of
-    the keys opens. A bundle's are those of each part that a key opens.
-    ``text`` is the header and those members, as text.
+    ``members`` has every member that can be read, including those in each part that a
+    key opens. ``text`` is the header and those members, as text.
     """
 
     name: str
@@ -231,8 +224,8 @@ def _open(path: Path, name: str, keys: Iterable[_pprl_file.PprlFile]) -> Opened:
     header = pprl_file.header
     members: dict = {}
     if header["kind"] == "bundle":
-        # Each part that a key opens. Their members are joined, a member of
-        # each name holding what every part's does.
+        # Each part that a key opens. Join their members, so that a member of each name
+        # has what every part's does.
         for role in _locking.bundle_roles(pprl_file):
             for key in keys:
                 try:
@@ -245,7 +238,7 @@ def _open(path: Path, name: str, keys: Iterable[_pprl_file.PprlFile]) -> Opened:
     elif pprl_file.locked:
         for key in keys:
             try:
-                unlocked = _locking._unlocked(pprl_file, key, "")
+                unlocked = _locking._open_seal(pprl_file, key, "")
             except PprlFileError:
                 continue
             members = {table: unlocked.frame(table) for table in unlocked.tables}
@@ -264,9 +257,8 @@ def _digest(path: Path) -> str:
 class _Files:
     """The files in a project's workspaces, each read once with the same keys.
 
-    What a file gives depends only on its contents and the keys it is opened
-    with, so a file that no step has changed is not read again. A key is
-    named by the digest of its file.
+    What a file gives depends only on its contents and on the keys. So a file that no
+    step has changed is not read again. A key's name is the digest of its file.
     """
 
     def __init__(self) -> None:
@@ -281,9 +273,9 @@ class _Files:
         return digest
 
     def every_file(self, workspace: Path, keys: Iterable[str]) -> list[Opened]:
-        """Read every file in ``workspace``, opening each that ``keys`` can open.
+        """Read every file in ``workspace``, and open each that ``keys`` can open.
 
-        ``keys`` are the digests of private key files that ``key`` has read.
+        ``keys`` are digests that ``key`` returned.
         """
         keys = tuple(keys)
         files = [self.keys[digest] for digest in keys]
@@ -301,17 +293,17 @@ class _Files:
 
 # Words in a file's text that may be values, such as hashes, ids and keys.
 _WORD = re.compile(r"[A-Za-z0-9+/=_-]+")
-# The sensitive items that the test recognizes by the kind of file that holds them.
+# The sensitive items that the test knows by the kind of file that they are in.
 _KIND_ITEMS = {
     "prepared": "clinical rows",
     "tables": "clinical rows",
     "merged": "merged tables",
 }
-# Likewise, by the folder of a file that is not a pprl file.
+# The same, by the folder of a file that is not a pprl file.
 _FOLDER_ITEMS = {"tables": "clinical rows", "merged": "merged tables"}
 
 
-# The item whose values each kind of file holds, and how to find them there.
+# The item whose values each kind of file has, and how to find them there.
 _VALUES = {
     "bundle": ("secret", lambda m: [m.get(Member.KEY, {}).get("secret")]),
     "hashes": ("hashes", lambda m: m[Member.HASHES]["hash"]),
@@ -323,10 +315,10 @@ _VALUES = {
 
 @dataclass
 class Reading:
-    """A participant's reading of an item, as the protocol allows it.
+    """One participant's reading of an item, as the protocol allows it.
 
-    ``until`` is the number of the last step after which they can still
-    read it, and ``roles`` are the roles they read it in.
+    ``until`` is the number of the last step after which they can still read it.
+    ``roles`` are the roles that they read it in.
     """
 
     until: int
@@ -338,8 +330,7 @@ def _carry(
 ) -> None:
     """Update who reads each item, by role, for what ``step`` carries.
 
-    A sender who also holds the role that an item is sent to keeps it, in
-    that role.
+    A sender who also has the role that an item is sent to keeps it, in that role.
     """
     receivers = {to for _, to in step.sends}
     senders = {sender for sender, _ in step.sends}
@@ -358,10 +349,10 @@ def _carry(
 def _may_read(project: Protocol) -> dict[str, dict[str, Reading]]:
     """Return what each participant may read, and until when, by item.
 
-    A participant reads an item that a step of theirs makes, and one that a
-    transfer carries to one of their roles. They stop once a step of theirs
-    deletes it, or once they send it on, unless the transfer keeps it for
-    them or they also hold the role it is sent to.
+    A participant reads an item that a step of theirs makes, and one that a transfer
+    carries to one of their roles. They stop once a step of theirs deletes it. They also
+    stop once they send it on, unless the transfer keeps it for them, or they also have
+    the role that it is sent to.
     """
     found: dict[str, dict[str, Reading]] = {p: {} for p in project.participants}
     readers: dict[str, dict[str, set[Role]]] = {}
@@ -383,22 +374,22 @@ def _may_read(project: Protocol) -> dict[str, dict[str, Reading]]:
 class Holdings:
     """What each workspace can read, checked against what its participant may.
 
-    The test learns each sensitive value as soon as any workspace holds it,
-    with the sites whose data it is. It opens every file with every key in
-    the project to do so, which no participant can.
+    The test learns each sensitive value as soon as it is in any workspace, with the
+    sites whose data it is. To do so, it opens every file with every key in the project,
+    which no participant can.
     """
 
     def __init__(self, flow: Flow) -> None:
         self.flow = flow
         self.may = _may_read(flow.protocol)
         self.everyone = frozenset(flow.sites)
-        # Each value, with its item and the sites whose data it is
+        # Each value, with its item and the sites whose data it is.
         self.words: dict[str, tuple[str, frozenset[str]]] = {}
         self.phrases: dict[str, tuple[str, frozenset[str]]] = {
             SITE_ID: ("identifiers", self.everyone)
         }
         self.keys: dict[str, _pprl_file.PprlFile] = {}
-        # The digest of each file in keys
+        # The digest of each file in keys.
         self.key_digests: dict[str, str] = {}
         self.files = _Files()
 
@@ -444,8 +435,7 @@ class Holdings:
     def held(self, person: str) -> dict[str, dict[str, frozenset[str]]]:
         """Return what ``person``'s workspace lets them read.
 
-        Give each item found, and for each, the files it is in, with the
-        sites whose data it is.
+        This is each item, with the files that it is in, and the sites whose data it is.
         """
         workspace = self.flow.workspace(person)
         site = self.flow.protocol.participants[person].site
@@ -481,12 +471,14 @@ class Holdings:
     def check(self, step: Step) -> None:
         """Check every workspace once ``step`` is done.
 
-        No participant can read an item after the protocol's last step in
-        which they may, nor ever one that none of their roles may read. Nor
-        can they read a site's copy of an item that only their site's role
-        may read, for another site. They may read an item before the
-        protocol gives it to them: a site's tables hold its own patient ids
-        before it exports its patient file, for one.
+        - No participant can read an item after the last step in which the protocol says
+          that they may.
+        - No participant can ever read an item that none of their roles may read.
+        - If only their site's role may read an item, they cannot read another site's
+          copy of it.
+
+        They may read an item before the protocol gives it to them. For example, a
+        site's tables have its own patient ids before it exports its patient file.
         """
         self.learn()
         for person, who in self.flow.protocol.participants.items():
@@ -506,16 +498,10 @@ class Holdings:
                     ), f"{where}, of {sorted(sites)}"
 
 
-# ---------------------------------------------------------------------------
-# The sites' data
-# ---------------------------------------------------------------------------
-
-
 def _with_unhashed(flow: Flow) -> None:
-    """Add the patients who can't be hashed to each site's exports.
+    """Add the patients who cannot be hashed to each site's exports.
 
-    A project with no tables has no patient without a row in the patient
-    file.
+    If the project has no tables, it has no patient without a row in the patient file.
     """
     for site in flow.sites:
         workspace = flow.workspace(flow.site_participant(site))
@@ -533,8 +519,8 @@ def _with_unhashed(flow: Flow) -> None:
 def _check_early(flow: Flow) -> None:
     """Have each site check its exports with pprl hash, before its bundle arrives.
 
-    The check writes nothing: no hash file and no prepared file. Then each
-    site deletes the exports it checked, to export again in its turn.
+    The check writes no hash file and no prepared file. Then each site deletes the
+    exports, to export them again in its turn.
     """
     for site in flow.sites:
         if flow.merging:
@@ -565,9 +551,8 @@ def _prepared_files(flow: Flow) -> dict[str, _pprl_file.PprlFile]:
 def _hashed(flow: Flow, prepared: dict[str, _pprl_file.PprlFile]) -> None:
     """Check what each site's pprl hash wrote.
 
-    In a merged dataset project, that is the hash file, and the prepared
-    file that pprl pack reads, which ``prepared`` records. In a linkage
-    report project, it is the hash file alone.
+    In a merged dataset project, this is the hash file and the prepared file, which
+    ``prepared`` records. In a linkage report project, it is only the hash file.
     """
     if flow.merging:
         prepared.update(_prepared_files(flow))
@@ -581,11 +566,12 @@ def _hashed(flow: Flow, prepared: dict[str, _pprl_file.PprlFile]) -> None:
 def _spent_deleted(flow: Flow) -> None:
     """Check that each site's pprl pack deleted what no command can need again.
 
-    These are the site's exports, the files pprl hash made from them, and
-    the linkage file. What is left is the workspace's own files and the
-    tables file to send. The log names what was deleted. A coordinator who
-    is the site's participant has their own files besides, and of the site's,
-    no invitation, and the public key in the workspace.
+    These are the site's exports, the files that pprl hash made from them, and the
+    linkage file. The log names what was deleted. The workspace's own files and the
+    tables file to send are left.
+
+    A coordinator who is the site's participant also has their own files. Of the site's,
+    they have no invitation, and they have the public key in the workspace.
     """
     for site in flow.sites:
         person = flow.site_participant(site)
@@ -629,15 +615,13 @@ def _never_joined(
 ) -> None:
     """Check that the link agent's files and the merge agent's share no key.
 
-    No group id or study_id reaches the merge agent, and no person key
-    reaches the link agent, for patients who were hashed or not. The merge
-    agent can't tell them apart, and the link agent never hears of those who
-    were not hashed. Only the sites' secret turns the group ids into the
-    person keys. ``prepared_files`` are the sites' prepared files, as pprl
-    hash wrote them. The link agent's private key is read as ``holdings``
-    first found it, since one link and merge agent no longer has it. That
-    agent never holds the hashes and the tables at once, which Holdings
-    checks.
+    No group id or study_id reaches the merge agent, and no person key reaches the link
+    agent, for patients who were hashed or not. The merge agent cannot tell these apart,
+    and the link agent never learns of those who were not hashed. Only the sites' secret
+    turns the group ids into the person keys.
+
+    The link agent's private key is read as ``holdings`` first found it, because one
+    link and merge agent no longer has it.
     """
     link, merge = (
         flow.workspace(flow.protocol.holder(role)) for role in ("link", "merge")
@@ -681,9 +665,9 @@ def _never_joined(
 def _linked_truly(flow: Flow) -> None:
     """Check that link grouped each shared person's records, and nothing else.
 
-    Clean numbers each site's patients 1 to N. Each group holds one record
-    from every site, all of one person. Each site's linkage file gives every
-    one of its study_ids a group id, and the others' group ids are distinct.
+    Each site's study_ids are 1 to N. Each group has one record from every site, all of
+    one person. Each site's linkage file gives every one of its study_ids a group id,
+    and the others' group ids are distinct.
     """
     agent = flow.workspace(flow.protocol.holder("link"))
     files = {
@@ -722,12 +706,12 @@ def _linked_truly(flow: Flow) -> None:
 
 
 def _linked(flow: Flow) -> None:
-    """Check what pprl link leaves, and that it can't run again.
+    """Check what pprl link leaves, and that it cannot run again.
 
-    It deletes the hash files, and for one link and merge agent the link
-    agent's private key too, which the log names with its fingerprint. A
-    separate link agent keeps theirs. Run again, link stops: one link and
-    merge agent is told that the sites can't be linked again.
+    It deletes the hash files. If one person is the link and merge agent, it also
+    deletes the link agent's private key, and the log names that with its fingerprint. A
+    separate link agent keeps theirs. If link runs again, it stops. It tells one link
+    and merge agent that the sites cannot be linked again.
     """
     holder = flow.protocol.holder("link")
     agent = flow.workspace(holder)
@@ -758,9 +742,9 @@ def _linked(flow: Flow) -> None:
 def _linked_for_report(flow: Flow) -> None:
     """Check what pprl link leaves in a linkage report project.
 
-    It writes no linkage file, and deletes the hash files, but the link
-    agent keeps their key. Its summary, in the log, finds the people at
-    every site, and only they, at every site.
+    It writes no linkage file, and deletes the hash files. The link agent keeps their
+    key. The summary in the log finds that only the people at every site link, at every
+    site.
     """
     agent = flow.workspace(flow.protocol.holder("link"))
     assert not any(".hashes." in name for name in files_in(agent)), "Deleted"
@@ -780,9 +764,9 @@ def _linked_for_report(flow: Flow) -> None:
 def _hashes_refused(project: Project, flow: Flow) -> None:
     """Check that one link and merge agent's pprl merge refuses a hash file.
 
-    A copy of a site's hash file is put back in the workspace, once every
-    site's tables are in. pprl merge names it and stops, and the copy is
-    deleted again. A separate merge agent is not checked.
+    Once every site's tables are in, a copy of a site's hash file is put back in the
+    workspace. pprl merge names it and stops, and the copy is deleted again. A separate
+    merge agent is not checked.
     """
     holder = flow.protocol.holder("merge")
     if holder != flow.protocol.holder("link"):
@@ -799,12 +783,11 @@ def _hashes_refused(project: Project, flow: Flow) -> None:
 
 
 def _merged(flow: Flow) -> None:
-    """Check that pprl merge writes one merged dataset file, for the recipient alone.
+    """Check that pprl merge writes one merged dataset file, only for the recipient.
 
-    It is in the outbox, to send to the recipient. A merge agent who is the
-    recipient has it in the workspace, where pprl unpack reads it. One link
-    and merge agent also keeps the linkage files in the outbox, to send a
-    site its file again.
+    It is in the outbox. If the merge agent is the recipient, it is in the workspace,
+    where pprl unpack reads it. One link and merge agent also keeps the linkage files in
+    the outbox, to send a site its file again.
     """
     holder = flow.protocol.holder("merge")
     workspace = flow.workspace(holder)
@@ -825,8 +808,8 @@ def _merged(flow: Flow) -> None:
 def _unpacked(flow: Flow) -> None:
     """Check the dataset that the recipient unpacks: new ids, and no site's details.
 
-    Unpack deletes the merged file, and the sites' tables files if the
-    recipient merged them. A separate merge agent keeps theirs.
+    Unpack deletes the merged file, and the sites' tables files if the recipient merged
+    them. A separate merge agent keeps theirs.
     """
     workspace = flow.workspace(flow.protocol.holder("recipient"))
     assert not (workspace / "merged.pprl").exists(), "Unpack deletes the merged file"
@@ -855,15 +838,10 @@ def _unpacked(flow: Flow) -> None:
     ], "New ids, 1 to M"
 
 
-# ---------------------------------------------------------------------------
-# Receipts and the report
-# ---------------------------------------------------------------------------
-
-
 def _lengthen_logs(flow: Flow) -> None:
-    """Run each participant's commands 3 more times, each refused as its outputs exist.
+    """Run each participant's commands 3 more times, refused as their outputs exist.
 
-    This makes each log as long as a real project's.
+    So each log is as long as a real project's.
     """
     for person, who in flow.protocol.participants.items():
         for name, command in ROLE_COMMANDS.items():
@@ -875,7 +853,7 @@ def _lengthen_logs(flow: Flow) -> None:
 def _check_receipt(flow: Flow, person: str, log: str) -> None:
     """Check the receipt that ``person``'s pprl destroy left.
 
-    It holds the log, ``log`` as it was before, and is small enough to email.
+    It has the log, which was ``log`` before, and is small enough to email.
     """
     [receipt] = flow.workspace(person).glob(RECEIPT_GLOB)
     assert receipt.name.startswith(f"{person}.receipt"), receipt.name
@@ -884,14 +862,14 @@ def _check_receipt(flow: Flow, person: str, log: str) -> None:
 
 
 def _receipt_facts(flow: Flow, person: str) -> dict:
-    """Read the data lines in ``person``'s receipt, keyed by command.
+    """Read the data lines in ``person``'s receipt, by command.
 
-    The coordinator's workspace is destroyed last, so theirs are read from
-    the log, as the report reads them. Each command's is from its last
-    successful run. Every run has a data line that says when it started,
-    including destroy, whose names the workspace's project, bundle set and
-    every role's key. No data line holds text the user supplied or a site's
-    id.
+    Each command's is from its last successful run. The coordinator's are from the log,
+    because their workspace is destroyed last.
+
+    Check that every run has a data line that says when it started. Destroy's names the
+    workspace's project, bundle set and every role's key. No data line has text that the
+    user supplied, or a site's id.
     """
     workspace = flow.workspace(person)
     if person == flow.coordinator:
@@ -976,8 +954,8 @@ def _counted_in_receipts(flow: Flow) -> None:
 def _merged_in_receipts(flow: Flow, with_rows: dict[str, int]) -> None:
     """Check the counts of merge and unpack in the receipts.
 
-    ``with_rows`` gives each site's patients with rows in the one table, as
-    pack counted them. The merged dataset is in the recipient's storage.
+    ``with_rows`` is each site's number of patients with rows in the one table, as pack
+    counted them. The merged dataset is in the recipient's storage.
     """
     stored = flow.folder / STORAGE / flow.protocol.holder("recipient") / "merged"
     people = len(read_csv_frame(stored / "scores.csv"))
@@ -1030,20 +1008,20 @@ def _report_source(coordinator: Path) -> str:
 
 
 def _written_report(project: Project, coordinator: Path) -> str:
-    """Run pprl report in ``coordinator``, and return the Typst of the PDF it writes."""
+    """Run pprl report in ``coordinator``, and return the Typst of its PDF."""
     with mock.patch.object(_report, "pdf", wraps=_report.pdf) as compiled:
         project.run(coordinator, ["report"])
     assert (coordinator / REPORT).read_bytes().startswith(b"%PDF-"), "A PDF"
     return compiled.call_args.args[0]
 
 
-# When a run started, at the start of its header in a log or receipt
+# When a run started, at the start of its header in a log or receipt.
 _RUN_STARTED = re.compile(
     r"^(===== )\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{4}", re.MULTILINE
 )
-# How a run ended, in its footer
+# How a run ended, in its footer.
 _RUN_ENDED = re.compile(r"^(----- exit code )-?\d+", re.MULTILINE)
-# When a run started, in its data line
+# When a run started, in its data line.
 _STARTED = re.compile(r'("started": ")([^"]+)(")')
 
 
@@ -1055,11 +1033,10 @@ def _timeline(source: str) -> str:
 def _in_other_zones(flow: Flow, coordinator: Path, source: str) -> None:
     """Check that the report reads times from the data lines, in any zone.
 
-    ``source`` is the report that the receipts make as they were received.
-    Two receipts, the last site's and the link agent's, are rewritten as if
-    logged in zones far apart, at the same moments, with the times and exit
-    codes in the runs' headers and footers blanked. The timeline is
-    unchanged, and names the coordinator's offset from UTC.
+    ``source`` is the report that the receipts make as they were received. Here, two
+    receipts are changed as if they were logged in zones far apart, at the same moments.
+    The times and exit codes in the runs' headers and footers are blank. The timeline
+    does not change, and names the coordinator's offset from UTC.
     """
     before = _timeline(source)
     site = flow.site_participant(flow.sites[-1])
@@ -1089,9 +1066,9 @@ def _in_other_zones(flow: Flow, coordinator: Path, source: str) -> None:
 def _from_other_workspace(flow: Flow, coordinator: Path) -> None:
     """Check that a receipt is not used if any of its keys is not the one saved.
 
-    This is a receipt from another workspace of the same participant, such
-    as one that was made again with pprl init. Each role's key is checked:
-    the link agent's is changed in the receipt of its participant.
+    Such a receipt is from another workspace of the same participant, such as one that
+    was made again with pprl init. Each role's key is checked. Here the link agent's is
+    changed.
     """
     owner = flow.protocol.holder("link")
     [path] = coordinator.glob(f"{owner}.receipt*.txt")
@@ -1109,11 +1086,10 @@ def _from_other_workspace(flow: Flow, coordinator: Path) -> None:
 def _report_without(project: Project, flow: Flow) -> None:
     """Have the coordinator write a report with a receipt missing, and one not used.
 
-    The report is written even when site_b's receipt is missing: it names
-    it, and takes site_b's records from the link agent's receipt. A receipt
-    from a workspace that is not one of the project's is listed, and not
-    used. The report holds no site's ids and no withheld text. Then the
-    report is deleted, and the receipts are as they were.
+    The report names site_b's missing receipt, and takes site_b's records from the link
+    agent's. It lists a receipt from a workspace that is not one of the project's, and
+    does not use it. It has no site's ids and no withheld text. Then the report is
+    deleted, and the receipts are as they were.
     """
     coordinator = flow.workspace(flow.coordinator)
     [held_back] = coordinator.glob("site_b.receipt*.txt")
@@ -1133,17 +1109,17 @@ def _report_without(project: Project, flow: Flow) -> None:
     (coordinator / REPORT).unlink()
 
 
-# What the report shows as not received: a cell of a table, or a whole section
+# What the report shows as not received: a cell of a table, or a whole section.
 _MISSING = re.compile(r"^#missing:.*|.*[ (]missing[,)].*", re.MULTILINE)
 
 
 def _reported(flow: Flow, coordinator: Path) -> None:
     """Check the report that pprl report wrote, with every receipt.
 
-    It names the build that every participant ran, lists no receipt as not
-    received, has every count, and takes none from another participant's
-    receipt. A linkage report project's has no section on packing or merging.
-    pprl report never replaces an earlier report.
+    It names the build that every participant ran, lists every receipt as received, has
+    every count, and takes none from another participant's receipt. A linkage report
+    project's has no section on packing or merging. pprl report never replaces an
+    earlier report.
     """
     assert (coordinator / REPORT).read_bytes().startswith(b"%PDF-"), "A PDF"
     source = _report_source(coordinator)
@@ -1166,11 +1142,6 @@ def _reported(flow: Flow, coordinator: Path) -> None:
     _in_other_zones(flow, coordinator, source)
 
 
-# ---------------------------------------------------------------------------
-# The test
-# ---------------------------------------------------------------------------
-
-
 def _outbox_files(flow: Flow) -> set[tuple[str, str]]:
     """List every file in each participant's outbox, with its participant."""
     return {
@@ -1183,8 +1154,8 @@ def _outbox_files(flow: Flow) -> set[tuple[str, str]]:
 def _names_known(workspace: Path) -> None:
     """Check that pprl destroy knows the name of every file in ``workspace``.
 
-    Each is a file that pprl wrote or asked for, so destroy shows its name
-    rather than withholding it as the user's.
+    pprl wrote each one, or asked for it. So destroy shows its name, and does not
+    withhold it as the user's.
     """
     marker = read_workspace(workspace)
     known = _destroy.known_names(marker, _destroy._settings(workspace, marker))
@@ -1195,10 +1166,9 @@ def _names_known(workspace: Path) -> None:
 class Checks:
     """What the test checks once each step is done, and what it keeps to do so.
 
-    After every step, it checks what each workspace holds (see Holdings),
-    that pprl destroy knows every file in it, and records every file in an
-    outbox and each participant's log. After some steps, it checks or
-    changes what they leave.
+    After every step, it checks what each workspace has, and that pprl destroy knows
+    every file in it. It records every file in an outbox, and each participant's log.
+    After some steps, it checks or changes what they leave.
     """
 
     def __init__(self, project: Project, flow: Flow) -> None:
@@ -1254,14 +1224,14 @@ class Checks:
 @pytest.mark.slow
 @pytest.mark.parametrize("settings", PROJECTS.values(), ids=PROJECTS.keys())
 def test_project(tmp_path: Path, settings: dict) -> None:
-    """A project, with each participant doing their part, ends with its output.
+    """A project in which each participant does their part ends with its output.
 
-    The link agent links the sites' hashes. In a merged dataset project, the
-    merge agent merges their tables, and the recipient receives the merged
-    dataset, locked to its own key, with new ids and none of the sites' ids.
-    No site receives it. In a linkage report project, the report is the
-    output. Every file in an outbox is sent, and every participant is left
-    with only their receipt, and the coordinator with the report too.
+    - In a merged dataset project, the recipient receives the merged dataset, locked to
+      their own key, with new ids and none of the sites'. No site receives it.
+    - In a linkage report project, the report is the output.
+
+    Every file in an outbox is sent. Every participant is left with only their receipt,
+    and the coordinator with the report too.
     """
     project = Project(tmp_path)
     flow = Flow(
