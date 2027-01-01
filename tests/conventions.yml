@@ -73,7 +73,7 @@ imports:
     - name: hashes
       purpose: Encode records as hashes, compare them, and measure a linkage.
       within: above
-      modules: [_encoding, _quality, _histogram]
+      modules: [_encoding, _quality, _histogram, _linkage_diagram]
 
     - name: data checks
       purpose: Check and prepare the data that a command reads.
@@ -140,6 +140,9 @@ wording:
     - module: _encoding
       texts: [not a hash as pprl hash writes one]
       reason: The reader of the hashes catches the error, and shows a message.
+    - module: _linkage_diagram
+      texts: [DejaVu Sans Mono]
+      reason: It is the name of a font.
     - module: _platforms
       texts: [Windows on x64, macOS on Apple silicon, Linux on x64, Linux on ARM64]
       reason: They are the names of the platforms that pprl supports.

@@ -1,4 +1,4 @@
-.PHONY: help synth sweep test update-fixtures coverage coverage-report lint mutate mutate-quick mutate-summary try errors demo reset bench pins pins-upgrade audit clean
+.PHONY: help synth sweep test update-fixtures coverage coverage-report lint mutate mutate-quick mutate-summary try errors demo reports reset bench pins pins-upgrade audit clean
 
 help:
 	@echo
@@ -6,6 +6,7 @@ help:
 	@echo "  make demo [SIZE=medium|large] [MESSY=1] [KEEP=1]  Simulate a full PPRL run"
 	@echo "  make try [COMMAND=hash | CASE=hash/12]            Simulate a scenario, or show list"
 	@echo "  make errors [COMMAND=hash]                        Simulate each error scenario"
+	@echo "  make reports [REPORT=salted]                      Write sample reports to build/reports"
 	@echo "  make reset                                        Delete everything in build/playground"
 	@echo
 	@echo "Choosing a project's settings:"
@@ -97,6 +98,9 @@ errors:
 
 demo:
 	@uv run python -m tests.playground demo --size $(or $(SIZE),small) $(if $(MESSY),--messy) $(if $(KEEP),--keep)
+
+reports:
+	@uv run python -m tests.sample_reports $(REPORT)
 
 reset:
 	@uv run python -m tests.playground reset

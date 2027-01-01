@@ -1026,7 +1026,7 @@ _STARTED = re.compile(r'("started": ")([^"]+)(")')
 
 
 def _timeline(source: str) -> str:
-    """Return the report's timeline, with its footnote."""
+    """Return the report's timeline."""
     return source.split("\n== Timeline\n", 1)[1].split("\n== ", 1)[0]
 
 
@@ -1036,7 +1036,7 @@ def _in_other_zones(flow: Flow, coordinator: Path, source: str) -> None:
     ``source`` is the report that the receipts make as they were received. Here, two
     receipts are changed as if they were logged in zones far apart, at the same moments.
     The times and exit codes in the runs' headers and footers are blank. The timeline
-    does not change, and names the coordinator's offset from UTC.
+    does not change.
     """
     before = _timeline(source)
     site = flow.site_participant(flow.sites[-1])
@@ -1059,8 +1059,6 @@ def _in_other_zones(flow: Flow, coordinator: Path, source: str) -> None:
     assert offsets == {"-11:00"}, "The link agent's times are in another zone"
     after = _timeline(_report_source(coordinator))
     assert after == before, "The same moments show the same times"
-    local = datetime.now().astimezone().strftime("%z")
-    assert f"UTC{local[:3]}:{local[3:]}" in after, after
 
 
 def _from_other_workspace(flow: Flow, coordinator: Path) -> None:

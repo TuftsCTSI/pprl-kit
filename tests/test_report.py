@@ -12,10 +12,11 @@ from pprl_kit._io import write_text
 from pprl_kit._log import Recorded, record
 from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_TIMES, REPORT_UNUSED
 from pprl_kit._people import read_people
-from pprl_kit._shared import now, running_build
+from pprl_kit._shared import running_build
 from tests.helpers.project import (
     OTHER_CODE,
     OTHER_PACKAGES,
+    PROJECT_SETTINGS,
     TEST_PROJECT,
     people,
     with_sites,
@@ -67,7 +68,7 @@ def _linked(
         for site, count in of_site.items()
     }
     return _report._Data(
-        project={"output": "merged_dataset", "tables": {}},
+        project=PROJECT_SETTINGS | {"tables": {}},
         people=read_people(with_sites(sites)),
         known={**known, "link": {"linkage": linkage}},
         received=_report._Received({}, [], []),
@@ -285,8 +286,6 @@ def test_impossible_times(tmp_path: Path, damaged: dict, took: str) -> None:
         data.received = _received(tmp_path, *runs)
         (tmp_path / "site_a.receipt.txt").unlink()
         assert not data.received.unused, data.received.unused
-        zone = _report._zone(data, now())
-        assert zone, "The timeline's offset from UTC"
         return _report._timeline(data)
 
     usual = {"started": "2026-01-15T12:00:00+00:00", "seconds": 5}

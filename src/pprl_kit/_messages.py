@@ -806,7 +806,7 @@ REPORT_HEADINGS = {
     "step": "Step",
     "participant": "Participant",
     "finished": "Finished",
-    "took": "Took",
+    "took": "Runtime",
 }
 REPORT_LEFT_OUT_FIRST = "Left out by rule 1"
 REPORT_LEFT_OUT = Message("by rule {n}")
@@ -822,29 +822,19 @@ REPORT_OVERVIEW = {
 }
 # What the report says beside its tables.
 REPORT_NOTES = {
-    "kept": (
-        "Rows in each site's export, and the rows each of the table's rules left out."
-    ),
-    "pack": "Each site's patients, hashed or not, with and without rows in each table.",
     "no_conflicts": "No merged row had values that differed between sites.",
-    "merged": (
-        "Each patient who was not hashed counts as a patient of their own at "
-        "one site, so there can be more patients here than linking found."
-    ),
 }
-REPORT_RULES = Message("Rules: {rules}.")
-REPORT_LINKED = Message(
-    "Records linked between each pair of sites, at a threshold of {threshold:.2f}."
+REPORT_SETTINGS = "How patients are linked."
+REPORT_SETTINGS_NOTE = (
+    "A solid outline indicates a field required for linkage. "
+    "A dashed line indicates that the field can be empty. "
+    "If salting is used, only patients with the same salt can match."
 )
 REPORT_LINK_LIMITS = Message(
-    "Share of smaller site: limit, none or above {most:.0%}. "
-    "Weak pairs: linked pairs scoring {threshold:.2f} to {high:.2f}, "
-    "and their share of linked pairs; limit, above {weak:.0%}. "
-    "Near misses: records not linked that scored {low:.2f} to {threshold:.2f}, "
-    "estimated from a sample. "
-    "False pairs: limit, above {false:.0%} of linked pairs. "
-    "Same secret: limit, a bit correlation below {same:.2f}, which salted or "
-    "folded hashes can also cause."
+    "Weak pairs scored less than {band:.2f} above the threshold, and near misses less "
+    "than {band:.2f} below it. Bold values need review: no records or over {most:.0%} "
+    "of the smaller site linked, over {weak:.0%} weak pairs, over {false:.0%} false "
+    "pairs, or a secret that could not be confirmed."
 )
 REPORT_BEST_SCORES = "Best scores."
 REPORT_BEST_SCORES_NOTE = Message(
@@ -855,7 +845,7 @@ REPORT_NO_RECEIPT = Message("the receipt of {owner}.")
 REPORT_WHOLE_TABLE = "all"
 REPORT_TOTAL = "Total"
 REPORT_AT_SITES = Message("{count:site(s)}")
-REPORT_RULE = Message("{table} {n}, {rule}")
+REPORT_RULE = Message("Rule {n} for {table}: {rule}.")
 REPORT_SECRET = {"same": "yes", "other": "not confirmed", "unchecked": "not checked"}
 REPORT_MOSTLY_FALSE_PAIRS = "half or more"
 REPORT_RARE_COMBINATIONS = Message(
@@ -2276,6 +2266,18 @@ REPORT_RARE = Message(
 # The axes of the histogram in the coordinator's final report.
 HISTOGRAM_SCORE = "Best score"
 HISTOGRAM_RECORDS = Message("Records (≤{sample:,} per site, log scale)")
+# The words of the linkage diagram in the coordinator's final report.
+DIAGRAM_FIELDS = "fields"
+DIAGRAM_SHARES = "width = share"
+DIAGRAM_SALT_ALL = "salt: all"
+DIAGRAM_SALT_FIRST = Message("salt: first {length}")
+DIAGRAM_BITS = Message("{bits:,} bits")
+DIAGRAM_SET = Message("{share} set")
+DIAGRAM_FOLD = Message("fold {fold}, {share} set")
+DIAGRAM_SIMILARITY = "similarity"
+DIAGRAM_THRESHOLD = "threshold"
+DIAGRAM_DIFFERENT = "different patients"
+DIAGRAM_SAME = "same"
 # The text histogram that link writes to the log after the linkage summary.
 HISTOGRAM_TEXT_TITLE = (
     "Best scores, every site, by the lowest score in each row (log scale):"

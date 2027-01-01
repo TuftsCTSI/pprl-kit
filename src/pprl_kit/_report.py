@@ -39,6 +39,7 @@ from ._diagram import lane_label
 from ._files import FILES, REPORT, receipt_owner
 from ._histogram import histogram_svg
 from ._io import display_name, for_writing, read_text
+from ._linkage_diagram import linkage_diagram
 from ._log import logged_runs
 from ._messages import Label
 from ._people import Person, invited, read_people, sites_of
@@ -59,7 +60,7 @@ from ._shared import (
 )
 from ._typst import TEMPLATES, literal, pdf
 from ._ui import ok_user
-from ._wording import listed, listed_and, utc_offset
+from ._wording import listed
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -357,6 +358,11 @@ def _fine(body: str) -> str:
     return f"#fine[{body}]"
 
 
+def _drawing(title: str, note: str, svg: str) -> str:
+    """Write a drawing under its title and note, all on one page."""
+    return f"#block(breakable: false)[\n*{title}* {note}\n\n#drawing({literal(svg)})\n]"
+
+
 def _text(text: str) -> str:
     """Write text for markup, as a Typst string placed in it."""
     return f"#{literal(text)}"
@@ -431,7 +437,7 @@ def _kept(data: _Data, cells: _Cells) -> str:
             rows.append(row)
     described = [
         msg.REPORT_RULE(
-            table=_text(table),
+            table=_markup_code(table),
             n=n,
             rule=rendered(rule, _markup_code, ", ".join),
         )
@@ -439,7 +445,6 @@ def _kept(data: _Data, cells: _Cells) -> str:
         for n, rule in enumerate(rules[table], 1)
     ]
     parts = [
-        msg.REPORT_NOTES["kept"],
         _table(
             f"(auto, auto, {', '.join(['1fr'] * (2 + most))})",
             header,
@@ -448,7 +453,7 @@ def _kept(data: _Data, cells: _Cells) -> str:
         ),
     ]
     if described:
-        parts.append(_fine(msg.REPORT_RULES(rules="; ".join(described))))
+        parts.append(_fine(" \\\n".join(described)))
     parts.append(
         _table(
             "(auto, 1fr)",
@@ -517,9 +522,12 @@ def _flagged(cell: str, *, outside: bool) -> str:
 
 
 def _link(data: _Data, cells: _Cells) -> str:
+    settings = _drawing(
+        msg.REPORT_SETTINGS, msg.REPORT_SETTINGS_NOTE, linkage_diagram(data.project)
+    )
     linkage: _facts.Linkage | None = data.of(Role.LINK).get("linkage")
     if linkage is None:
-        return _not_received(data, Role.LINK)
+        return f"{settings}\n\n{_not_received(data, Role.LINK)}"
     summary = (data.holder(Role.LINK), "linkage")
     rows = []
     for n, pair in enumerate(linkage["pairs"]):
@@ -562,7 +570,7 @@ def _link(data: _Data, cells: _Cells) -> str:
     threshold = float(linkage["threshold"])
     low, high = (float(edge) for edge in linkage["review_band"])
     parts = [
-        msg.REPORT_LINKED(threshold=threshold),
+        settings,
         _table(
             "(auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr, auto)",
             _headings(
@@ -579,13 +587,10 @@ def _link(data: _Data, cells: _Cells) -> str:
         ),
         _fine(
             msg.REPORT_LINK_LIMITS(
+                band=_quality.REVIEW_BAND,
                 most=_quality.MOST_LINKED,
-                threshold=threshold,
-                low=low,
-                high=high,
                 weak=_quality.MOSTLY_WEAK,
                 false=_quality.MANY_FALSE,
-                same=_encoding.SAME_SECRET,
             )
         ),
     ]
@@ -615,10 +620,11 @@ def _link(data: _Data, cells: _Cells) -> str:
         )
     )
     parts.append(
-        "#block(breakable: false)[\n"
-        f"*{msg.REPORT_BEST_SCORES}* "
-        f"{msg.REPORT_BEST_SCORES_NOTE(threshold=threshold, low=low, high=high)}\n\n"
-        f"#histogram({literal(histogram_svg(linkage))})\n]"
+        _drawing(
+            msg.REPORT_BEST_SCORES,
+            msg.REPORT_BEST_SCORES_NOTE(threshold=threshold, low=low, high=high),
+            histogram_svg(linkage),
+        )
     )
     return "\n\n".join(parts)
 
@@ -637,16 +643,11 @@ def _pack(data: _Data, cells: _Cells) -> str:
                     cells.count((*name, "without_rows")),
                 ]
             )
-    return "\n\n".join(
-        [
-            msg.REPORT_NOTES["pack"],
-            _table(
-                "(auto, auto, 1fr, 1fr)",
-                _headings("table", "site", "with_rows", "without_rows"),
-                rows,
-                align="(x, _) => if x <= 1 { left } else { right }",
-            ),
-        ]
+    return _table(
+        "(auto, auto, 1fr, 1fr)",
+        _headings("table", "site", "with_rows", "without_rows"),
+        rows,
+        align="(x, _) => if x <= 1 { left } else { right }",
     )
 
 
@@ -740,7 +741,6 @@ def _merged(data: _Data, cells: _Cells) -> str:
                 "(auto, 1fr, 1fr)", _headings("rows_from", "patients", "share"), rows
             )
         )
-        parts.append(_fine(msg.REPORT_NOTES["merged"]))
     else:
         parts.append(_not_received(data, Role.MERGE))
     tables = data.of(Role.RECIPIENT).get("tables")
@@ -782,19 +782,6 @@ def _took(seconds: float | None) -> str:
 def _at(moment: datetime | None) -> str:
     """Write ``moment`` in the coordinator's computer's local time, if known."""
     return moment.astimezone().strftime("%Y-%m-%d %H:%M") if moment else ""
-
-
-def _zone(data: _Data, generated: datetime) -> str:
-    """List the offsets from UTC of the timeline's times, in local time.
-
-    If daylight saving time starts or ends during the project, there are two. If the
-    timeline has no times, use ``generated``.
-    """
-    participants = list(data.ran_by().values())
-    moments = [m for runs in participants for m in runs.finished.values() if m]
-    moments += [runs.destroyed for runs in participants if runs.destroyed]
-    local = [m.astimezone() for m in moments] or [generated]
-    return listed_and(sorted({utc_offset(m) for m in local}))
 
 
 def _timeline(data: _Data) -> str:
@@ -1024,7 +1011,6 @@ def build(
         "via_used": "true" if via else "false",
         **_summary(data),
         "timeline": _timeline(data),
-        "zone": literal(_zone(data, generated)),
         "overview": sections["overview"],
         "sections": _headed(sections),
     }
