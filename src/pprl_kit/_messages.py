@@ -607,13 +607,6 @@ WAIVE_UNNEEDED = Message(
     "Write `waive_role_separation: false`.",
     kind=SETTINGS,
 )
-PPRL_VERSION_INVALID = Message(
-    "`pprl_version` is {value}, but this is pprl-kit {release}. Every participant "
-    "installs the version that `pprl_version` names.",
-    "Install pprl-kit {value} and run this command again, or write "
-    "`pprl_version: {release}` to use this version.",
-    kind=SETTINGS,
-)
 # What is wrong with the names of sites or tables, which are used in paths.
 NAMES_NOT_TEXT = Message(
     "A {what} name should be text, which these are not: {names}.",
@@ -2007,7 +2000,6 @@ class Label:
     PROJECT_OUTPUT = "project output"
     PEOPLE = "people"
     WAIVE = "waive_role_separation"
-    PPRL_VERSION = "pprl_version"
     IDS = "ids"
     IDENTIFIERS = "identifying values"
     COLUMNS = "columns"

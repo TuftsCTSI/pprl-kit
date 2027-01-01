@@ -515,12 +515,6 @@ PEOPLE_CASES = [
     ),
     Case(
         "invite",
-        "named a pprl version other than the one running",
-        (msg.PPRL_VERSION_INVALID, "`pprl_version` is 4.2.0,"),
-        config={"pprl_version": "4.2.0"},
-    ),
-    Case(
-        "invite",
         "asked for an output that pprl does not make",
         (msg.OUTPUT_INVALID, "is linked_patients"),
         config={"output": "linked_patients"},

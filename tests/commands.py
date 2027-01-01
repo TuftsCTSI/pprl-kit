@@ -4,12 +4,10 @@ Nothing here may need a development package such as pytest, because CI checks th
 with this module and without them.
 """
 
-import re
 import subprocess
 from typing import TYPE_CHECKING
 
 from pprl_kit import _messages as msg
-from pprl_kit._shared import RELEASE
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -19,18 +17,6 @@ if TYPE_CHECKING:
 DESTROY_YES = f"{msg.DESTROY_YES}\n"
 # What the coordinator types to accept a risk at pprl invite's prompt.
 RISK_YES = f"{msg.INVITE_RISK_YES}\n"
-# The release that a development version, such as 5.0.1.dev0, comes before.
-COMING_RELEASE = re.sub(r"\.dev[0-9]+$", "", RELEASE)
-
-
-def for_running_release(text: str) -> str:
-    """Change the coming release that ``text`` names to the running release.
-
-    The example project and the walkthrough name the coming release. A development
-    version of it refuses that ``pprl_version``.
-    """
-    line = re.compile(rf"^pprl_version: {re.escape(COMING_RELEASE)}$", re.MULTILINE)
-    return line.sub(f"pprl_version: {RELEASE}", text)
 
 
 def run_text(

@@ -29,7 +29,6 @@ Create `coordinator/project.yml`:
 
 ```yaml
 name: Walkthrough project
-pprl_version: 5.1.0
 output: merged_dataset
 sites: [site_a, site_b]
 people:
@@ -70,7 +69,6 @@ tables:
 
 What these settings mean:
 
-- **`pprl_version`** is the version of pprl-kit that every participant installs, from PyPI. It must be the version the coordinator is running.
 - **`output`** is what the project produces: here, a merged dataset.
 - **`sites`** lists every site once. A project has from 2 to 50 sites. Their order is used throughout: in the guides, the bundles and the report, and when the merge agent breaks ties between a person's rows, the first site first.
 - **`people`** lists each participant, with their name, their email address, and the role or site they hold. Each site has exactly one participant. Only the guides show the names and addresses.
@@ -85,6 +83,8 @@ What these settings mean:
   - **`columns`** tells the merge agent how to combine a person's rows from different sites. A column's `prefer` lists strategies, such as `highest: score`, each of which ranks the rows by a column. A row with a value comes first, a tie under one strategy goes to the next, and a tie under every one goes to the first site in `sites`. Here, `prefer` is empty, so a linked person's year of birth comes from the first site in `sites` that has one, and their gender, race and ethnicity come from the same row, so a person's details are never mixed from different sites. The order of the rules sets the order of the merged table's columns.
   - A column with no rule never leaves the site. Here, those are the site's internal ids, `location_id`, `provider_id` and `care_site_id`, every `*_source_value` and `*_source_concept_id` column, and the month, day and time of birth. Leave such a column out of `columns`, rather than writing `drop_after_merge: true`: such a column is still sent to the merge agent, takes part in merging, and can decide which row the other columns take their values from. Only then is it left out of the merged table.
   - So the merged dataset holds no exact dates and no internal ids. To meet HIPAA's Safe Harbor method, a real project would also group the years of birth of people over 89 into one category.
+
+Every participant installs the release of pprl-kit that the coordinator runs, which their guide names. pprl refuses files from any other release.
 
 Each role follows a guide written for this project, covering what to install, which files to export or expect, which commands to run, and what to send to whom. The guides are generated from `project.yml`.
 

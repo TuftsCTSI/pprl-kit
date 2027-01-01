@@ -151,7 +151,6 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | One person will receive both hashes made from identifiers and health data. pprl deletes the hash files before the merge, but can't prove that no copy was kept. |  |
 | `waive_role_separation` should be true or false, but is {value}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `waive_role_separation: false`.) |
 | `waive_role_separation` is true, but every role in `people` is held by a different person. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write `waive_role_separation: false`.) |
-| `pprl_version` is {value}, but this is pprl-kit {release}. Every participant installs the version that `pprl_version` names. | Send {log} to the coordinator by encrypted email. (For the coordinator: Install pprl-kit {value} and run this command again, or write `pprl_version: {release}` to use this version.) |
 | A {what} name should be text, which these are not: {names}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each name in quotes, such as "1".) |
 | A {what} name may contain only the letters A to Z (in either case), digits and underscores, which rules out: {names}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Use a name such as {example}.) |
 | A {what} name may have at most {longest} characters, which rules out: {names}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Shorten each name.) |
