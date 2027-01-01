@@ -316,7 +316,6 @@ def render_markdown() -> str:
         ("a section's title", msg.REPORT_SECTIONS),
         ("a table's heading", msg.REPORT_HEADINGS),
         ("a row of the overview", msg.REPORT_OVERVIEW),
-        ("a note", msg.REPORT_NOTES),
     ):
         for words in texts.values():
             lines.append(f"| the final report, {where} | {markdown_cell(words)} |")

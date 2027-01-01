@@ -8,11 +8,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pprl_kit import _report
+from pprl_kit._histogram import histogram_svg
 from pprl_kit._io import write_text
 from pprl_kit._log import Recorded, record
 from pprl_kit._messages import REPORT_NOT_HASHED, REPORT_TIMES, REPORT_UNUSED
 from pprl_kit._people import read_people
-from pprl_kit._shared import running_build
+from pprl_kit._shared import now, running_build
+from pprl_kit._typst import literal, pdf
 from tests.helpers.project import (
     OTHER_CODE,
     OTHER_PACKAGES,
@@ -109,6 +111,28 @@ def test_exact_counts(sites: list[str]) -> None:
 def test_none_linked() -> None:
     """A pair of sites that links no records is marked."""
     assert 'flag("0")' in _sections(0, 0, (9, 3000))["link"]
+
+
+@pytest.mark.parametrize(
+    ("threshold", "band", "named"),
+    [
+        (0.0, [0.0, 0.05], {"weak pairs"}),
+        (0.875, [0.825, 0.925], {"near misses", "weak pairs"}),
+        (1.0, [0.95, 1.0], {"near misses"}),
+    ],
+)
+def test_histogram_names_bands(
+    threshold: float, band: list[float], named: set[str]
+) -> None:
+    """The histogram names each band beside the threshold, unless it has no width."""
+    linkage: Linkage = _linked(3, 0, (9, 9), SITES).known["link"]["linkage"]
+    linkage["threshold"], linkage["review_band"] = threshold, band
+    svg = histogram_svg(linkage)
+    assert f">threshold {threshold:g}</text>" in svg, svg
+    for name in ("near misses", "weak pairs"):
+        shown = all(f">{word}</text>" in svg for word in name.split())
+        assert shown == (name in named), name
+    pdf(f'#image(bytes({literal(svg)}), format: "svg")', now())
 
 
 def test_check_is_not_hashing() -> None:

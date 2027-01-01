@@ -42,6 +42,7 @@ imports:
       modules:
         - _io
         - _typst
+        - _svg
         - _working
         - _installation
         - _builds
@@ -140,7 +141,7 @@ wording:
     - module: _encoding
       texts: [not a hash as pprl hash writes one]
       reason: The reader of the hashes catches the error, and shows a message.
-    - module: _linkage_diagram
+    - module: _svg
       texts: [DejaVu Sans Mono]
       reason: It is the name of a font.
     - module: _platforms

@@ -37,8 +37,14 @@
 #let flag(body) = text(fill: warm, weight: "bold", body)
 // A note under a table.
 #let fine(body) = block(above: 0.6em, text(size: 0.85em, fill: muted, body))
-// A drawing in SVG, as wide as the text.
-#let drawing(svg) = image(bytes(svg), format: "svg", width: 100%)
+// A drawing in SVG, as wide as the text, or less if it would not fit on a page.
+#let drawing(svg) = layout(size => {
+  let tallest = 8in
+  let full = image(bytes(svg), format: "svg", width: size.width)
+  if measure(full).height <= tallest { full } else {
+    align(center, image(bytes(svg), format: "svg", height: tallest))
+  }
+})
 // The block of names and values that opens the report.
 #let summary(..rows) = {
   set strong(delta: 0)

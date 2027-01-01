@@ -30,6 +30,9 @@ OPTIONAL = USUAL | {
     "fields": USUAL["fields"]
     | {"dob": USUAL["fields"]["dob"] | {"required_for_hashing": False}}
 }
+DATED = USUAL | {
+    "fields": USUAL["fields"] | {"dob": USUAL["fields"]["dob"] | {"type": "date"}}
+}
 
 
 @pytest.mark.parametrize(
@@ -39,6 +42,7 @@ OPTIONAL = USUAL | {
         _settings({"name": 0.7, "dob": 0.3}),
         _settings({"dob": 0.4, "name": 0.6}),
         OPTIONAL,
+        DATED,
         _settings({"name": 0.6, "dob": 0.4}, bits=2048),
         _settings({"name": 0.6, "dob": 0.4}, fill=0.3),
         _settings({"name": 0.6, "dob": 0.4}, xor_folds=2),
@@ -50,6 +54,7 @@ OPTIONAL = USUAL | {
         "share",
         "order",
         "required",
+        "type",
         "bits",
         "fill",
         "folds",

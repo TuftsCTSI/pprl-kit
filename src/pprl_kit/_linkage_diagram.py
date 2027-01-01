@@ -5,26 +5,36 @@ drawing. A hash is drawn to scale: how much of it is set, and each field's part 
 In a real hash, the bits that are set are spread over its whole length.
 """
 
-import html
 from typing import TYPE_CHECKING, NamedTuple
 
 from . import _messages as msg
 from ._encoding import after_folding
+from ._svg import (
+    BOLD,
+    INK,
+    LARGE,
+    LINE,
+    MEDIUM,
+    MUTED,
+    WIDTH,
+    document,
+    rect,
+    text,
+    text_width,
+    threshold_mark,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-# In the view box's units. The report shows WIDTH as 7 inches, and SMALL as 7.7 points.
-WIDTH = 720
+# In the view box's units.
 LEFT = 132  # Where the drawing starts, right of the labels
 MARGIN = 12
 SALT_WIDTH, SALT_GAP = 100, 8
-BOX_HEIGHT, STRIP_HEIGHT, SCALE_HEIGHT = 40, 26, 22
+BOX_HEIGHT, STRIP_HEIGHT = 54, 26
+FUNNEL_GAP = 46  # Between the fields and the hash
 FOLD_GAP = 30  # Between two strips
-SMALL, MEDIUM, LARGE = 11, 12, 13  # Font sizes
-FONT = "DejaVu Sans Mono"
-CHARACTER = 0.61  # The width of a character, as a share of the font size
-
+AXIS_GAP = 62  # Between the last strip and the axis
 NAME_ROW = 14  # The height of a row of names above the fields
 MOST_FOLDS = 3  # With more, only the first and the last are drawn
 
@@ -37,14 +47,13 @@ COLORS = (
     ("#EBC25C", "#7A5200"),
     ("#B0A7EE", "#534AB7"),
 )
-INK, LINE, MUTED = "#222", "#444", "#666"
-BOLD = ' font-weight="700"'
 
 
 class _Box(NamedTuple):
     """A field's box in the row of fields."""
 
     name: str
+    type: str
     share: str
     left: float
     width: float
@@ -54,7 +63,7 @@ class _Box(NamedTuple):
 
     @property
     def label(self) -> str:
-        return f"{self.name} {self.share}"
+        return f"{self.name} ({self.type}) {self.share}"
 
     @property
     def middle(self) -> float:
@@ -62,7 +71,7 @@ class _Box(NamedTuple):
 
 
 class _Name(NamedTuple):
-    """The name of a field, above its box. A ``line`` joins it to the box.
+    """The name of a field, above its box. A line joins it to the box.
 
     It is ``moved`` if there is no room for it beside its line.
     """
@@ -71,8 +80,7 @@ class _Name(NamedTuple):
     left: float
     right: float
     row: int
-    line: bool
-    moved: bool = False
+    moved: bool
 
 
 def linkage_diagram(project: dict) -> str:
@@ -81,12 +89,12 @@ def linkage_diagram(project: dict) -> str:
     salt = hashing["record_salt"]
     width = WIDTH - LEFT - MARGIN - (SALT_WIDTH + SALT_GAP if salt else 0)
     boxes = _boxes(project["fields"], width)
-    names, rows = _names_above(boxes)
-    top = 26.0 + NAME_ROW * (rows - 1)
+    names = _names_above(boxes)
+    top = 12.0 + NAME_ROW * max(1, _rows(names))
     parts = [_label(top + BOX_HEIGHT / 2, msg.DIAGRAM_FIELDS, msg.DIAGRAM_SHARES)]
     parts += _drawn_fields(boxes, names, top)
 
-    below, top = top + BOX_HEIGHT + 2, top + 86
+    below, top = top + BOX_HEIGHT + 2, top + BOX_HEIGHT + FUNNEL_GAP
     # The line to the salt goes between the fields and the funnel.
     parts += _funnel(boxes, below + (13 if salt else 0), top, hashing["fill"])
     if salt:
@@ -94,56 +102,15 @@ def linkage_diagram(project: dict) -> str:
         parts += _salt(salted, salt["length"], below, top, LEFT + width + SALT_GAP)
     strips, top = _strips(boxes, hashing, top, width)
     parts += strips
-    parts += _threshold(float(project["linkage"]["threshold"]), top + 44, width)
-    height = top + 44 + SCALE_HEIGHT + 26
-    return "\n".join(
-        [
-            (
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" '
-                f'height="{height:.0f}" viewBox="0 0 {WIDTH} {height:.0f}" '
-                f'font-family="{FONT}, monospace">'
-            ),
-            f'<rect width="{WIDTH}" height="{height:.0f}" fill="white"/>',
-            *parts,
-            "</svg>",
-            "",
-        ]
-    )
+    axis = top + AXIS_GAP
+    parts += _threshold(float(project["linkage"]["threshold"]), axis, width)
+    height = axis + 34
+    return document(height, parts)
 
 
 # ---------------------------------------------------------------------------
-# Shapes
+# Labels
 # ---------------------------------------------------------------------------
-
-
-def _text(
-    x: float,
-    y: float,
-    value: str,
-    *,
-    size: int = SMALL,
-    fill: str = INK,
-    anchor: str = "middle",
-    extra: str = "",
-) -> str:
-    """Write one line of text, with its middle at the height ``y``."""
-    return (
-        f'<text x="{x:.1f}" y="{y + 0.36 * size:.1f}" font-size="{size}" '
-        f'fill="{fill}" text-anchor="{anchor}"{extra}>{html.escape(value)}</text>'
-    )
-
-
-def _text_width(value: str, size: int = SMALL) -> float:
-    return len(value) * CHARACTER * size
-
-
-def _rect(
-    x: float, y: float, width: float, height: float, fill: str, *, extra: str = ""
-) -> str:
-    return (
-        f'<rect x="{x:.2f}" y="{y:.1f}" width="{width:.2f}" height="{height:.1f}" '
-        f'fill="{fill}"{extra}/>'
-    )
 
 
 def _label(middle: float, title: str, detail: str, *, strong: bool = False) -> str:
@@ -151,8 +118,8 @@ def _label(middle: float, title: str, detail: str, *, strong: bool = False) -> s
     x = LEFT - 14
     return "\n".join(
         [
-            _text(x, middle - 7, title, size=MEDIUM, anchor="end", extra=BOLD),
-            _text(
+            text(x, middle - 7, title, size=MEDIUM, anchor="end", extra=BOLD),
+            text(
                 x,
                 middle + 8,
                 detail,
@@ -184,40 +151,39 @@ def _boxes(fields: dict, width: float) -> list[_Box]:
     for n, (name, field) in enumerate(fields.items()):
         fill, ink = COLORS[n % len(COLORS)]
         wide = field["share"] * width
-        required = field["required_for_hashing"]
         boxes.append(
-            _Box(name, _percent(field["share"]), left, wide, fill, ink, required)
+            _Box(
+                name=name,
+                type=field["type"],
+                share=_percent(field["share"]),
+                left=left,
+                width=wide,
+                fill=fill,
+                ink=ink,
+                required=field["required_for_hashing"],
+            )
         )
         left += wide
     return boxes
 
 
 def _fits_inside(box: _Box) -> bool:
-    """Tell whether a box is wide enough for its name and share."""
-    widest = max(_text_width(box.name, LARGE), _text_width(box.share))
+    """Tell whether a box is wide enough for its name, type and share."""
+    widest = max(
+        text_width(box.name, LARGE), text_width(box.type), text_width(box.share)
+    )
     return widest + 6 <= box.width
 
 
-def _names_above(boxes: Sequence[_Box]) -> tuple[list[_Name], int]:
-    """Place the names that do not fit in their boxes. Return the number of rows too."""
+def _names_above(boxes: Sequence[_Box]) -> list[_Name]:
+    """Place the names that do not fit in their boxes."""
     narrow = [box for box in boxes if not _fits_inside(box)]
-    centered, end = [], 0.0
-    for box in narrow:
-        half = _text_width(box.label) / 2
-        left, right = box.middle - half, box.middle + half
-        if left < end or right > WIDTH:
-            break
-        centered.append(_Name(box, left, right, 0, line=False))
-        end = right + 6
-    else:
-        return centered, 1
     splits = [_spread(narrow, split) for split in range(len(narrow) + 1)]
-    names = min(splits, key=_cost)
-    return names, _rows(names)
+    return min(splits, key=_cost)
 
 
 def _rows(names: Sequence[_Name]) -> int:
-    return 1 + max(name.row for name in names)
+    return max((name.row + 1 for name in names), default=0)
 
 
 def _cost(names: Sequence[_Name]) -> tuple[int, int]:
@@ -235,13 +201,13 @@ def _spread(boxes: Sequence[_Box], split: int) -> list[_Name]:
     names: list[_Name] = []
     for n in [*range(split), *reversed(range(split, len(boxes)))]:
         box = boxes[n]
-        width = _text_width(box.label) + 8
+        width = text_width(box.label) + 8
         beside = box.middle - width if n < split else box.middle
         left = min(max(0, beside), WIDTH - width)
         right = left + width
         under = [name.row for name in names if name.left < right and left < name.right]
         row = max(under, default=-1) + 1
-        names.append(_Name(box, left, right, row, line=True, moved=left != beside))
+        names.append(_Name(box, left, right, row, moved=left != beside))
     return names
 
 
@@ -253,27 +219,25 @@ def _drawn_fields(
     for box in boxes:
         outline = ' stroke-width="2.2"' if box.required else ' stroke-dasharray="4 3"'
         stroke = f' stroke="{box.ink}"{outline}'
-        parts.append(
-            _rect(box.left, top, box.width, BOX_HEIGHT, box.fill, extra=stroke)
-        )
+        parts.append(rect(box.left, top, box.width, BOX_HEIGHT, box.fill, extra=stroke))
         if _fits_inside(box):
             parts += [
-                _text(box.middle, top + 14, box.name, size=LARGE, extra=BOLD),
-                _text(box.middle, top + 29, box.share),
+                text(box.middle, top + 14, box.name, size=LARGE, extra=BOLD),
+                text(box.middle, top + 29, box.type),
+                text(box.middle, top + 43, box.share),
             ]
     parts += [
         f'<path d="M{name.box.middle:.1f} {top:.1f}V{_height(name, top) - 5:.1f}" '
         f'stroke="{name.box.ink}"/>'
         for name in names
-        if name.line
     ]
     for name in names:
         middle, y = (name.left + name.right) / 2, _height(name, top)
         if name.moved:
             # Lines pass behind a name that is not beside its own.
             width = name.right - name.left
-            parts.append(_rect(name.left, y - 6, width, 12, "white"))
-        parts.append(_text(middle, y, name.box.label, fill=name.box.ink, extra=BOLD))
+            parts.append(rect(name.left, y - 6, width, 12, "white"))
+        parts.append(text(middle, y, name.box.label, fill=name.box.ink, extra=BOLD))
     return parts
 
 
@@ -304,9 +268,9 @@ def _salt(
     box: _Box, length: int | None, start: float, end: float, left: float
 ) -> list[str]:
     """Draw a line from the field that salts to a tag beside the hash."""
-    text = msg.DIAGRAM_SALT_ALL
+    shown = msg.DIAGRAM_SALT_ALL
     if length is not None:
-        text = msg.DIAGRAM_SALT_FIRST(length=length)
+        shown = msg.DIAGRAM_SALT_FIRST(length=length)
     middle = left + SALT_WIDTH / 2
     outline = f' stroke="{box.ink}" rx="13"'
     return [
@@ -314,8 +278,8 @@ def _salt(
             f'<path d="M{box.middle:.1f} {start:.1f}V{start + 10:.1f}H{middle:.1f}'
             f'V{end:.1f}" fill="none" stroke="{box.ink}" stroke-width="2.4"/>'
         ),
-        _rect(left, end, SALT_WIDTH, STRIP_HEIGHT, "white", extra=outline),
-        _text(middle, end + STRIP_HEIGHT / 2, text, fill=box.ink),
+        rect(left, end, SALT_WIDTH, STRIP_HEIGHT, "white", extra=outline),
+        text(middle, end + STRIP_HEIGHT / 2, shown, fill=box.ink),
     ]
 
 
@@ -324,7 +288,7 @@ def _strip(boxes: Sequence[_Box], top: float, length: float, scale: float) -> li
     outline = f' stroke="{LINE}" stroke-width="0.8"'
     return [
         *(
-            _rect(
+            rect(
                 LEFT + (box.left - LEFT) * scale,
                 top,
                 box.width * scale,
@@ -333,7 +297,7 @@ def _strip(boxes: Sequence[_Box], top: float, length: float, scale: float) -> li
             )
             for box in boxes
         ),
-        _rect(LEFT, top, length, STRIP_HEIGHT, "none", extra=outline),
+        rect(LEFT, top, length, STRIP_HEIGHT, "none", extra=outline),
     ]
 
 
@@ -344,28 +308,27 @@ def _strips(
 
     If there are too many folds to draw, draw only the first and the last.
     """
-    length, folds = width, hashing["xor_folds"]
-    middle = STRIP_HEIGHT / 2
-    bits, share = after_folding(hashing | {"xor_folds": 0})
-    detail = msg.DIAGRAM_SET(share=_percent(share))
-    parts = [_label(top + middle, msg.DIAGRAM_BITS(bits=bits), detail, strong=True)]
-    parts += _strip(boxes, top, length, share)
+    folds = hashing["xor_folds"]
     skipped = folds > MOST_FOLDS
-    for fold in (1, folds) if skipped else range(1, folds + 1):
-        bottom = top + STRIP_HEIGHT
-        top = bottom + FOLD_GAP
-        if skipped and fold == folds:
-            parts.append(_text(LEFT + length / 4, bottom + 15, "…", size=LARGE))
-        else:
-            parts.append(_fold_mark(bottom, length))
-        length = width / 2**fold
+    parts, bottom = [], top
+    for fold in (0, 1, folds) if skipped else range(folds + 1):
+        if fold:
+            top = bottom + FOLD_GAP
+            if skipped and fold == folds:
+                parts.append(text(LEFT + width / 8, bottom + 15, "…", size=LARGE))
+            else:
+                parts.append(_fold_mark(bottom, width / 2 ** (fold - 1)))
         bits, share = after_folding(hashing | {"xor_folds": fold})
-        detail = msg.DIAGRAM_FOLD(fold=fold, share=_percent(round(share, 2)))
-        parts.append(
-            _label(top + middle, msg.DIAGRAM_BITS(bits=bits), detail, strong=True)
+        detail = (
+            msg.DIAGRAM_FOLD(fold=fold, share=_percent(round(share, 2)))
+            if fold
+            else msg.DIAGRAM_SET(share=_percent(share))
         )
-        parts += _strip(boxes, top, length, share * length / width)
-    return parts, top + STRIP_HEIGHT
+        middle = top + STRIP_HEIGHT / 2
+        parts.append(_label(middle, msg.DIAGRAM_BITS(bits=bits), detail, strong=True))
+        parts += _strip(boxes, top, width / 2**fold, share / 2**fold)
+        bottom = top + STRIP_HEIGHT
+    return parts, bottom
 
 
 def _fold_mark(top: float, length: float) -> str:
@@ -383,27 +346,26 @@ def _fold_mark(top: float, length: float) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _threshold(threshold: float, top: float, width: float) -> list[str]:
-    """Draw the threshold on a scale of similarity from 0 to 1."""
+def _threshold(threshold: float, y: float, width: float) -> list[str]:
+    """Draw the threshold on an axis of similarity from 0 to 1, at the height ``y``.
+
+    It is a thin line, so that it does not look like a hash.
+    """
     mark, end = LEFT + threshold * width, LEFT + width
-    middle = top + SCALE_HEIGHT / 2
-    outline = f' stroke="{LINE}" stroke-width="0.8"'
+    ticks = "".join(f"M{LEFT + n * width / 10:.1f} {y:.1f}v5" for n in range(11))
     parts = [
-        _label(middle, msg.DIAGRAM_SIMILARITY, msg.DIAGRAM_THRESHOLD),
-        _rect(LEFT, top, mark - LEFT, SCALE_HEIGHT, "white", extra=outline),
-        _rect(mark, top, end - mark, SCALE_HEIGHT, LINE, extra=outline),
+        _label(y, msg.DIAGRAM_SIMILARITY, msg.DIAGRAM_COMPARED),
+        f'<path d="M{LEFT} {y:.1f}H{end:.1f}{ticks}" fill="none" stroke="{LINE}"/>',
+        f'<path d="M{mark:.1f} {y:.1f}H{end:.1f}" stroke="{LINE}" stroke-width="5"/>',
+        threshold_mark(threshold, mark, y - 16, y + 12),
+        text(LEFT - 7, y, "0", fill=MUTED),
+        text(end + 7, y, "1", fill=MUTED),
     ]
-    for start, stop, word, ink in (
-        (LEFT, mark, msg.DIAGRAM_DIFFERENT, MUTED),
-        (mark, end, msg.DIAGRAM_SAME, "white"),
+    for start, stop, word in (
+        (LEFT, mark, msg.DIAGRAM_BELOW),
+        (mark, end, msg.DIAGRAM_ABOVE),
     ):
-        if _text_width(word, MEDIUM) + 8 <= stop - start:
-            x = (start + stop) / 2
-            parts.append(_text(x, middle, word, size=MEDIUM, fill=ink))
-    return [
-        *parts,
-        f'<path d="M{mark:.1f} {top - 6:.1f}v34" stroke="{INK}" stroke-width="2"/>',
-        _text(mark, top - 14, f"{threshold:g}", size=LARGE, extra=BOLD),
-        _text(LEFT, top + 34, "0", fill=MUTED),
-        _text(end, top + 34, "1", fill=MUTED),
-    ]
+        if start < stop:
+            x = min((start + stop) / 2, WIDTH - text_width(word) / 2)
+            parts.append(text(x, y + 20, word))
+    return parts

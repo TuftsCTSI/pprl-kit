@@ -18,7 +18,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Could not delete {names}, which are no longer needed. | Close any program that has them open, and delete them permanently. |
 | {first} and {second} linked {share:.0%} of the records of {smaller}, the smaller site. This can be right, if nearly every patient of one site is the other's too. |  |
 | {first} and {second}: roughly {share:.0%} of the linked pairs may be false, from the records with two or more candidates. |  |
-| {first} and {second}: about half or more of the linked pairs may be false, from the records with two or more candidates. |  |
+| {first} and {second}: so many records have two or more candidates that the number of false pairs cannot be estimated. |  |
 | {first} and {second}: {share:.0%} of the linked pairs scored just above the threshold. |  |
 | {first} and {second}: no records linked. |  |
 | {first} and {second}: how often each bit is set does not agree (correlation {correlation:.2f}). The sites may have hashed with different secrets, or the project's `record_salt` or `xor_folds` may have lowered the correlation. |  |
@@ -182,7 +182,6 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | by rule {n} |  |
 | Rows from {site} |  |
 | Weak pairs scored less than {band:.2f} above the threshold, and near misses less than {band:.2f} below it. Bold values need review: no records or over {most:.0%} of the smaller site linked, over {weak:.0%} weak pairs, over {false:.0%} false pairs, or a secret that could not be confirmed. |  |
-| Each sampled record's best score at each other site. Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}. |  |
 | the receipt of {owner}. |  |
 | {count:site(s)} |  |
 | Rule {n} for {table}: {rule}. |  |
@@ -469,9 +468,10 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {high:.2f} and up |  |
 | False pairs, estimated: {first}-{second} {false:,} (95% range {low:,}-{high:,}). |  |
 | False pairs, estimated: {first}-{second} {false:,} (95% range {low:,} or more). |  |
-| False pairs, estimated: {first}-{second}, half or more of the linked pairs. |  |
+| False pairs: {first}-{second}, too many to estimate. |  |
 | Finding: {text} |  |
 | Rare combinations of sites, each shared by {limit} or fewer groups: {combinations:,}, holding {groups:,} groups. |  |
+| threshold {threshold:g} |  |
 | Records (≤{sample:,} per site, log scale) |  |
 | salt: first {length} |  |
 | {bits:,} bits |  |
@@ -554,4 +554,3 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | the final report, a row of the overview | Patients found at two or more sites |
 | the final report, a row of the overview | Patients in the merged dataset |
 | the final report, a row of the overview | Tables in the merged dataset |
-| the final report, a note | No merged row had values that differed between sites. |

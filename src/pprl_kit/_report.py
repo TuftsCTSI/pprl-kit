@@ -55,7 +55,6 @@ from ._shared import (
     is_other_build,
     is_packages,
     now,
-    paired,
     running_build,
 )
 from ._typst import TEMPLATES, literal, pdf
@@ -521,6 +520,58 @@ def _flagged(cell: str, *, outside: bool) -> str:
     return f"flag({cell})" if outside else cell
 
 
+def _by_sites(cells: _Cells, heading: str, total: tuple, names: list[tuple]) -> str:
+    """Write a table of patients by their number of sites, which ends each name.
+
+    The sum of the counts ``names`` is counted as ``total``.
+    """
+    cells.add(total, names)
+    rows = [
+        [
+            literal(msg.REPORT_AT_SITES(count=int(name[-1]))),
+            cells.count(name),
+            cells.share(name, total),
+        ]
+        for name in names
+    ]
+    rows.append([literal(msg.REPORT_TOTAL), cells.count(total), "[]"])
+    return _table("(auto, 1fr, 1fr)", _headings(heading, "patients", "share"), rows)
+
+
+def _pair_row(cells: _Cells, name: tuple, pair: _facts.SitePair) -> list[str]:
+    """Write a pair of sites' row, with each value outside its limit flagged.
+
+    ``name`` starts the names of the pair's counts.
+    """
+    sites = pair["sites"]
+    smaller = min(sites, key=lambda s: pair["records"][s])
+    linked, records = (*name, "linked"), (*name, "records", smaller)
+    most = cells.above(linked, _quality.MOST_LINKED, records) or bool(
+        cells.value(linked) == 0 and cells.value(records)
+    )
+    weak, pairs = (*name, "weak"), (*name, "linked_pairs")
+    mostly_weak = cells.above(weak, _quality.MOSTLY_WEAK, pairs)
+    near = cells.add(
+        (_OWN, *name, "near"), [(*name, "near", site, "estimate") for site in sites]
+    )
+    false = (*name, "false", "estimate")
+    if pair["false"]["estimate"] is None:
+        false_cell = _flagged(literal(msg.REPORT_FALSE_TOO_MANY), outside=True)
+    else:
+        many_false = cells.above(false, _quality.MANY_FALSE, pairs)
+        false_cell = _flagged(cells.count(false), outside=many_false)
+    return [
+        literal(", ".join(sites)),
+        _flagged(cells.count(linked), outside=most),
+        _flagged(cells.share(linked, records), outside=most),
+        _flagged(cells.count(weak), outside=mostly_weak),
+        _flagged(cells.share(weak, pairs), outside=mostly_weak),
+        cells.count(near),
+        false_cell,
+        _same_secret(pair),
+    ]
+
+
 def _link(data: _Data, cells: _Cells) -> str:
     settings = _drawing(
         msg.REPORT_SETTINGS, msg.REPORT_SETTINGS_NOTE, linkage_diagram(data.project)
@@ -529,104 +580,50 @@ def _link(data: _Data, cells: _Cells) -> str:
     if linkage is None:
         return f"{settings}\n\n{_not_received(data, Role.LINK)}"
     summary = (data.holder(Role.LINK), "linkage")
-    rows = []
-    for n, pair in enumerate(linkage["pairs"]):
-        name = (*summary, "pairs", n)
-        sites = pair["sites"]
-        smaller = min(sites, key=lambda s: pair["records"][s])
-        linked = (*name, "linked")
-        records = (*name, "records", smaller)
-        share = cells.share(linked, records)
-        most = cells.above(linked, _quality.MOST_LINKED, records) or bool(
-            cells.value(linked) == 0 and cells.value(records)
-        )
-        weak, pairs = (*name, "weak"), (*name, "linked_pairs")
-        mostly_weak = cells.above(weak, _quality.MOSTLY_WEAK, pairs)
-        false = (*name, "false", "estimate")
-        if pair["false"]["estimate"] is None:
-            false_cell = f"flag({literal(msg.REPORT_MOSTLY_FALSE_PAIRS)})"
-        else:
-            false_cell = _flagged(
-                cells.count(false),
-                outside=cells.above(false, _quality.MANY_FALSE, pairs),
-            )
-        rows.append(
-            [
-                literal(", ".join(sites)),
-                _flagged(cells.count(linked), outside=most),
-                _flagged(share, outside=most),
-                _flagged(cells.count(weak), outside=mostly_weak),
-                _flagged(cells.share(weak, pairs), outside=mostly_weak),
-                cells.count(
-                    cells.add(
-                        (_OWN, "near", n),
-                        [(*name, "near", site, "estimate") for site in sites],
-                    )
-                ),
-                false_cell,
-                _same_secret(pair),
-            ]
-        )
-    threshold = float(linkage["threshold"])
-    low, high = (float(edge) for edge in linkage["review_band"])
-    parts = [
-        settings,
-        _table(
-            "(auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr, auto)",
-            _headings(
-                "sites",
-                "linked",
-                "smaller_share",
-                "weak",
-                "share",
-                "near",
-                "false",
-                "same_secret",
-            ),
-            rows,
+    pairs = _table(
+        "(auto, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr, auto)",
+        _headings(
+            "sites",
+            "linked",
+            "smaller_share",
+            "weak",
+            "share",
+            "near",
+            "false",
+            "same_secret",
         ),
-        _fine(
-            msg.REPORT_LINK_LIMITS(
-                band=_quality.REVIEW_BAND,
-                most=_quality.MOST_LINKED,
-                weak=_quality.MOSTLY_WEAK,
-                false=_quality.MANY_FALSE,
-            )
-        ),
-    ]
-    by_sites = list(linkage["groups_by_sites"])
-    groups = [(*summary, "groups_by_sites", k) for k in by_sites]
-    found = cells.add((_OWN, "found"), groups)
-    rows = [
         [
-            literal(msg.REPORT_AT_SITES(count=int(k))),
-            cells.count(group),
-            cells.share(group, found),
-        ]
-        for k, group in paired(by_sites, groups)
-    ]
-    rows.append([literal(msg.REPORT_TOTAL), cells.count(found), "[]"])
-    parts.append(
-        _table("(auto, 1fr, 1fr)", _headings("found_at", "patients", "share"), rows)
+            _pair_row(cells, (*summary, "pairs", n), pair)
+            for n, pair in enumerate(linkage["pairs"])
+        ],
     )
+    limits = msg.REPORT_LINK_LIMITS(
+        band=_quality.REVIEW_BAND,
+        most=_quality.MOST_LINKED,
+        weak=_quality.MOSTLY_WEAK,
+        false=_quality.MANY_FALSE,
+    )
+    groups = [(*summary, "groups_by_sites", k) for k in linkage["groups_by_sites"]]
     rare = (*summary, "rare_combinations")
-    parts.append(
-        _fine(
-            msg.REPORT_RARE_COMBINATIONS(
-                limit=_quality.SMALL,
-                combinations=f"#{cells.count((*rare, 'combinations'))}",
-                groups=f"#{cells.count((*rare, 'groups'))}",
-            )
-        )
+    rare_note = msg.REPORT_RARE_COMBINATIONS(
+        limit=_quality.SMALL,
+        combinations=f"#{cells.count((*rare, 'combinations'))}",
+        groups=f"#{cells.count((*rare, 'groups'))}",
     )
-    parts.append(
-        _drawing(
-            msg.REPORT_BEST_SCORES,
-            msg.REPORT_BEST_SCORES_NOTE(threshold=threshold, low=low, high=high),
-            histogram_svg(linkage),
-        )
+    return "\n\n".join(
+        [
+            settings,
+            pairs,
+            _fine(limits),
+            _by_sites(cells, "found_at", (_OWN, "found"), groups),
+            _fine(rare_note),
+            _drawing(
+                msg.REPORT_BEST_SCORES,
+                msg.REPORT_BEST_SCORES_NOTE,
+                histogram_svg(linkage),
+            ),
+        ]
     )
-    return "\n\n".join(parts)
 
 
 def _pack(data: _Data, cells: _Cells) -> str:
@@ -716,7 +713,7 @@ def _merge(data: _Data, cells: _Cells) -> str:
             )
         )
     else:
-        found.append(msg.REPORT_NOTES["no_conflicts"])
+        found.append(msg.REPORT_NO_CONFLICTS)
     return "\n\n".join(found)
 
 
@@ -726,21 +723,7 @@ def _merged(data: _Data, cells: _Cells) -> str:
     if "people_by_sites" in merge:
         holder = data.holder(Role.MERGE)
         names = [(holder, "people_by_sites", k) for k in merge["people_by_sites"]]
-        people = cells.add((_OWN, "people"), names)
-        rows = [
-            [
-                literal(msg.REPORT_AT_SITES(count=int(name[-1]))),
-                cells.count(name),
-                cells.share(name, people),
-            ]
-            for name in names
-        ]
-        rows.append([literal(msg.REPORT_TOTAL), cells.count(people), "[]"])
-        parts.append(
-            _table(
-                "(auto, 1fr, 1fr)", _headings("rows_from", "patients", "share"), rows
-            )
-        )
+        parts.append(_by_sites(cells, "rows_from", (_OWN, "people"), names))
     else:
         parts.append(_not_received(data, Role.MERGE))
     tables = data.of(Role.RECIPIENT).get("tables")
