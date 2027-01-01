@@ -18,9 +18,8 @@ A guide's diagram highlights the lane of its reader, and fades what they take no
 in.
 
 The README's diagram is for developers and reviewers. It highlights no one, and adds
-each potentially sensitive item as a coloured line. It draws the lines for the first
-site only, because every site's are the same, and all of them would be too many to
-follow:
+each potentially sensitive item as a coloured line. Each site has its own lines down its
+lane. The sites' lines for an item share the part that crosses to another lane:
 
 - A line starts at a ring, under the pill of the step that makes the item.
 - It runs down the lane of each participant who can read the item.
@@ -107,6 +106,7 @@ FIRST_LANE = 140  # The middle of the first lane
 LANE_GAP = 178  # The least between the middles of two lanes, unless both are sites'
 HEADER_GAP = 18  # The least between two headers
 SITE_GAP = 32  # Between the middles of two sites' lanes
+ITEMS_SITE_GAP = 52  # The same, if the items' lines are drawn
 STAGGER = 14  # How far down each site's card is from the one before
 HEADER_WIDTH, HEADER_HEIGHT = 160, 32
 SITE_CARD_HEIGHT = 24
@@ -140,10 +140,10 @@ THIN_GAP = 10  # The most between two thin arrows
 MIN_THIN_GAP = 5
 THIN_SPAN = 26  # The most between the first and last thin arrows, if they fit
 THIN = 3  # The width of a thin arrow
-UNDER = 6  # How far below a thin arrow an item's line is
+UNDER = 6  # How far below the last thin arrow an item's line is
 # The length of an arrowhead, and how far it sticks out on each side.
 WIDE_HEAD = (13, 5)
-THIN_HEAD = (10, 4.5)
+THIN_HEAD = (13, 6.5)
 THIN_BREAK = 5  # How far above and below a thin arrow a lane's line is broken
 LABEL_OFFSET = 6  # Between the label on thin arrows and their senders' end
 CORNER = 5
@@ -215,6 +215,8 @@ RULES = """\
 .pprl-process .pill text, .pprl-process .label { text-anchor: middle; }
 .pprl-process .email line { stroke: var(--email); stroke-width: 3; }
 .pprl-process .email polygon { fill: var(--email); }
+.pprl-process .email path { fill: none; stroke: var(--background); stroke-width: 2.5; }
+.pprl-process .email.shaded path { stroke: var(--shade); }
 .pprl-process .channel polygon {
   fill: var(--transfer); stroke: var(--background); stroke-width: 1.5;
 }
@@ -318,12 +320,14 @@ def _polygon(*points: tuple[float, float]) -> str:
     return f'<polygon points="{" ".join(f"{_n(x)},{_n(y)}" for x, y in points)}"/>'
 
 
-def _thin(start: float, tip: float, y: float, half: float = THIN_HEAD[1]) -> str:
-    """Draw a thin arrow, whose head sticks out by ``half`` on each side."""
-    length = THIN_HEAD[0]
+def _thin(start: float, tip: float, y: float) -> str:
+    """Draw a thin arrow, with an outline on the two sides of its head that meet."""
+    length, half = THIN_HEAD
     neck = tip - length if tip > start else tip + length
+    top, bottom = _n(y - half), _n(y + half)
     return (
         f'<line x1="{_n(start)}" y1="{_n(y)}" x2="{_n(neck)}" y2="{_n(y)}"/>'
+        f'<path d="M {_n(neck)} {top} L {_n(tip)} {_n(y)} L {_n(neck)} {bottom}"/>'
         f"{_polygon((tip, y), (neck, y - half), (neck, y + half))}"
     )
 
@@ -350,6 +354,11 @@ def _pill_sample(kind: str, x: float, y: float) -> str:
         f'<g class="pill {kind}"><rect x="{x}" y="{_n(y - 7)}" width="28" '
         f'height="14" rx="7"/></g>'
     )
+
+
+def _shaded(step: Step) -> str:
+    """Return the class of a mark in a shaded row, or nothing."""
+    return "" if step.number % 2 else " shaded"
 
 
 def _thin_gap(step: Step) -> float:
@@ -450,6 +459,7 @@ class _Drawing:
     protocol: Protocol
     highlight: str | None
     sites: list[str]
+    site_gap: int
     labels: dict[str, str]
     card_width: float
     x: dict[str, float]
@@ -474,8 +484,9 @@ class _Drawing:
             person: lane_label(who.roles, who.site)
             for person, who in protocol.participants.items()
         }
+        self.site_gap = SITE_GAP if highlight else ITEMS_SITE_GAP
         self.card_width = max(
-            2 * SITE_GAP, *(bold_width(s) + 2 * CARD_PADDING for s in self.sites)
+            2 * self.site_gap, *(bold_width(s) + 2 * CARD_PADDING for s in self.sites)
         )
         self.x = self._lanes()
         self.width = max(
@@ -522,7 +533,7 @@ class _Drawing:
             if before is None:
                 x = FIRST_LANE
             elif person in self.sites and before in self.sites:
-                x = placed[before] + SITE_GAP
+                x = placed[before] + self.site_gap
             else:
                 apart = self._half(before) + HEADER_GAP + self._half(person)
                 x = placed[before] + max(LANE_GAP, apart)
@@ -545,8 +556,8 @@ class _Drawing:
         """Return each arrow of a transfer, from the top of its row down.
 
         The longest wide arrow carries any items, so it is in front, at the bottom. The
-        longest thin arrow is on top if it runs right, and at the bottom if it runs
-        left, so that no item's line under one crosses another.
+        shortest thin arrow is on top if it runs right, and at the bottom if it runs
+        left.
         """
         if step.method == "channel":
             pairs = sorted(
@@ -555,19 +566,19 @@ class _Drawing:
             gap = STACK_STEP
         else:
             pairs = sorted(
-                step.sends, key=lambda pair: self.x[pair[0]] - self.x[pair[1]]
+                step.sends, key=lambda pair: self.x[pair[1]] - self.x[pair[0]]
             )
             gap = _thin_gap(step)
         top = self._middle(step) - (len(pairs) - 1) * gap / 2
         return [(*pair, top + n * gap) for n, pair in enumerate(pairs)]
 
-    def _person(self, role: str) -> str:
-        """Return whose lane has ``role``'s item lines: for a site, the first's."""
-        return self.sites[0] if role == Role.SITE else self.protocol.holder(role)
+    def _people(self, role: str) -> list[str]:
+        """List whose lanes have ``role``'s item lines."""
+        return self.sites if role == Role.SITE else [self.protocol.holder(role)]
 
-    def _item_x(self, name: str, role: str) -> float:
-        """Return where an item's line runs down the lane of ``role``'s holder."""
-        return self.x[self._person(role)] + ITEM_LANES[name][role]
+    def _item_x(self, name: str, role: str, person: str) -> float:
+        """Return where an item's line runs down the lane of ``person``, in ``role``."""
+        return self.x[person] + ITEM_LANES[name][role]
 
     def _groups(self, step: Step) -> list[list[str]]:
         """List the pills of a command or action, each with whose lanes it covers."""
@@ -586,9 +597,12 @@ class _Drawing:
         return (left + right) / 2, width
 
     def _carrier(self, step: Step, role: str) -> Arrow:
-        """Return the arrow whose file carries items to ``role``."""
-        senders = {self._person(r) for r in step.senders}
-        receiver = self._person(role)
+        """Return the arrow whose file carries items to ``role``.
+
+        If each site sends or receives one, it is the first site's.
+        """
+        senders = {self._people(r)[0] for r in step.senders}
+        receiver = self._people(role)[0]
         [found] = [
             arrow
             for arrow in self.arrows[step.number]
@@ -598,8 +612,10 @@ class _Drawing:
 
     def _line_ys(self, step: Step, role: str) -> dict[str, float]:
         """Return how far down each item's line crosses, in the file for ``role``."""
-        drop = LINES_DROP if step.method == "channel" else UNDER
-        y = self._carrier(step, role)[2] + drop
+        if step.method == "channel":
+            y = self._carrier(step, role)[2] + LINES_DROP
+        else:
+            y = self.arrows[step.number][-1][2] + UNDER
         names = _holds(step, role)
         top = y - (len(names) - 1) * ITEM_GAP / 2
         return {name: top + n * ITEM_GAP for n, name in enumerate(names)}
@@ -616,19 +632,21 @@ class _Drawing:
             )
             return self._middle(end) - PILL_HEIGHT / 2
 
-        start = (
-            self._item_x(name, maker),
-            self._middle(made) + PILL_HEIGHT / 2 + RING_DROP,
-        )
+        top = self._middle(made) + PILL_HEIGHT / 2 + RING_DROP
+        starts = [(self._item_x(name, maker, p), top) for p in self._people(maker)]
         found: list[list[tuple[float, float]]] = []
         for step in self.protocol.steps:
             for role, items in step.carries.items():
                 if name in items:
                     y = self._line_ys(step, role)[name]
-                    x = self._item_x(name, role)
-                    found.append([start, (start[0], y), (x, y), (x, ending(role))])
+                    ends = [self._item_x(name, role, p) for p in self._people(role)]
+                    found += [
+                        [start, (start[0], y), (x, y), (x, ending(role))]
+                        for start in starts
+                        for x in ends
+                    ]
         if not found or _kept(self.protocol, name):
-            found.append([start, (start[0], ending(maker))])
+            found += [[start, (start[0], ending(maker))] for start in starts]
         return found
 
     @cached_property
@@ -645,10 +663,10 @@ class _Drawing:
             offset
             for name, found in self.lines.items()
             for role, offset in ITEM_LANES[name].items()
-            if self._person(role) == person
+            if person in self._people(role)
             for points in found
             for (x1, y1), (x2, y2) in pairwise(points)
-            if x1 == x2 == self._item_x(name, role) and y1 < bottom and y2 > top
+            if x1 == x2 == self._item_x(name, role, person) and y1 < bottom and y2 > top
         ]
 
     def _edge(self, step: Step, person: str, side: int) -> float:
@@ -796,7 +814,8 @@ class _Drawing:
         """Draw an arrow made of ``parts``."""
         fade = self._fade(step, sender, receiver)
         return (
-            f'<g class="arrow {step.method}{fade}" data-from="{_escaped(sender)}" '
+            f'<g class="arrow {step.method}{_shaded(step)}{fade}" '
+            f'data-from="{_escaped(sender)}" '
             f'data-to="{_escaped(receiver)}">{"".join(parts)}</g>'
         )
 
@@ -811,27 +830,23 @@ class _Drawing:
             )
         if step.method == "channel":
             return self._channel(step, ends)
-        half = min(THIN_HEAD[1], _thin_gap(step) / 2) if len(arrows) > 1 else None
+        # The longest is first, so that each head is on top of the longer arrows' lines.
         drawn = [
-            self._arrow(
-                step,
-                sender,
-                receiver,
-                [_thin(start, tip, y) if half is None else _thin(start, tip, y, half)],
+            self._arrow(step, sender, receiver, [_thin(start, tip, y)])
+            for (sender, receiver, y), (start, tip) in sorted(
+                paired(arrows, ends), key=lambda arrow: -abs(arrow[1][1] - arrow[1][0])
             )
-            for (sender, receiver, y), (start, tip) in paired(arrows, ends)
         ]
         width = label_gap(step.text)
         starts = [start for start, _ in ends]
         direction = 1 if ends[0][1] > ends[0][0] else -1
         nearest = max(starts) if direction == 1 else min(starts)
         x = nearest + direction * (LABEL_OFFSET + width / 2)
-        shaded = "" if step.number % 2 else " shaded"
         top, bottom = arrows[0][2] - THIN, arrows[-1][2] + THIN
         return [
             *drawn,
             (
-                f'<rect class="label-back{shaded}" x="{_n(x - width / 2)}" '
+                f'<rect class="label-back{_shaded(step)}" x="{_n(x - width / 2)}" '
                 f'y="{_n(top)}" width="{_n(width)}" height="{_n(bottom - top)}"/>'
             ),
             _text(x, self._middle(step), step.text, kind="label"),
@@ -909,14 +924,14 @@ class _Drawing:
             colour = _colour(name)
             made = _made(self.protocol, name)
             [maker] = made.roles
-            person = self._person(maker)
+            person = self._people(maker)[0]
             [group] = [g for g in self._groups(made) if person in g]
             middle, width = self._pill_span(made, group)
             x = middle + width / 2 + 7
             parts += [
                 f'<g class="item" data-item="{name}">',
-                _ring(*found[0][0], colour),
-                *(_bar(*points[-1], colour) for points in found),
+                *(_ring(*at, colour) for at in dict.fromkeys(p[0] for p in found)),
+                *(_bar(*at, colour) for at in dict.fromkeys(p[-1] for p in found)),
                 _text(x, self._middle(made), name, colour=colour) + "</g>",
             ]
         return parts
@@ -938,15 +953,15 @@ class _Drawing:
             colour = _colour("hashes")
             parts += [
                 (
-                    f'<g class="item"><path d="M 620 {_n(y)} H 640" '
-                    f'style="stroke: {colour}"/>{_ring(620, y, colour)}</g>'
+                    f'<g class="item"><path d="M 622 {_n(y - 6)} V {_n(y + 9)}" '
+                    f'style="stroke: {colour}"/>{_ring(622, y - 6, colour)}</g>'
                 ),
-                _text(648, y, "Sensitive item made"),
+                _text(634, y, "Sensitive item made"),
                 (
-                    f'<g class="item"><path d="M 790 {_n(y)} H 810 M 810 {_n(y - 5)} '
-                    f'V {_n(y + 5)}" style="stroke: {colour}"/></g>'
+                    f'<g class="item"><path d="M 782 {_n(y - 8)} V {_n(y + 6)}" '
+                    f'style="stroke: {colour}"/>{_bar(782, y + 6, colour)}</g>'
                 ),
-                _text(820, y, "Deleted"),
+                _text(794, y, "Sensitive item deleted"),
             ]
         return ['<g class="key">', *parts, "</g>"]
 
@@ -984,13 +999,11 @@ class _Drawing:
             *self._headers(),
             '<g class="bands">',
         ]
-        for step in self.protocol.steps:
-            shaded = "" if step.number % 2 else " shaded"
-            parts.append(
-                f'<rect class="band{shaded}" data-step="{step.number}" x="0" '
-                f'y="{_n(self._top(step))}" width="{width}" '
-                f'height="{_n(self.row)}"/>'
-            )
+        parts += [
+            f'<rect class="band{_shaded(step)}" data-step="{step.number}" x="0" '
+            f'y="{_n(self._top(step))}" width="{width}" height="{_n(self.row)}"/>'
+            for step in self.protocol.steps
+        ]
         parts += ["</g>", *self._lifelines()]
         if not self.highlight:
             parts += self._item_lines()

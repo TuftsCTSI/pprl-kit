@@ -351,5 +351,6 @@ def test_long_combined_lane() -> None:
 )
 def test_readme_diagrams_current(name: str, scheme: str) -> None:
     """The README's diagrams are what the code draws now."""
-    drawn = draw(protocol(MERGED_DATASET, SEPARATE), scheme=scheme)
+    roles = separate_roles(["Site A", "Site B", "Site C"])
+    drawn = draw(protocol(MERGED_DATASET, roles), scheme=scheme)
     assert_text_matches(drawn, SOURCE_ROOT / "docs" / f"{name}.svg", f"diagram {name}")
