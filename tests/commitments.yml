@@ -97,6 +97,9 @@ commitments:
       linkage settings reach only the link agent.
     assumes:
       - No participant shares their settings with another.
+      - >-
+        The coordinator does not share the final report, which shows the hashing
+        settings, with an agent.
     tests:
       - tests/test_bundles.py::TestBundleContents::test_hashing_settings_to_sites_only
       - tests/test_bundles.py::TestBundleContents::test_linkage_to_link_agent_only

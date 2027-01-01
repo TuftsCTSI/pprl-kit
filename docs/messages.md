@@ -181,13 +181,11 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {project}: final report |  |
 | by rule {n} |  |
 | Rows from {site} |  |
-| Rules: {rules}. |  |
-| Records linked between each pair of sites, at a threshold of {threshold:.2f}. |  |
-| Share of smaller site: limit, none or above {most:.0%}. Weak pairs: linked pairs scoring {threshold:.2f} to {high:.2f}, and their share of linked pairs; limit, above {weak:.0%}. Near misses: records not linked that scored {low:.2f} to {threshold:.2f}, estimated from a sample. False pairs: limit, above {false:.0%} of linked pairs. Same secret: limit, a bit correlation below {same:.2f}, which salted or folded hashes can also cause. |  |
+| Weak pairs scored less than {band:.2f} above the threshold, and near misses less than {band:.2f} below it. Bold values need review: no records or over {most:.0%} of the smaller site linked, over {weak:.0%} weak pairs, over {false:.0%} false pairs, or a secret that could not be confirmed. |  |
 | Each sampled record's best score at each other site. Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}. |  |
 | the receipt of {owner}. |  |
 | {count:site(s)} |  |
-| {table} {n}, {rule} |  |
+| Rule {n} for {table}: {rule}. |  |
 | Combinations of sites shared by {limit} or fewer linked patients: {combinations}, holding {groups} patients. |  |
 | {seconds} s |  |
 | {minutes} min {seconds} s |  |
@@ -475,6 +473,10 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | Finding: {text} |  |
 | Rare combinations of sites, each shared by {limit} or fewer groups: {combinations:,}, holding {groups:,} groups. |  |
 | Records (≤{sample:,} per site, log scale) |  |
+| salt: first {length} |  |
+| {bits:,} bits |  |
+| {share} set |  |
+| fold {fold}, {share} set |  |
 | {threshold_mark} threshold {threshold:.2f}; {band_mark} review band {low:.2f}-{high:.2f}. |  |
 
 ## Words used inside messages
@@ -545,14 +547,11 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | the final report, a table's heading | Step |
 | the final report, a table's heading | Participant |
 | the final report, a table's heading | Finished |
-| the final report, a table's heading | Took |
+| the final report, a table's heading | Runtime |
 | the final report, a row of the overview | Records hashed |
 | the final report, a row of the overview | Patients not hashed, so not linked |
 | the final report, a row of the overview | Patients found by linking |
 | the final report, a row of the overview | Patients found at two or more sites |
 | the final report, a row of the overview | Patients in the merged dataset |
 | the final report, a row of the overview | Tables in the merged dataset |
-| the final report, a note | Rows in each site's export, and the rows each of the table's rules left out. |
-| the final report, a note | Each site's patients, hashed or not, with and without rows in each table. |
 | the final report, a note | No merged row had values that differed between sites. |
-| the final report, a note | Each patient who was not hashed counts as a patient of their own at one site, so there can be more patients here than linking found. |

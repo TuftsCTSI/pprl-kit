@@ -110,7 +110,7 @@ ignore = [
   "S311",    # Seeded randomness, so that test data repeats.
   "PLR0915", # Allow tests to be arbitrarily long
 ]
-"tests/{playground,wheel_check,pins}.py" = ["T201"]
+"tests/{playground,sample_reports,wheel_check,pins}.py" = ["T201"]
 "tests/benchmarks/report.py" = ["T201"]
 
 [tool.ruff.lint.pydocstyle]
