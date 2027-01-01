@@ -36,7 +36,7 @@ HASHES = [[hash_from_text(h) for h in file] for file in ANONLINK["hashes"]]
 SIZES = [len(file) for file in HASHES]
 # Tiles of the default size, and tiles so small that every file takes many of them,
 # which skips more of them.
-TILES = {"default tiles": {}, "small tiles": {"_TILE_ROWS": 3, "_TILE_WORDS": 20}}
+TILES = {"default tiles": {}, "small tiles": {"_TILE_ROWS": 3, "_TILE_COLUMNS": 2}}
 
 
 # Every case is hashed in this process. The cases with a record salt, which hashes the
@@ -129,3 +129,28 @@ def test_best_scores(tiles: str, monkeypatch: pytest.MonkeyPatch) -> None:
                 compare, first, records, second, SIZES[second], workers=1
             )
             assert list(scores) == expected, pair
+
+
+@pytest.mark.parametrize("threshold", [0.0, 0.5, 0.8, 0.95, 1.0])
+@pytest.mark.parametrize("bits", [64, 1024, _encoding.HASH_LENGTH_MAX])
+def test_every_pair_scored(bits: int, threshold: float) -> None:
+    """The pairs found are those that a plain count of each pair's bits finds.
+
+    Some hashes are copies with a few bits changed, and some set no bits or all of them.
+    """
+    rng = np.random.default_rng(bits)
+    one = rng.random((40, bits)) < rng.uniform(0.3, 0.7, (40, 1))
+    other = one ^ (rng.random(one.shape) < rng.choice([0, 0.02, 0.1, 0.5], (40, 1)))
+    one[:2], other[1:3] = [[False], [True]], [[False], [True]]
+    shared = one.astype(int) @ other.T.astype(int)
+    total = one.sum(axis=1)[:, None] + other.sum(axis=1)
+    expected = np.divide(2 * shared, total, out=np.zeros(shared.shape), where=total > 0)
+    rows = [np.packbits(site, axis=1).view(np.int8) for site in (one, other)]
+    sims, rows0, rows1 = _encoding.similar_pairs(*rows, threshold)
+    found = {(i, j): s for s, i, j in zip(sims, rows0, rows1, strict=True)}
+    assert len(found) == len(sims)
+    assert found == {
+        (i, j): expected[i, j] for i, j in np.argwhere(expected >= threshold)
+    }
+    best = _encoding.highest_similarities(*rows)
+    assert best.tolist() == expected.max(axis=1).tolist()

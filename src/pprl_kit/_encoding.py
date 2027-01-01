@@ -433,10 +433,29 @@ def hash_from_text(text: str) -> bitarray:
 # each hash.
 # ---------------------------------------------------------------------------
 
-# A tile compares up to _TILE_ROWS rows of one site with rows of the other. It has at
-# most about _TILE_WORDS words, so that its arrays stay in the processor's cache.
+# A tile compares up to _TILE_ROWS hashes of one site with up to _TILE_COLUMNS of the
+# other, so that its arrays stay in the processor's cache.
 _TILE_ROWS = 64
-_TILE_WORDS = 1 << 15
+_TILE_COLUMNS = 1024
+# The comparison of a tile stops early if at most this share of its pairs is left.
+_FEW_LEFT = 0.01
+
+
+@dataclass(frozen=True)
+class _Sorted:
+    """A site's hashes, sorted by how many bits they set.
+
+    ``order`` is the row number of each hash, and ``counts`` is how many bits it sets.
+    ``words`` has a row for each hash, and ``columns`` is the same with a column for
+    each. ``rest`` says how many bits each hash sets after its first n words, for each n
+    at which a comparison can stop early.
+    """
+
+    order: np.ndarray
+    counts: np.ndarray
+    words: np.ndarray
+    columns: np.ndarray
+    rest: dict[int, np.ndarray]
 
 
 def similar_pairs(
@@ -446,12 +465,18 @@ def similar_pairs(
 
     Return (similarities, rows in rows0, rows in rows1), in no particular order.
     """
+    one, other = _sorted_hashes(rows0), _sorted_hashes(rows1)
     sims, i0, i1 = [np.empty(0)], [np.empty(0, np.uintc)], [np.empty(0, np.uintc)]
-    for at0, at1, tile in _dice_tiles(rows0, rows1, threshold):
-        found0, found1 = np.nonzero(tile >= threshold)
-        sims.append(tile[found0, found1])
-        i0.append(at0[found0].astype(np.uintc))
-        i1.append(at1[found1].astype(np.uintc))
+    for tile0, tile1 in _tiles(one.counts, other.counts, threshold):
+        found0, found1 = _candidates(one, other, tile0, tile1, threshold)
+        found0, found1 = found0 + tile0.start, found1 + tile1.start
+        both = one.words[found0] & other.words[found1]
+        shared = np.bitwise_count(both).sum(axis=1)
+        found = _dice(shared, one.counts[found0], other.counts[found1])
+        similar = found >= threshold
+        sims.append(found[similar])
+        i0.append(one.order[found0[similar]].astype(np.uintc))
+        i1.append(other.order[found1[similar]].astype(np.uintc))
     return np.concatenate(sims), np.concatenate(i0), np.concatenate(i1)
 
 
@@ -460,56 +485,103 @@ def highest_similarities(rows0: np.ndarray, rows1: np.ndarray) -> np.ndarray:
 
     It is 0 if rows1 has no rows.
     """
+    one, other = _sorted_hashes(rows0), _sorted_hashes(rows1)
     best = np.zeros(len(rows0))
-    for at0, _, tile in _dice_tiles(rows0, rows1, 0.0):
-        np.maximum.at(best, at0, tile.max(axis=1))
+    for tile0, tile1 in _tiles(one.counts, other.counts, 0.0):
+        shared = _no_bits(one, tile0, tile1)
+        for word, column in paired(one.words[tile0].T, other.columns[:, tile1]):
+            shared += np.bitwise_count(word[:, None] & column)
+        sims = _dice(shared, one.counts[tile0][:, None], other.counts[tile1])
+        at = one.order[tile0]
+        best[at] = np.maximum(best[at], sims.max(axis=1))
     return best
 
 
-def _dice_tiles(
-    rows0: np.ndarray, rows1: np.ndarray, threshold: float
-) -> Generator[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    """Compute the Dice coefficients between rows0 and rows1, one tile at a time.
-
-    Yield (row numbers in rows0, row numbers in rows1, matrix of similarities). Skip
-    each tile that has no pair which can reach ``threshold``.
-
-    The Dice coefficient of two rows is 2 × (bits set in both) / (bits set in one + bits
-    set in the other), and 0 if neither has a bit set.
-    """
-    words0, words1 = _words(rows0), _words(rows1)
-    counts0 = np.bitwise_count(words0).sum(axis=1)
-    counts1 = np.bitwise_count(words1).sum(axis=1)
-    # Sorted by their count of set bits, the rows of a tile have a narrow range of
-    # counts, so more tiles can be skipped.
-    # pragma: no mutate start, only the speed depends on these
-    order0 = np.argsort(counts0, kind="stable")
-    order1 = np.argsort(counts1, kind="stable")
-    sorted1 = counts1[order1]
-    width = words0.shape[1]
-    tile0 = max(1, min(_TILE_ROWS, _TILE_WORDS // max(1, width)))
-    tile1 = max(1, _TILE_WORDS // max(1, width * tile0))
+def _sorted_hashes(rows: np.ndarray) -> _Sorted:
+    """Sort a site's hashes by how many bits they set."""
+    words = _words(rows)
+    counts = np.bitwise_count(words).sum(axis=1, dtype=np.int64)
+    order = np.argsort(counts, kind="stable")
+    words = words[order]
+    # pragma: no mutate start, only the speed depends on where a comparison can stop
+    stops = (words.shape[1] // 4, words.shape[1] // 2)
     # pragma: no mutate end
-    for start0 in range(0, len(order0), tile0):
-        at0 = order0[start0 : start0 + tile0]
-        block0 = words0[at0]
-        low, high = _possible_counts(counts0[at0], threshold)
-        first = int(np.searchsorted(sorted1, low))
+    return _Sorted(
+        order=order,
+        counts=counts[order],
+        words=words,
+        columns=np.ascontiguousarray(words.T),
+        rest={
+            n: np.bitwise_count(words[:, n:]).sum(axis=1, dtype=np.int64) for n in stops
+        },
+    )
+
+
+def _tiles(
+    counts0: np.ndarray, counts1: np.ndarray, threshold: float
+) -> Generator[tuple[slice, slice]]:
+    """Yield the ranges of hashes that each tile compares.
+
+    ``counts0`` and ``counts1`` are how many bits each hash sets, sorted. So the hashes
+    of a tile set similar numbers of bits, and a tile is skipped if no pair in it can
+    reach ``threshold``.
+    """
+    for start0 in range(0, len(counts0), _TILE_ROWS):
+        tile0 = slice(start0, min(start0 + _TILE_ROWS, len(counts0)))
+        low, high = _possible_counts(counts0[tile0], threshold)
+        first = int(np.searchsorted(counts1, low))
         # pragma: no mutate start, the range is a bit wider than any count reached
-        last = int(np.searchsorted(sorted1, high, side="right"))
+        last = int(np.searchsorted(counts1, high, side="right"))
         # pragma: no mutate end
-        for start1 in range(first, last, tile1):
-            at1 = order1[start1 : min(start1 + tile1, last)]
-            both = np.bitwise_and(block0[:, None, :], words1[at1][None, :, :])
-            shared = np.bitwise_count(both).sum(axis=2)
-            total = counts0[at0][:, None] + counts1[at1][None, :]
-            sims = np.divide(
-                2 * shared,
-                total,
-                out=np.zeros(shared.shape),
-                where=total > 0,  # pragma: no mutate, 1 bit in all shares none
-            )
-            yield at0, at1, sims
+        for start1 in range(first, last, _TILE_COLUMNS):
+            yield tile0, slice(start1, min(start1 + _TILE_COLUMNS, last))
+
+
+def _candidates(
+    one: _Sorted, other: _Sorted, tile0: slice, tile1: slice, threshold: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Find the pairs in a tile that may reach ``threshold``, by their place in it.
+
+    Every pair that reaches it is found. After some of the words, a pair can share at
+    most the bits that it shares so far, and the fewer of the bits that each hash still
+    has. If few pairs can reach the threshold, the other words are not compared.
+    """
+    # Half a bit less than the pair needs, so that rounding never drops a pair.
+    needed = threshold * (one.counts[tile0][:, None] + other.counts[tile1]) - 0.5
+    shared = _no_bits(one, tile0, tile1)
+    block = one.words[tile0]
+    for n, column in enumerate(other.columns[:, tile1]):
+        shared += np.bitwise_count(block[:, n, None] & column)
+        if n + 1 in one.rest:
+            rest = np.minimum(one.rest[n + 1][tile0][:, None], other.rest[n + 1][tile1])
+            possible = 2 * (shared + rest) >= needed
+            # pragma: no mutate start, only the speed depends on when this stops
+            if np.count_nonzero(possible) <= _FEW_LEFT * possible.size:
+                return np.nonzero(possible)
+            # pragma: no mutate end
+    return np.nonzero(2 * shared.astype(np.int64) >= needed)
+
+
+def _no_bits(one: _Sorted, tile0: slice, tile1: slice) -> np.ndarray:
+    """Return a count of 0 for each pair in a tile, in a type that holds every count."""
+    bits = one.words.shape[1] * one.words.itemsize * 8
+    shape = tile0.stop - tile0.start, tile1.stop - tile1.start
+    return np.zeros(shape, np.min_scalar_type(bits))
+
+
+def _dice(shared: np.ndarray, counts0: np.ndarray, counts1: np.ndarray) -> np.ndarray:
+    """Return the Dice coefficient of each pair.
+
+    It is 2 × (bits set in both) / (bits set in one + bits set in the other), and 0 if
+    neither has a bit set.
+    """
+    total = counts0 + counts1
+    return np.divide(
+        2 * shared.astype(np.int64),
+        total,
+        out=np.zeros(shared.shape),
+        where=total > 0,  # pragma: no mutate, 1 bit in all shares none
+    )
 
 
 def _words(rows: np.ndarray) -> np.ndarray:
