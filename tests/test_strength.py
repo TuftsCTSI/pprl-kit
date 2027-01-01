@@ -193,7 +193,7 @@ class TestStrength:
             ({"false": {"estimate": 11, "low": 11, "high": 11}}, msg.LINK_MANY_FALSE),
             (
                 {"false": {"estimate": None, "low": None, "high": None}},
-                msg.LINK_MOSTLY_FALSE,
+                msg.LINK_FALSE_UNKNOWN,
             ),
             ({"weak": 60}, msg.LINK_MOSTLY_WEAK),
         ],
@@ -759,7 +759,7 @@ class TestChecklist:
         assert output.index("Finding:") < output.index("Rare combinations"), output
         assert "[IDEA]" not in output, output
 
-    def test_unchecked_and_mostly_false(
+    def test_unchecked_and_too_many_false(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """The checklist says plainly what link could not find.
@@ -786,7 +786,7 @@ class TestChecklist:
         quality["findings"] = []
         output = _checklist(quality, capsys)
         assert shows(msg.REPORT_SECRET_UNCHECKED, output), output
-        assert shows(msg.REPORT_MOSTLY_FALSE, output), output
+        assert shows(msg.REPORT_FALSE_UNKNOWN, output), output
         assert shows(msg.REPORT_PAIR, output), output
         assert shows(msg.REPORT_NO_FINDINGS, output), output
 

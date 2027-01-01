@@ -357,7 +357,7 @@ def findings(quality: Linkage) -> list[str]:
             )
         false = pair["false"]["estimate"]
         if false is None:
-            shown.append(msg.LINK_MOSTLY_FALSE(first=first, second=second))
+            shown.append(msg.LINK_FALSE_UNKNOWN(first=first, second=second))
         elif pair["linked_pairs"] and false > MANY_FALSE * pair["linked_pairs"]:
             shown.append(
                 msg.LINK_MANY_FALSE(
@@ -440,7 +440,7 @@ def _show_false(pair: SitePair) -> None:
     first, second = pair["sites"]
     false = pair["false"]
     if false["estimate"] is None:
-        note_user(msg.REPORT_MOSTLY_FALSE(first=first, second=second))
+        note_user(msg.REPORT_FALSE_UNKNOWN(first=first, second=second))
         return
     shown = msg.REPORT_FALSE if false["high"] is not None else msg.REPORT_FALSE_OPEN
     note_user(

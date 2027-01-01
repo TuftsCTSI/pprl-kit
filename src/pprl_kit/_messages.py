@@ -94,9 +94,9 @@ LINK_MANY_FALSE = Message(
     "{first} and {second}: roughly {share:.0%} of the linked pairs may be false, from "
     "the records with two or more candidates.",
 )
-LINK_MOSTLY_FALSE = Message(
-    "{first} and {second}: about half or more of the linked pairs may be false, from "
-    "the records with two or more candidates.",
+LINK_FALSE_UNKNOWN = Message(
+    "{first} and {second}: so many records have two or more candidates that the number "
+    "of false pairs cannot be estimated."
 )
 LINK_MOSTLY_WEAK = Message(
     "{first} and {second}: {share:.0%} of the linked pairs scored just above the "
@@ -820,13 +820,10 @@ REPORT_OVERVIEW = {
     "people": "Patients in the merged dataset",
     "tables": "Tables in the merged dataset",
 }
-# What the report says beside its tables.
-REPORT_NOTES = {
-    "no_conflicts": "No merged row had values that differed between sites.",
-}
+REPORT_NO_CONFLICTS = "No merged row had values that differed between sites."
 REPORT_SETTINGS = "How patients are linked."
 REPORT_SETTINGS_NOTE = (
-    "A solid outline indicates a field required for linkage. "
+    "A solid outline indicates a field required for hashing. "
     "A dashed line indicates that the field can be empty. "
     "If salting is used, only patients with the same salt can match."
 )
@@ -837,17 +834,14 @@ REPORT_LINK_LIMITS = Message(
     "pairs, or a secret that could not be confirmed."
 )
 REPORT_BEST_SCORES = "Best scores."
-REPORT_BEST_SCORES_NOTE = Message(
-    "Each sampled record's best score at each other site. "
-    "Line: threshold {threshold:.2f}. Band: {low:.2f} to {high:.2f}."
-)
+REPORT_BEST_SCORES_NOTE = "Each sampled record's best score at each other site."
 REPORT_NO_RECEIPT = Message("the receipt of {owner}.")
 REPORT_WHOLE_TABLE = "all"
 REPORT_TOTAL = "Total"
 REPORT_AT_SITES = Message("{count:site(s)}")
 REPORT_RULE = Message("Rule {n} for {table}: {rule}.")
 REPORT_SECRET = {"same": "yes", "other": "not confirmed", "unchecked": "not checked"}
-REPORT_MOSTLY_FALSE_PAIRS = "half or more"
+REPORT_FALSE_TOO_MANY = "too many to estimate"
 REPORT_RARE_COMBINATIONS = Message(
     "Combinations of sites shared by {limit} or fewer linked patients: "
     "{combinations}, holding {groups} patients."
@@ -2254,30 +2248,32 @@ REPORT_FALSE = Message(
 REPORT_FALSE_OPEN = Message(
     "False pairs, estimated: {first}-{second} {false:,} (95% range {low:,} or more)."
 )
-REPORT_MOSTLY_FALSE = Message(
-    "False pairs, estimated: {first}-{second}, half or more of the linked pairs."
-)
+REPORT_FALSE_UNKNOWN = Message("False pairs: {first}-{second}, too many to estimate.")
 REPORT_NO_FINDINGS = "Findings: none."
 REPORT_FINDING = Message("Finding: {text}")
 REPORT_RARE = Message(
     "Rare combinations of sites, each shared by {limit} or fewer groups: "
     "{combinations:,}, holding {groups:,} groups."
 )
+# The threshold, in both figures of the coordinator's final report.
+FIGURE_THRESHOLD = Message("threshold {threshold:g}")
 # The axes of the histogram in the coordinator's final report.
 HISTOGRAM_SCORE = "Best score"
+HISTOGRAM_NEAR = "near misses"
+HISTOGRAM_WEAK = "weak pairs"
 HISTOGRAM_RECORDS = Message("Records (≤{sample:,} per site, log scale)")
 # The words of the linkage diagram in the coordinator's final report.
 DIAGRAM_FIELDS = "fields"
-DIAGRAM_SHARES = "width = share"
+DIAGRAM_SHARES = "type, share"
 DIAGRAM_SALT_ALL = "salt: all"
 DIAGRAM_SALT_FIRST = Message("salt: first {length}")
 DIAGRAM_BITS = Message("{bits:,} bits")
 DIAGRAM_SET = Message("{share} set")
 DIAGRAM_FOLD = Message("fold {fold}, {share} set")
 DIAGRAM_SIMILARITY = "similarity"
-DIAGRAM_THRESHOLD = "threshold"
-DIAGRAM_DIFFERENT = "different patients"
-DIAGRAM_SAME = "same"
+DIAGRAM_COMPARED = "of two hashes"
+DIAGRAM_BELOW = "not linked"
+DIAGRAM_ABOVE = "can be linked"
 # The text histogram that link writes to the log after the linkage summary.
 HISTOGRAM_TEXT_TITLE = (
     "Best scores, every site, by the lowest score in each row (log scale):"

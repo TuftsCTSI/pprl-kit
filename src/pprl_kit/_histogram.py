@@ -13,19 +13,16 @@ from typing import TYPE_CHECKING
 from . import _messages as msg
 from . import _quality
 from ._shared import paired
+from ._svg import LINE, WIDTH, document, rect, text, threshold_mark
 
 if TYPE_CHECKING:
     from ._facts import Linkage
 
-# In pixels. The margins are around the axes.
-WIDTH, HEIGHT = 720, 300
-LEFT, RIGHT, TOP, BOTTOM = 64, 20, 12, 48
-BAR_COLOR, BAND_COLOR, THRESHOLD_COLOR, INK = (
-    "#2b5a9e",
-    "#f0b46a",
-    "#8a4b00",
-    "#1d1d1f",
-)
+# In the view box's units. The margins are around the axes.
+HEIGHT = 338
+LEFT, RIGHT, TOP, BOTTOM = 72, 40, 50, 48
+BAR_COLOR, BAND_COLOR = "#999", "#f0b46a"
+BAND_WORDS = 24  # The least space from the threshold to the middle of a band's name
 
 # The bottom of the log scale. It is below 1, so that a bin with one record has a bar.
 FLOOR = 0.5
@@ -143,72 +140,58 @@ def histogram_svg(quality: Linkage) -> str:
         share = (math.log10(count) - math.log10(FLOOR)) / (decades - math.log10(FLOOR))
         return top + height * (1 - share)
 
-    def label(text_x: float, text_y: float, text: str, extra: str = "") -> str:
-        return (
-            f'<text x="{text_x:.1f}" y="{text_y:.1f}" fill="{INK}"{extra}>{text}</text>'
-        )
-
     bottom = top + height
+    band = x(band_low), x(band_high)
     parts = [
-        (
-            f'<rect x="{x(band_low):.1f}" y="{top}" '
-            f'width="{x(band_high) - x(band_low):.1f}" height="{height}" '
-            f'fill="{BAND_COLOR}" fill-opacity="0.3"/>'
-        ),
+        rect(
+            band[0],
+            top,
+            band[1] - band[0],
+            height,
+            BAND_COLOR,
+            extra=' fill-opacity="0.3"',
+        )
     ]
     for i, count in enumerate(counts):
         edge = i * _quality.BIN
-        if edge < low - _quality.BIN / 2:
-            continue
-        wide = x(edge + _quality.BIN) - x(edge) - 1
-        bar = f'x="{x(edge) + 0.5:.1f}" width="{wide:.1f}"'
-        if count:
+        if count and edge >= low - _quality.BIN / 2:
+            wide = x(edge + _quality.BIN) - x(edge) - 1
             parts.append(
-                f'<rect {bar} y="{y(count):.1f}" height="{bottom - y(count):.1f}" '
-                f'fill="{BAR_COLOR}"/>'
+                rect(x(edge) + 0.5, y(count), wide, bottom - y(count), BAR_COLOR)
             )
+    mark = x(threshold)
     parts += [
+        threshold_mark(threshold, mark, top - 32, bottom),
+        *_band_name(msg.HISTOGRAM_NEAR, mark, band[0] - mark),
+        *_band_name(msg.HISTOGRAM_WEAK, mark, band[1] - mark),
         (
-            f'<line x1="{x(threshold):.1f}" y1="{top}" x2="{x(threshold):.1f}" '
-            f'y2="{bottom}" stroke="{THRESHOLD_COLOR}" stroke-width="1.5"/>'
+            f'<path d="M{left},{top}V{bottom}H{left + width}" fill="none" '
+            f'stroke="{LINE}"/>'
         ),
+        text(left + width / 2, bottom + 36, msg.HISTOGRAM_SCORE),
         (
-            f'<path d="M{left},{top} V{bottom} H{left + width}" fill="none" '
-            f'stroke="{INK}"/>'
-        ),
-        label(
-            left + width / 2,
-            bottom + 38,
-            msg.HISTOGRAM_SCORE,
-            ' text-anchor="middle"',
-        ),
-        (
-            f'<text transform="translate(16,{top + height / 2:.1f}) rotate(-90)" '
-            f'text-anchor="middle" fill="{INK}">'
-            f"{msg.HISTOGRAM_RECORDS(sample=_quality.SAMPLE)}</text>"
+            f'<g transform="translate(14,{top + height / 2:.1f}) rotate(-90)">'
+            f"{text(0, 0, msg.HISTOGRAM_RECORDS(sample=_quality.SAMPLE))}</g>"
         ),
     ]
-    for tick in _ticks(low):
-        parts.append(
-            label(x(tick), bottom + 18, f"{tick:.2f}", ' text-anchor="middle"')
-        )
-    for decade in range(decades + 1):
-        parts.append(
-            label(left - 6, y(10**decade) + 4, f"{10**decade:,}", ' text-anchor="end"')
-        )
-    return "\n".join(
-        [
-            (
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" '
-                f'height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" '
-                'font-family="system-ui, sans-serif" font-size="11">'
-            ),
-            f'<rect width="{WIDTH}" height="{HEIGHT}" fill="white"/>',
-            *parts,
-            "</svg>",
-            "",
-        ]
-    )
+    parts += [text(x(tick), bottom + 14, f"{tick:.2f}") for tick in _ticks(low)]
+    parts += [
+        text(left - 6, y(10**decade), f"{10**decade:,}", anchor="end")
+        for decade in range(decades + 1)
+    ]
+    return document(HEIGHT, parts)
+
+
+def _band_name(name: str, mark: float, width: float) -> list[str]:
+    """Write a band's name above it, a word on each line.
+
+    The band goes from the threshold at ``mark`` to ``width`` right of it, or left of it
+    if ``width`` is negative. A band with no width has no name.
+    """
+    if not width:
+        return []
+    x = mark + math.copysign(max(abs(width) / 2, BAND_WORDS), width)
+    return [text(x, TOP - 22 + 12 * n, word) for n, word in enumerate(name.split())]
 
 
 def _lowest(band_low: float, counts: list[int]) -> float:
