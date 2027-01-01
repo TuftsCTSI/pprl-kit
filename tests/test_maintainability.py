@@ -21,7 +21,7 @@ from pprl_kit._platforms import PLATFORMS
 from pprl_kit._shipped import shipped
 from tests import import_layers, message_catalog, pins
 from tests import test_reliability as reliability
-from tests.commands import DESTROY_YES, for_running_release, run_text
+from tests.commands import DESTROY_YES, run_text
 from tests.helpers.output import assert_text_matches
 from tests.helpers.paths import SOURCE_ROOT, TEST_DIR, python_files
 from tests.helpers.workspaces import RECEIPT_GLOB, invitations_workspace, run_in
@@ -746,8 +746,7 @@ class TestMaintainability:
         """
         root = tmp_path / "walkthrough"  # The walkthrough's build/walkthrough folder
         root.mkdir()
-        walkthrough = read_text(SOURCE_ROOT / "docs" / "walkthrough.md")
-        lines = for_running_release(walkthrough).splitlines()
+        lines = read_text(SOURCE_ROOT / "docs" / "walkthrough.md").splitlines()
         where, to_create, block = None, None, None
         n_run = {TRANSFER: 0, "tool": 0, "pprl": 0}
         for line in lines:

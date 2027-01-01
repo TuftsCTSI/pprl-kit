@@ -38,7 +38,6 @@ from pprl_kit._shared import (
     Member,
     Role,
 )
-from tests.commands import for_running_release
 from tests.helpers.bundles import (
     open_test_bundle,
     owner_role,
@@ -728,7 +727,7 @@ class TestProjectCommands:
 
     def test_example_project(self, tmp_path: Path) -> None:
         """Pprl invite and pprl bundles accept the example project.yml."""
-        example = for_running_release(read_text(EXAMPLES / "project.yml"))
+        example = read_text(EXAMPLES / "project.yml")
         rc, output = _invite(tmp_path / "invited", example)
         assert rc == 0, output
         write_text(tmp_path / "project.yml", example)

@@ -6,7 +6,7 @@ import yaml
 
 from pprl_kit._io import write_text
 from pprl_kit._pprl_file import file_name
-from pprl_kit._shared import RELEASE, running_build
+from pprl_kit._shared import running_build
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -107,7 +107,6 @@ def project_sites(settings: dict) -> list[str]:
 # The test project's project.yml.
 PROJECT_SETTINGS = {
     "name": "Test project",
-    "pprl_version": RELEASE,
     "output": "merged_dataset",
     **with_sites(SITES),
     "waive_role_separation": False,

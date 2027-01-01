@@ -54,7 +54,6 @@ if TYPE_CHECKING:
 # The settings of every project, then those of a merged dataset project alone.
 COMMON_KEYS = (
     "name",
-    "pprl_version",
     "output",
     "sites",
     "people",
@@ -115,16 +114,6 @@ def _check_participants(ctx: ValidationContext, project: dict) -> list[Person] |
     # A missing waiver is already reported, with the other missing settings.
     waive = project.get("waive_role_separation", False)
     return check_people(ctx, project["people"], waive, output, sites)
-
-
-def _check_pprl_version(ctx: ValidationContext, version: object) -> None:
-    """Check that `pprl_version` is the release that is running."""
-    if version == RELEASE:
-        return
-    ctx.fail(
-        Label.PPRL_VERSION,
-        msg.PPRL_VERSION_INVALID(value=_wording.shown(version), release=RELEASE),
-    )
 
 
 def site_tables(tables: dict) -> dict:
@@ -287,8 +276,6 @@ def check_project(ctx: ValidationContext, project: dict) -> list[Person] | None:
     project = _check_form(ctx, project)
     if "name" in project:
         _check_name(ctx, project["name"])
-    if "pprl_version" in project:
-        _check_pprl_version(ctx, project["pprl_version"])
     people = _check_participants(ctx, project)
     fields = project.get("fields")
     id_column = None
