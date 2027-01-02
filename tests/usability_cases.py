@@ -22,7 +22,7 @@ from pprl_kit._merge_checks import (
     MOST_PREFER,
     MOST_TABLES,
 )
-from pprl_kit._merge_rules import LARGEST_NUMBER, MOST_SCALE
+from pprl_kit._merge_rules import LARGEST_NUMBER, MOST_PREFERRED, MOST_SCALE
 from pprl_kit._people import LONGEST_EMAIL, LONGEST_NAME, MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON
 from pprl_kit._rules import MOST_KEEP, MOST_ONE_OF
@@ -309,12 +309,15 @@ def _many_strategies(count: int) -> dict:
 def _listing(setting: str, values: list[str]) -> dict:
     """Make case arguments: a table whose ``setting`` lists ``values``.
 
-    The setting is `one_of`, `scale` or `partitions`.
+    The setting is `one_of`, `scale`, `not_one_of` or `partitions`.
     """
     if setting == "one_of":
         return {"tables": _scores_rules(keep=[{"one_of": {"score": values}}])}
     if setting == "scale":
         ranking = {"top_ordinal": {"column": "score", "scale": values}}
+        return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
+    if setting == "not_one_of":
+        ranking = {"not_one_of": {"score": values}}
         return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
     rules = {"columns": {"score": {"prefer": []}}}
     return {
@@ -334,6 +337,7 @@ def _listing(setting: str, values: list[str]) -> dict:
 LISTINGS = {
     "one_of": ("Rule 1 of the table scores's `keep`", MOST_ONE_OF),
     "scale": ("`scale` in the rule for score", MOST_SCALE),
+    "not_one_of": ("not_one_of in the rule for score", MOST_PREFERRED),
     "partitions": ("`partitions` of the table scores", MOST_PARTITIONS),
 }
 
@@ -401,7 +405,7 @@ LIST_LIMIT_CASES = [
                 config=_listing(setting, ["x" * (LONGEST_VALUE + 1)]),
             ),
             # Only one_of may list an empty value, to keep rows without one. No row has
-            # an empty partition, and an empty value ranks lowest in any scale.
+            # an empty partition, and an empty value already ranks last.
             Case(
                 "invite",
                 f"listed an empty value in `{setting}`",
@@ -2402,8 +2406,8 @@ MERGE = [
     Case(
         "merge",
         "asked for a strategy that does not exist",
-        (msg.STRATEGY_UNKNOWN, "lowest"),
-        bundle=scores_config({"prefer": [{"lowest": "score"}]}),
+        (msg.STRATEGY_UNKNOWN, "newest"),
+        bundle=scores_config({"prefer": [{"newest": "score"}]}),
     ),
     Case(
         "merge",

@@ -1577,6 +1577,40 @@ class TestSelection:
         assert not shows(msg.SELECT_KEY_REPEATED, output), output
         assert self._written(tmp_path) == [], "Nothing is written"
 
+    def test_skipped_values(self, tmp_path: Path) -> None:
+        """Hash accepts a value that every comparison of it skips, and no other word."""
+        make_workspace(tmp_path)
+
+        def rules(**values: list[str]) -> dict:
+            columns = {
+                column: {
+                    "prefer": [
+                        {"not_one_of": {"score": listed}},
+                        {"highest": "score"},
+                    ]
+                }
+                for column, listed in values.items()
+            }
+            return {
+                "scores": {"primary_key": ["person_id"], "keep": [], "columns": columns}
+            }
+
+        both = rules(score=["Unknown", "Refused"], grade=["Unknown"])
+        write_bundle(tmp_path, tables=site_tables(both))
+        write_text(
+            tmp_path / "patients.csv",
+            "person_id,name,city,state,zip,dob\n1,Pat,Boston,MA,02101,1990-01-01\n",
+        )
+        scores = tmp_path / "tables" / "scores.csv"
+        write_text(scores, "person_id,score,grade\n1,Unknown,a\n")
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 0, output
+        self._unwritten(tmp_path)
+        write_text(scores, "person_id,score,grade\n1,Refused,a\n", replace=True)
+        rc, output = run_in(tmp_path, ["hash"])
+        assert rc == 1, output
+        assert ", or one of Unknown: row 2 (" in output, output
+
     def test_ids_compared_as_written(self, tmp_path: Path) -> None:
         """A site's ids are compared exactly as they are written, and never repaired.
 

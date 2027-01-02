@@ -8,7 +8,8 @@ A site's bundle has an entry for each table:
               {"one_of": {"year": ["2023", "2024", "2025"]}}],
      "partitions": {},
      "compared": [{"partition": None,
-                   "compare": {"latest": "year"}}]}
+                   "compare": {"latest": "year"},
+                   "skip": []}]}
 
 ``keep`` lists the rules that a row must meet. They are applied in order, so that
 pprl hash can report how many rows each rule left out. The kinds of rule are:
@@ -22,7 +23,7 @@ pprl hash can report how many rows each rule left out. The kinds of rule are:
 ``partitions`` and ``compared`` say what merge will compare, so that pprl hash can
 refuse a value that merge cannot use. ``partitions`` maps the column that splits
 the table, if any, to its values. ``compared`` lists each comparison, with the
-partition that it applies to, or None for every row.
+partition that it applies to, or None for every row, and the values that it skips.
 
 Every rule can be applied to a subset of the patients at a time, with those
 patients' rows from each table, because ``found_in`` always matches on the id.
@@ -36,7 +37,13 @@ import pandas as pd
 
 from . import _messages as msg
 from . import _wording
-from ._merge_rules import has_value, ranking_problem, scale_of, strategy_of
+from ._merge_rules import (
+    Comparison,
+    has_value,
+    ranking_problem,
+    scale_of,
+    strategy_of,
+)
 from ._messages import Label
 from ._settings import value_texts, values_problem
 from ._shared import is_column_name, repeated
@@ -373,7 +380,9 @@ def _comparisons_well_formed(settings: dict) -> bool:
     scopes = next(iter(partitions.values()), [None])
     return all(
         isinstance(item, dict)
-        and set(item) == {"partition", "compare"}
+        and set(item) == {"partition", "compare", "skip"}
+        and isinstance(item["skip"], list)
+        and all(isinstance(value, str) for value in item["skip"])
         and item["partition"] in scopes
         and ranking_problem("", 1, item["compare"], settings["columns"]) is None
         and strategy_of(item["compare"])[0].unreadable is not None
@@ -606,14 +615,14 @@ def _values_listed(column: str, values: list[str]) -> Requirement:
 
 def _comparable(item: dict, partitions: dict) -> Requirement:
     """Require values that merge can compare, for an item of ``compared``."""
-    strategy, compare = strategy_of(item["compare"])
-    column, partition, where = compare["column"], item["partition"], ""
+    comparison = _comparison(item)
+    column, partition, where = comparison.column, item["partition"], ""
     if partition is not None:
         (partition_by,) = partitions
         where = msg.SELECT_WHERE(column=partition_by, value=partition)
 
     def bad(rows: pd.DataFrame) -> pd.Series:
-        found = strategy.bad(rows[column], compare)
+        found = comparison.bad(rows[column])
         return found if partition is None else found & (rows[partition_by] == partition)
 
     def problem(name: str, rows: Some) -> str:
@@ -624,12 +633,33 @@ def _comparable(item: dict, partitions: dict) -> Requirement:
             "where": where,
             "rows": rows,
         }
-        if strategy.needs is not None:
-            return msg.SELECT_VALUES_BAD(needs=strategy.needs, **values)
-        scale = _wording.listed_some(scale_of(compare))
-        return msg.SELECT_VALUES_NOT_LISTED(values=scale, **values)
+        if comparison.strategy.needs is not None:
+            needs = _needs(comparison, _wording.listed_some)
+            return msg.SELECT_VALUES_BAD(needs=needs, **values)
+        listed = _wording.listed_some(_listed_values(comparison))
+        return msg.SELECT_VALUES_NOT_LISTED(values=listed, **values)
 
-    return Requirement(column, bad, problem, listed=strategy.needs is None)
+    return Requirement(column, bad, problem, listed=comparison.strategy.needs is None)
+
+
+def _comparison(item: dict) -> Comparison:
+    """Return the comparison that an item of ``compared`` describes."""
+    return Comparison(*strategy_of(item["compare"]), tuple(item["skip"]))
+
+
+def _listed_values(comparison: Comparison) -> list[str]:
+    """List the values that a comparison on a scale accepts."""
+    return list(dict.fromkeys([*scale_of(comparison.settings), *comparison.skip]))
+
+
+def _needs(comparison: Comparison, listed: Callable[[list[str]], str]) -> str:
+    """Describe the values that a comparison accepts. ``listed`` joins some values."""
+    needs = comparison.strategy.needs
+    if needs is None:
+        return msg.NEEDS_ONE_OF(values=listed(_listed_values(comparison)))
+    if comparison.skip:
+        return msg.NEEDS_OR_ONE_OF(needs=needs, values=listed(list(comparison.skip)))
+    return needs
 
 
 def repeats_key(settings: dict, rows: pd.DataFrame) -> pd.Series:
@@ -682,7 +712,7 @@ def rendered_requirements(
     >>> rendered_requirements({
     ...     "partitions": {"kind": ["a", "b"]},
     ...     "compared": [{"partition": "a",
-    ...                   "compare": {"highest": "score"}}],
+    ...                   "compare": {"highest": "score"}, "skip": []}],
     ... }, repr, " or ".join)
     ["'kind' must be one of 'a' or 'b'", "'score' must be a number from \
 -10,000,000,000,000 to 10,000,000,000,000 where 'kind' is 'a'"]
@@ -692,13 +722,9 @@ def rendered_requirements(
         needs = msg.NEEDS_ONE_OF(values=listed(code(value) for value in values))
         described.append(msg.VALUES_NEEDED(column=code(column), needs=needs))
     for item in settings["compared"]:
-        strategy, compare = strategy_of(item["compare"])
-        needs = strategy.needs
-        if needs is None:
-            needs = msg.NEEDS_ONE_OF(
-                values=listed(code(value) for value in scale_of(compare))
-            )
-        column = code(compare["column"])
+        comparison = _comparison(item)
+        needs = _needs(comparison, lambda values: listed(code(v) for v in values))
+        column = code(comparison.column)
         if item["partition"] is None:
             described.append(msg.VALUES_NEEDED(column=column, needs=needs))
         else:

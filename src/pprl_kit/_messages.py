@@ -1068,6 +1068,7 @@ PLACE_PARTITION = Message(
 PLACE_COLUMN = Message("The rule for {column}")
 PLACE_PARTITIONS = Message("`partitions` of the table {table}")
 PLACE_SCALE = Message("`scale` in the rule for {column}")
+PLACE_STRATEGY = Message("{strategy} in the rule for {column}")
 PLACE_RULE = Message("Rule {n} of the table {table}'s `keep`")
 # What is wrong with a list of values or columns, for VALUES_INVALID and
 # RULE_INVALID.
@@ -1689,6 +1690,7 @@ RULE_NEEDS = {
 VALUES_NEEDED = Message("{column} must be {needs}")
 VALUES_NEEDED_WHERE = Message("{column} must be {needs} where {split} is {partition}")
 NEEDS_ONE_OF = Message("one of {values}")
+NEEDS_OR_ONE_OF = Message("{needs}, or one of {values}")
 # What a rule left out, for SELECT_RULE_REPORT.
 RULE_DESCRIPTIONS = {
     "not_empty": Message("{column} is empty"),
@@ -1908,6 +1910,11 @@ STRATEGY_SETTINGS = Message(
     "Add any that are missing, and remove any others.",
     kind=SETTINGS,
 )
+STRATEGY_VALUES = Message(
+    "{strategy} in the rule for {column} should give one column, and a list of values.",
+    "Write it like `{strategy}: {{kind: [a, b]}}`.",
+    kind=SETTINGS,
+)
 STRATEGY_COLUMN_NOT_IN_DATA = Message(
     "{strategy} in the rule for {column} compares {compared}, which the data "
     "does not have.",
@@ -1928,9 +1935,10 @@ SAME_ROW_NO_PREFER = Message(
 NEEDS_NUMBER = Message("a number from -{most} to {most}")
 NEEDS_DATE = "a date written yyyy-mm-dd"
 VALUES_NOT_NUMBERS = Message(
-    "highest needs each value to be {needs}, but {column} has {count:value(s)} "
+    "{strategy} needs each value to be {needs}, but {column} has {count:value(s)} "
     "that it can't compare, in {where}.",
-    "Correct those values, or use another strategy.",
+    "Correct those values, use another strategy, or list them in a `not_one_of` "
+    "before this one.",
     kind=SETTINGS,
 )
 VALUES_NOT_DATES = Message(
