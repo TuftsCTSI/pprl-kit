@@ -203,6 +203,11 @@ def on_scale(column: str, scale: list[str]) -> dict:
     return {"prefer": [{"top_ordinal": {"column": column, "scale": scale}}]}
 
 
+def not_one_of(column: str, *values: object) -> dict:
+    """Make a ``prefer`` item that ranks ``values`` of ``column`` last."""
+    return {"not_one_of": {column: list(values)}}
+
+
 def by_person(columns: dict, *key: str) -> dict:
     """Make a table's rules, with each column's rule.
 
@@ -521,6 +526,95 @@ class TestPrefer:
         winner = self._merge_status(tmp_path, rows, value_then_latest)
         assert winner == ("1", "2024-03-01")
 
+    NOT_LISTED = not_one_of("status", "Unknown", 999)
+
+    @pytest.mark.parametrize(
+        ("prefer", "rows", "expected"),
+        [
+            ([NOT_LISTED], [("a", "Unknown", ""), ("b", "Asian", "")], "Asian"),
+            ([NOT_LISTED], [("a", "", ""), ("b", "Unknown", "")], "Unknown"),
+            ([NOT_LISTED], [("a", "999", ""), ("b", "Unknown", "")], "999"),
+            ([NOT_LISTED], [("a", "unknown", ""), ("b", "Asian", "")], "unknown"),
+            (
+                [NOT_LISTED, {"latest": "date"}],
+                [
+                    ("a", "White", "2024-01-01"),
+                    ("b", "Asian", "2024-02-01"),
+                    ("c", "Unknown", "2024-03-01"),
+                ],
+                "Asian",
+            ),
+            (
+                [NOT_LISTED, {"highest": "status"}, {"latest": "date"}],
+                [("a", "Unknown", "2024-01-01"), ("b", "999", "2024-02-01")],
+                "999",
+            ),
+            (
+                [NOT_LISTED, {"highest": "status"}],
+                [("a", "999", ""), ("b", "5", ""), ("c", "7", "")],
+                "7",
+            ),
+            (
+                [NOT_LISTED, {"earliest": "status"}],
+                [
+                    ("a", "Unknown", ""),
+                    ("b", "2024-02-01", ""),
+                    ("c", "2024-01-01", ""),
+                ],
+                "2024-01-01",
+            ),
+            (
+                [NOT_LISTED, on_scale("status", ["low", "high"])["prefer"][0]],
+                [("a", "Unknown", ""), ("b", "low", ""), ("c", "high", "")],
+                "high",
+            ),
+            (
+                [NOT_LISTED, not_one_of("status", "Refused"), {"highest": "status"}],
+                [("a", "Unknown", ""), ("b", "Refused", ""), ("c", "1", "")],
+                "1",
+            ),
+            (
+                [{"one_of": {"status": ["5", 7]}}, {"latest": "date"}],
+                [
+                    ("a", "9", "2024-03-01"),
+                    ("b", "5", "2024-01-01"),
+                    ("c", "7", "2024-02-01"),
+                ],
+                "7",
+            ),
+            (
+                [{"one_of": {"status": ["5"]}}, {"highest": "status"}],
+                [("a", "", ""), ("b", "8", ""), ("c", "9", "")],
+                "9",
+            ),
+            (
+                [{"lowest": "status"}],
+                [("a", "", ""), ("b", "10", ""), ("c", "-9.5", "")],
+                "-9.5",
+            ),
+        ],
+        ids=[
+            "a value that is not listed wins",
+            "a listed value beats an empty one",
+            "two listed values tie",
+            "values match as written",
+            "values that are not listed tie",
+            "listed values tie in a later strategy",
+            "highest skips a listed number",
+            "earliest skips a listed word",
+            "a scale need not have a listed value",
+            "two lists add up",
+            "one_of ranks its values equally",
+            "one_of with no listed value",
+            "lowest",
+        ],
+    )
+    def test_listed_values_and_lowest(
+        self, tmp_path: Path, prefer: list, rows: list, expected: str
+    ) -> None:
+        """One_of ranks its values first, not_one_of last, and lowest the smallest."""
+        assert self._merge_status(tmp_path, rows, prefer)[0] == expected
+
 
 class TestSameRowAs:
     """Columns with same_row_as take their values from the row that another chose."""
@@ -775,6 +869,27 @@ class TestValidationErrors:
             (
                 [{"top_ordinal": {"column": "status", "scale": []}}],
                 msg.SCALE_MISSING,
+            ),
+            ([{"not_one_of": {"status": []}}], msg.STRATEGY_VALUES),
+            ([{"one_of": "status"}], msg.STRATEGY_VALUES),
+            ([{"one_of": {"status": "Low"}}], msg.STRATEGY_VALUES),
+            ([{"one_of": {"status": ["Low"], "x": ["y"]}}], msg.STRATEGY_VALUES),
+            ([{"one_of": {"x": ["Low"]}}], msg.STRATEGY_COLUMN_NOT_IN_DATA),
+            (  # Strategies after one_of still compare every value
+                [{"one_of": {"status": ["Low"]}}, {"highest": "status"}],
+                msg.VALUES_NOT_NUMBERS,
+            ),
+            (  # Only the strategies after not_one_of skip its values
+                [{"highest": "status"}, not_one_of("status", "Low")],
+                msg.VALUES_NOT_NUMBERS,
+            ),
+            (  # Every value is skipped only as it is written
+                [not_one_of("status", "low"), {"highest": "status"}],
+                msg.VALUES_NOT_NUMBERS,
+            ),
+            (  # Only for the column that not_one_of names
+                [not_one_of("person_id", "Low"), {"lowest": "status"}],
+                msg.VALUES_NOT_NUMBERS,
             ),
             ([on_scale("status", ["Low", "Low"])["prefer"][0]], msg.VALUES_INVALID),
             (["first_site"], msg.STRATEGY_UNKNOWN),
@@ -1152,7 +1267,7 @@ class TestPeopleAcrossTables:
         case = self._case(tmp_path)
         tables = {
             "person": by_person({"score": ranked("highest", "score")}),
-            "visits": by_person({"visit": ranked("lowest", "visit")}),
+            "visits": by_person({"visit": ranked("newest", "visit")}),
         }
         assert case.run(tables) == 1
         assert not (tmp_path / "output").exists()

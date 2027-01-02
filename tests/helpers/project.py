@@ -64,7 +64,7 @@ SITE_TABLES = {
         "primary_key": ["person_id"],
         "keep": [],
         "partitions": {},
-        "compared": [{"partition": None, "compare": {"highest": "score"}}],
+        "compared": [{"partition": None, "compare": {"highest": "score"}, "skip": []}],
     }
 }
 

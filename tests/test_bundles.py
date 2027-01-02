@@ -785,6 +785,12 @@ tables:
     keep: []
     columns: {score: {prefer: [{top_ordinal: {column: score, scale: [VALUES]}}]}}
 """,
+        "not_one_of": """
+    keep: []
+    columns:
+      score:
+        prefer: [{not_one_of: {score: [VALUES]}}, {highest: score}]
+""",
         "partitions": """
     keep: []
     partition_by: kind
@@ -823,8 +829,13 @@ tables:
             assert site["keep"] == [{"one_of": {"kind": expected}}]
         elif setting == "scale":
             item = {"top_ordinal": {"column": "score", "scale": expected}}
-            assert site["compared"] == [{"partition": None, "compare": item}]
+            expected_item = {"partition": None, "compare": item, "skip": []}
+            assert site["compared"] == [expected_item]
             assert merge["columns"] == {"score": {"prefer": [item]}}
+        elif setting == "not_one_of":
+            item = {"not_one_of": {"score": expected}}
+            assert [item["skip"] for item in site["compared"]] == [expected]
+            assert merge["columns"]["score"]["prefer"][0] == item
         else:
             assert site["partitions"] == {"kind": expected}
             assert list(merge["partitions"]) == expected

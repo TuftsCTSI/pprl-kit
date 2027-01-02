@@ -656,6 +656,7 @@ class TestSecurity:
         scale = {"column": "score", "scale": ["low", "high"]}
         for strategy, compared in (
             ({"highest": "score"}, "score"),
+            ({"lowest": "score"}, "score"),
             ({"latest": "date"}, "date"),
             ({"earliest": "date"}, "date"),
             ({"top_ordinal": scale}, "score"),

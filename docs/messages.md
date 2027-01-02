@@ -238,6 +238,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The rule for {column} |  |
 | `partitions` of the table {table} |  |
 | `scale` in the rule for {column} |  |
+| {strategy} in the rule for {column} |  |
 | Rule {n} of the table {table}'s `keep` |  |
 | {place} {problem}. | Send {log} to the coordinator by encrypted email. (For the coordinator: List each value once. Put a value in quotes to use it exactly as written, such as `"1.50"`. A whole number or a date is the same with or without quotes.) |
 | {place} lists an empty value, "". | Send {log} to the coordinator by encrypted email. (For the coordinator: Remove it. Only `one_of` may list an empty value, to keep rows where the column is empty.) |
@@ -373,6 +374,7 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | {column} must be {needs} |  |
 | {column} must be {needs} where {split} is {partition} |  |
 | one of {values} |  |
+| {needs}, or one of {values} |  |
 
 ## Packing a site's tables
 
@@ -418,11 +420,12 @@ Every message a user can see is defined in src/pprl_kit/_messages.py; this page 
 | The rule for {column} uses the strategy {strategy}, which pprl does not have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Use one of: {strategies}.) |
 | {strategy} in the rule for {column} should give the name of the column that it compares. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `{strategy}: {column}`.) |
 | {strategy} in the rule for {column} needs exactly these settings: {settings}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add any that are missing, and remove any others.) |
+| {strategy} in the rule for {column} should give one column, and a list of values. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `{strategy}: {{kind: [a, b]}}`.) |
 | {strategy} in the rule for {column} compares {compared}, which the data does not have. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column of the table.) |
 | {column} takes its value from the same row as {target}, which has no rule. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column that has `prefer`.) |
 | {column} takes its value from the same row as {target}, which has no `prefer`. | Send {log} to the coordinator by encrypted email. (For the coordinator: Name a column that has `prefer`.) |
 | a number from -{most} to {most} |  |
-| highest needs each value to be {needs}, but {column} has {count:value(s)} that it can't compare, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct those values, or use another strategy.) |
+| {strategy} needs each value to be {needs}, but {column} has {count:value(s)} that it can't compare, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Correct those values, use another strategy, or list them in a `not_one_of` before this one.) |
 | {strategy} needs dates, but {column} has {count:value(s)} other than dates written yyyy-mm-dd, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write each date as yyyy-mm-dd, without a time, in the site files.) |
 | top_ordinal in the rule for {column} needs `scale`: a list of its values, lowest first. | Send {log} to the coordinator by encrypted email. (For the coordinator: Write it like `scale: [low, medium, high]`.) |
 | {column} has {count:value(s)} not on the `scale` of top_ordinal, in {where}. | Send {log} to the coordinator by encrypted email. (For the coordinator: Add every value the data uses to `scale`, or correct the data.) |

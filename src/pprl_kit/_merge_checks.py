@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING, Any, cast
 from . import _messages as msg
 from . import _wording
 from ._merge_rules import (
-    Strategy,
+    Comparison,
     column_rules,
+    comparisons_of,
     has_value,
     ranking_problem,
     scale_of,
-    strategy_of,
     table_columns,
     table_partitions,
 )
@@ -29,6 +29,7 @@ from ._shared import (
     SITE_COLUMN,
     is_column_name,
     is_own_column,
+    paired,
     repeated,
 )
 
@@ -120,11 +121,9 @@ class TableFacts:
         self.rows = self.empty = 0
         self.values = set()
         self.bad = {}
-        for scope, strategy, settings in _comparisons(
-            config, self.columns, partition_by
-        ):
-            key = _compared(scope, strategy, settings)
-            self.bad.setdefault(key, _Uncompared(strategy, settings))
+        for scope, comparison in _comparisons(config, self.columns, partition_by):
+            key = _compared(scope, comparison)
+            self.bad.setdefault(key, _Uncompared(comparison))
 
     def add(self, chunk: pd.DataFrame) -> None:
         """Add a chunk of rows, with SITE_COLUMN."""
@@ -139,10 +138,10 @@ class TableFacts:
             rows = parts.get(scope)
             if rows is None:  # No row of the chunk is in this partition.
                 continue
-            compared = found.settings["column"]
+            compared = found.comparison.column
             if compared not in rows.columns:
                 continue
-            bad = found.strategy.bad(rows[compared], found.settings)
+            bad = found.comparison.bad(rows[compared])
             found.count += int(bad.sum())
             _note_sites(found.sites, rows.loc[bad, SITE_COLUMN])
 
@@ -168,8 +167,7 @@ def _note_sites(sites: list[str], found: pd.Series) -> None:
 class _Uncompared:
     """How many values one comparison cannot compare, and their sites."""
 
-    strategy: Strategy
-    settings: dict
+    comparison: Comparison
     count: int = 0
     sites: list = field(default_factory=list)
 
@@ -184,27 +182,27 @@ class _PartFacts:
     def __init__(self, facts: TableFacts, scope: str | None) -> None:
         self.facts, self.scope, self.columns = facts, scope, facts.columns
 
-    def bad(self, strategy: Strategy, settings: dict) -> tuple[int, list[str]]:
-        """Count the values ``strategy`` cannot compare, and list their sites."""
-        found = self.facts.bad[_compared(self.scope, strategy, settings)]
+    def bad(self, comparison: Comparison) -> tuple[int, list[str]]:
+        """Count the values ``comparison`` cannot compare, and list their sites."""
+        found = self.facts.bad[_compared(self.scope, comparison)]
         return found.count, found.sites
 
 
-def _compared(scope: str | None, strategy: Strategy, settings: dict) -> tuple:
+def _compared(scope: str | None, comparison: Comparison) -> tuple:
     """Return the key for what a comparison compares, in a partition or the whole table.
 
     Comparisons of the same values have the same key, so that each bad value counts
     once.
     """
-    return scope, *strategy.key(settings)
+    return scope, comparison.strategy.key(comparison.settings), comparison.skip
 
 
 def _comparisons(
     config: dict, columns: list[str], partition_by: str | None
-) -> Iterator[tuple]:
+) -> Iterator[tuple[str | None, Comparison]]:
     """List a table's comparisons that can meet a value they cannot compare.
 
-    Each is (partition or None, strategy, settings). The rules can be unchecked, so
+    Each has its partition, or None for every row. The rules can be unchecked, so
     the list can include a rule that is wrong for another reason.
     """
     if not isinstance(config, dict):
@@ -223,11 +221,14 @@ def _comparisons(
             prefer = spec.get("prefer") if isinstance(spec, dict) else None
             if not isinstance(prefer, list):
                 continue
-            for position, item in enumerate(prefer, start=1):
-                if ranking_problem(column, position, item, columns) is None:
-                    strategy, settings = strategy_of(item)
-                    if strategy.unreadable is not None:
-                        yield scope, strategy, settings
+            valid = [
+                item
+                for position, item in enumerate(prefer, start=1)
+                if ranking_problem(column, position, item, columns) is None
+            ]
+            for comparison in comparisons_of(valid):
+                if comparison.strategy.unreadable is not None:
+                    yield scope, comparison
 
 
 def site_comparisons(config: dict) -> dict:
@@ -235,25 +236,32 @@ def site_comparisons(config: dict) -> dict:
 
     ``partitions`` gives the values of the partition column, by its name. ``compared``
     gives each comparison as a ``prefer`` item, with its partition, or None for every
-    row. Comparisons that need the same values of the same rows are listed once.
+    row, and the values that it skips. Comparisons that need the same values of the same
+    rows are listed once, with the values that all of them skip.
 
     >>> site_comparisons({"primary_key": ["id"], "columns": {
     ...     "a": {"prefer": [{"latest": "day"}]},
     ...     "b": {"prefer": [{"earliest": "day"}]}, "day": {},
     ... }})["compared"]
-    [{'partition': None, 'compare': {'latest': 'day'}}]
+    [{'partition': None, 'compare': {'latest': 'day'}, 'skip': []}]
     """
     columns = table_columns(config)
     partition_by = config.get("partition_by")
     if not isinstance(partition_by, str) or partition_by not in columns:
         partition_by = None
     compared = {}
-    for scope, strategy, settings in _comparisons(config, columns, partition_by):
+    for scope, comparison in _comparisons(config, columns, partition_by):
+        strategy, settings, skip = comparison
         scale = tuple(scale_of(settings)) if "scale" in settings else ()
-        compared.setdefault(
-            (scope, strategy.unreadable, settings["column"], scale),
-            {"partition": scope, "compare": strategy.written(settings)},
+        item = compared.setdefault(
+            (scope, strategy.unreadable, comparison.column, scale),
+            {
+                "partition": scope,
+                "compare": strategy.written(settings),
+                "skip": list(skip),
+            },
         )
+        item["skip"] = [value for value in item["skip"] if value in skip]
     return {
         "partitions": (
             {partition_by: list(table_partitions(config))} if partition_by else {}
@@ -635,13 +643,19 @@ def _check_prefer(
         )
         ctx.fail(label, problem)
         return
+    problems = [
+        ranking_problem(column, position, item, columns)
+        for position, item in enumerate(prefer, start=1)
+    ]
+    valid = [item for item, problem in paired(prefer, problems) if problem is None]
+    comparisons = iter(comparisons_of(valid))
     first = {}  # The position of the first item with each key
-    for position, item in enumerate(prefer, start=1):
-        problem = ranking_problem(column, position, item, columns)
-        if problem is not None:
-            ctx.fail(label, problem)
+    for position, invalid in enumerate(problems, start=1):
+        if invalid is not None:
+            ctx.fail(label, invalid)
             continue
-        strategy, settings = strategy_of(item)
+        comparison = next(comparisons)
+        strategy, settings, _ = comparison
         same = first.setdefault(strategy.key(settings), position)
         if same != position:
             problem = msg.PREFER_REPEATED(column=column, position=position, first=same)
@@ -649,14 +663,14 @@ def _check_prefer(
             continue
         if part is None or strategy.unreadable is None:
             continue
-        count, sites = part.bad(strategy, settings)
+        count, sites = part.bad(comparison)
         if count:
             problem = strategy.unreadable(
                 count=count,
                 where=_where(sites, table_name),
                 strategy=strategy.name,
                 needs=strategy.needs,
-                column=settings["column"],
+                column=comparison.column,
             )
             ctx.fail(label, problem)
 

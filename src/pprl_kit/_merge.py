@@ -43,11 +43,11 @@ from ._locking import Compressed
 from ._log import fact, info_log
 from ._merge_checks import TableFacts, check_table, check_tables
 from ._merge_rules import (
-    Strategy,
+    Comparison,
     column_rules,
+    comparisons_of,
     has_value,
     merged_columns,
-    strategy_of,
     table_partitions,
 )
 from ._messages import Label
@@ -774,7 +774,7 @@ def _winners(
     df: pd.DataFrame,
     groups: pd.Series,
     column: str,
-    criteria: list[tuple[Strategy, dict]],
+    criteria: list[Comparison],
     site_order: list[str],
 ) -> _Winners:
     """Find the row whose ``column`` value wins in each group, and why.
@@ -795,8 +795,8 @@ def _winners(
     differ = df.loc[filled, column].groupby(groups[filled]).nunique() > 1  # noqa: PD101 (per group)
     decided = pd.Series(BY_SITES, index=differ.index[differ], dtype=object)
     no_lead = int((groups[~any_filled].value_counts() > 1).sum())
-    for position, (strategy, settings) in enumerate(criteria):
-        ranks = strategy.ranks(rows, settings)
+    for position, comparison in enumerate(criteria):
+        ranks = comparison.ranks(rows)
         best = ranks.groupby(keys).transform("max")
         kept = best.isna() | (ranks == best)
         rows, keys = rows[kept], keys[kept]
@@ -820,7 +820,7 @@ def _winners(
 class _LeadRule(NamedTuple):
     """How to choose a lead column's row, and the columns that follow it."""
 
-    criteria: list[tuple[Strategy, dict]]
+    criteria: list[Comparison]
     followers: list[str]
 
 
@@ -828,7 +828,7 @@ def _lead_rules(column_config: dict) -> dict[str, _LeadRule]:
     """Return the rule of each column that has ``prefer``."""
     return {
         name: _LeadRule(
-            criteria=[strategy_of(item) for item in spec["prefer"]],
+            criteria=comparisons_of(spec["prefer"]),
             followers=[
                 f for f, fs in column_config.items() if fs.get("same_row_as") == name
             ],
@@ -908,7 +908,7 @@ class PartCounts:
 
 
 def _criterion(
-    position: object, criteria: Sequence[tuple[Strategy, dict]]
+    position: object, criteria: Sequence[Comparison]
 ) -> tuple[str, str | None]:
     """Name what decided a conflict, as (strategy, the column it ranks by).
 
@@ -916,8 +916,7 @@ def _criterion(
     """
     if not isinstance(position, int):  # BY_SITES
         return BY_SITES, None
-    strategy, settings = criteria[position]
-    return strategy.name, settings["column"]
+    return criteria[position].strategy.name, criteria[position].column
 
 
 def _counted(
@@ -928,7 +927,7 @@ def _counted(
     lead: str | None,
     *,
     decided: pd.Series | None = None,
-    criteria: Sequence[tuple[Strategy, dict]] = (),
+    criteria: Sequence[Comparison] = (),
 ) -> ColumnCounts:
     """Count what merging one column did. ``merged`` holds each group's value.
 

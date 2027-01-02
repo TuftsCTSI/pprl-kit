@@ -5,7 +5,8 @@ column. A rule is one of:
 
 * ``prefer: [<strategy>, ...]``: keep one site's value. Rows with a value come first. A
   tie under one strategy goes to the next, and a tie under every one goes to the first
-  site.
+  site. Values that ``not_one_of`` lists count as empty in the
+  strategies after it.
 * ``same_row_as: <column>``: take the value from the same row as another column's value.
   That column must have ``prefer``.
 * ``drop_after_merge: true``: leave the column out of the merged table. It is still sent
@@ -14,7 +15,7 @@ column. A rule is one of:
 Except where a function says otherwise, the rules must already be checked.
 """
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, NamedTuple, override
 
 import pandas as pd
 
@@ -25,6 +26,9 @@ from ._settings import value_texts, values_problem
 from ._shared import paired
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from typing import TypeIs
+
     from ._wording import Message
 
 
@@ -102,7 +106,9 @@ def has_value(series: pd.Series) -> pd.Series:
 
 
 _ONE_COLUMN = ("column",)  # The settings of a strategy that takes only a column
+_LISTED_VALUES = ("column", "values")  # Of one that takes {<column>: [<value>, ...]}
 MOST_SCALE = 100
+MOST_PREFERRED = 100  # Values in a one_of or not_one_of
 
 
 class Strategy:
@@ -141,14 +147,12 @@ class Strategy:
         """
         return
 
-    def ranks(self, rows: pd.DataFrame, settings: dict) -> pd.Series:
-        """Rank each of ``rows``. A higher rank wins.
-
-        An empty value has no rank, so any other value wins. For example, a row without
-        a date counts as older than any dated row.
-        """
-        compared = rows[settings["column"]]
-        return self.ranked(compared.where(has_value(compared)), settings)
+    def skipped_after(
+        self,
+        settings: dict,  # noqa: ARG002 (subclasses use it)
+    ) -> list[str]:
+        """List the values that later strategies on the same column skip."""
+        return []
 
     def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
         """Return how each of ``values`` ranks. Empty values are missing ones here."""
@@ -158,14 +162,9 @@ class Strategy:
         """Return which ``values`` the strategy can compare. Empty ones are missing."""
         raise NotImplementedError
 
-    def bad(self, values: pd.Series, settings: dict) -> pd.Series:
-        """Return which ``values`` the strategy cannot compare, but never empty ones."""
-        filled = has_value(values)
-        return filled & ~self.comparable(values.where(filled), settings)
 
-
-# The largest number that highest compares, above or below zero. A float holds every
-# whole number up to this exactly, so no two of them tie.
+# The largest number that highest and lowest compare, above or below zero. A float holds
+# every whole number up to this exactly, so no two of them tie.
 LARGEST_NUMBER = 10 * 10**12
 
 
@@ -197,6 +196,16 @@ class _Highest(Strategy):
     @override
     def comparable(self, values: pd.Series, settings: dict) -> pd.Series:
         return _as_numbers(values).abs() <= LARGEST_NUMBER
+
+
+class _Lowest(_Highest):
+    """``lowest: <column>``: keep the smallest number. No number still loses."""
+
+    name = "lowest"
+
+    @override
+    def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
+        return -_as_numbers(values)
 
 
 class _Latest(Strategy):
@@ -262,13 +271,63 @@ class _TopOrdinal(Strategy):
         return values.isin(scale_of(settings))
 
 
+class _OneOf(Strategy):
+    """``one_of: {<column>: [<value>, ...]}``.
+
+    Keep a listed value over any other, and any other over an empty value.
+    """
+
+    name = "one_of"
+    settings = _LISTED_VALUES
+
+    @override
+    def problem(self, settings: dict, column: str) -> str | None:
+        place = msg.PLACE_STRATEGY(strategy=self.name, column=column)
+        return values_problem(
+            place, settings["values"], MOST_PREFERRED, empty_allowed=False
+        )
+
+    @override
+    def key(self, settings: dict) -> tuple:
+        return *super().key(settings), frozenset(value_texts(settings["values"]))
+
+    @override
+    def written(self, settings: dict) -> dict:
+        return {self.name: {settings["column"]: value_texts(settings["values"])}}
+
+    @override
+    def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
+        listed = values.isin(value_texts(settings["values"]))
+        return listed.astype(float).where(values.notna())
+
+
+class _NotOneOf(_OneOf):
+    """``not_one_of: {<column>: [<value>, ...]}``.
+
+    Keep any other value over a listed one, and a listed one over an empty value.
+    """
+
+    name = "not_one_of"
+
+    @override
+    def skipped_after(self, settings: dict) -> list[str]:
+        return value_texts(settings["values"])
+
+    @override
+    def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
+        return -super().ranked(values, settings)
+
+
 STRATEGIES = {
     strategy.name: strategy
     for strategy in (
         _Highest(),
+        _Lowest(),
         _Latest(),
         _Earliest(),
         _TopOrdinal(),
+        _OneOf(),
+        _NotOneOf(),
     )
 }
 
@@ -289,7 +348,60 @@ def strategy_of(item: dict) -> tuple[Strategy, dict]:
     strategy = STRATEGIES[name]
     if strategy.settings == _ONE_COLUMN:
         settings = {"column": settings}
+    elif strategy.settings == _LISTED_VALUES:
+        ((column, values),) = settings.items()
+        settings = {"column": column, "values": values}
     return strategy, settings
+
+
+class Comparison(NamedTuple):
+    """A ``prefer`` item, and the values of its column that it skips."""
+
+    strategy: Strategy
+    settings: dict
+    skip: tuple[str, ...] = ()
+
+    @property
+    def column(self) -> str:
+        """The column that it compares."""
+        return self.settings["column"]
+
+    def _usable(self, values: pd.Series) -> pd.Series:
+        """Return which ``values`` it compares: neither empty nor skipped."""
+        return has_value(values) & ~values.isin(self.skip)
+
+    def ranks(self, rows: pd.DataFrame) -> pd.Series:
+        """Rank each of ``rows``. A higher rank wins.
+
+        An empty or skipped value has no rank, so any other value wins. For example, a
+        row without a date counts as older than any dated row.
+        """
+        values = rows[self.column]
+        return self.strategy.ranked(values.where(self._usable(values)), self.settings)
+
+    def bad(self, values: pd.Series) -> pd.Series:
+        """Return which ``values`` it cannot compare, except empty or skipped ones."""
+        usable = self._usable(values)
+        return usable & ~self.strategy.comparable(values.where(usable), self.settings)
+
+
+def comparisons_of(prefer: Iterable[dict]) -> list[Comparison]:
+    """Return the comparison that each item of a ``prefer`` makes, in order.
+
+    >>> first = {"not_one_of": {"score": [999]}}
+    >>> prefer = [first, {"lowest": "score"}, {"latest": "day"}]
+    >>> [comparison.skip for comparison in comparisons_of(prefer)]
+    [(), ('999',), ()]
+    """
+    skipped: dict[str, tuple[str, ...]] = {}
+    comparisons = []
+    for strategy, settings in map(strategy_of, prefer):
+        column = settings["column"]
+        skip = skipped.get(column, ())
+        comparisons.append(Comparison(strategy, settings, skip))
+        listed = strategy.skipped_after(settings)
+        skipped[column] = tuple(dict.fromkeys([*skip, *listed]))
+    return comparisons
 
 
 def rules_as_text(config: dict) -> dict:
@@ -345,6 +457,14 @@ def ranking_problem(
     return _settings_problem(column, strategy, settings, columns)
 
 
+def _lists_values(settings: object) -> TypeIs[dict]:
+    """Tell whether ``settings`` gives one column a list with something in it."""
+    if not isinstance(settings, dict) or len(settings) != 1:
+        return False
+    ((column, values),) = settings.items()
+    return isinstance(column, str) and isinstance(values, list) and bool(values)
+
+
 def _settings_problem(
     column: str, strategy: Strategy, settings: object, columns: list[str]
 ) -> str | None:
@@ -354,6 +474,10 @@ def _settings_problem(
         if not isinstance(settings, str):
             return msg.STRATEGY_COLUMN(column=column, strategy=name)
         settings = {"column": settings}
+    elif strategy.settings == _LISTED_VALUES:
+        if not _lists_values(settings):
+            return msg.STRATEGY_VALUES(column=column, strategy=name)
+        _, settings = strategy_of({name: settings})
     if not isinstance(settings, dict) or set(settings) != set(strategy.settings):
         return msg.STRATEGY_SETTINGS(
             column=column, strategy=name, settings=_wording.listed(strategy.settings)
