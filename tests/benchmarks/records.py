@@ -218,9 +218,7 @@ SITE_TABLES = {
 _FIRST_SITE = {"prefer": []}
 _BY_STATUS = {
     "columns": {
-        "status": {
-            "prefer": [{"top_ordinal": {"column": "status", "scale": [-1, 0, 1]}}]
-        },
+        "status": {"prefer": [{"first_of": {"status": [1, 0, -1]}}]},
         "value": {"same_row_as": "status"},
     }
 }

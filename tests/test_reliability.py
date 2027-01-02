@@ -1505,12 +1505,7 @@ class TestSelection:
                             "value": {
                                 "prefer": [
                                     {"latest": "day"},
-                                    {
-                                        "top_ordinal": {
-                                            "column": "value",
-                                            "scale": ["low", "high"],
-                                        }
-                                    },
+                                    {"first_of": {"value": ["high", "low"]}},
                                 ]
                             },
                             "day": {"same_row_as": "value"},
@@ -1549,7 +1544,7 @@ class TestSelection:
 
         bad = (
             good + "2,score,a,high,\n"  # Row 6: not a number
-            "2,level,a,7,2024-03-01 10:00:00\n"  # Row 7: not on the scale; a time
+            "2,level,a,7,2024-03-01 10:00:00\n"  # Row 7: not listed; a time
             "2,other,a,,\n"  # Row 8: no such partition
             "2,score,,1,\n"  # Rows 9 and 10: one incomplete key, twice
             "2,score,,1,\n"
@@ -1564,7 +1559,7 @@ class TestSelection:
         number = STRATEGIES["highest"].needs
         for text in (
             f"2 rows whose value is not {number} (where kind is score): rows 6, 13 (",
-            "1 row whose value is not one of low, high (where kind is level): row 7 (",
+            "1 row whose value is not one of high, low (where kind is level): row 7 (",
             "1 row whose day is not a date written yyyy-mm-dd (where kind is level)",
             "1 row whose kind is not one of score, level: row 8 (",
             "2 rows whose visit is empty",

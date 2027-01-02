@@ -115,13 +115,13 @@ def values_problem(
 
     ``place`` says where they are listed, at the start of the message.
 
-    >>> values_problem("`scale`", ["a", 1], 2, empty_allowed=False)
+    >>> values_problem("`first_of`", ["a", 1], 2, empty_allowed=False)
     >>> for values in (["1", 1], ["a", "b", "c"], ["a", ""]):
-    ...     problem = values_problem("`scale`", values, 2, empty_allowed=False)
+    ...     problem = values_problem("`first_of`", values, 2, empty_allowed=False)
     ...     print(_wording.shown_text(problem.splitlines()[0]))
-    `scale` lists 1 more than once.
-    `scale` should list 2 or fewer values, but lists 3.
-    `scale` lists an empty value, "".
+    `first_of` lists 1 more than once.
+    `first_of` should list 2 or fewer values, but lists 3.
+    `first_of` lists an empty value, "".
     """
     if len(values) > most:
         return msg.VALUES_TOO_MANY(place=place, most=most, count=len(values))

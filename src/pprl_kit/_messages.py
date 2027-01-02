@@ -1067,7 +1067,6 @@ PLACE_PARTITION = Message(
 )
 PLACE_COLUMN = Message("The rule for {column}")
 PLACE_PARTITIONS = Message("`partitions` of the table {table}")
-PLACE_SCALE = Message("`scale` in the rule for {column}")
 PLACE_STRATEGY = Message("{strategy} in the rule for {column}")
 PLACE_RULE = Message("Rule {n} of the table {table}'s `keep`")
 # What is wrong with a list of values or columns, for VALUES_INVALID and
@@ -1905,11 +1904,6 @@ STRATEGY_COLUMN = Message(
     "Write it like `{strategy}: {column}`.",
     kind=SETTINGS,
 )
-STRATEGY_SETTINGS = Message(
-    "{strategy} in the rule for {column} needs exactly these settings: {settings}.",
-    "Add any that are missing, and remove any others.",
-    kind=SETTINGS,
-)
 STRATEGY_VALUES = Message(
     "{strategy} in the rule for {column} should give one column, and a list of values.",
     "Write it like `{strategy}: {{kind: [a, b]}}`.",
@@ -1947,15 +1941,9 @@ VALUES_NOT_DATES = Message(
     "Write each date as yyyy-mm-dd, without a time, in the site files.",
     kind=SETTINGS,
 )
-SCALE_MISSING = Message(
-    "top_ordinal in the rule for {column} needs `scale`: a list of its "
-    "values, lowest first.",
-    "Write it like `scale: [low, medium, high]`.",
-    kind=SETTINGS,
-)
-VALUES_NOT_IN_SCALE = Message(
-    "{column} has {count:value(s)} not on the `scale` of top_ordinal, in {where}.",
-    "Add every value the data uses to `scale`, or correct the data.",
+VALUES_NOT_IN_LIST = Message(
+    "{column} has {count:value(s)} that {strategy} does not list, in {where}.",
+    "List every value the data uses, with the best one first, or correct the data.",
     kind=SETTINGS,
 )
 # Where the values reported by VALUES_NOT_NUMBERS and the messages above are.

@@ -40,8 +40,8 @@ from . import _wording
 from ._merge_rules import (
     Comparison,
     has_value,
+    listed_values,
     ranking_problem,
-    scale_of,
     strategy_of,
 )
 from ._messages import Label
@@ -648,8 +648,8 @@ def _comparison(item: dict) -> Comparison:
 
 
 def _listed_values(comparison: Comparison) -> list[str]:
-    """List the values that a comparison on a scale accepts."""
-    return list(dict.fromkeys([*scale_of(comparison.settings), *comparison.skip]))
+    """List the values that a comparison accepts, if its strategy lists them."""
+    return list(dict.fromkeys([*listed_values(comparison.settings), *comparison.skip]))
 
 
 def _needs(comparison: Comparison, listed: Callable[[list[str]], str]) -> str:

@@ -653,13 +653,12 @@ class TestSecurity:
             )
             for s in ("a", "b")
         }
-        scale = {"column": "score", "scale": ["low", "high"]}
         for strategy, compared in (
             ({"highest": "score"}, "score"),
             ({"lowest": "score"}, "score"),
             ({"latest": "date"}, "date"),
             ({"earliest": "date"}, "date"),
-            ({"top_ordinal": scale}, "score"),
+            ({"first_of": {"score": ["high", "low"]}}, "score"),
         ):
             rules = {
                 "score": {"prefer": [strategy]},

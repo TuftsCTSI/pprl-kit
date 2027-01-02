@@ -198,9 +198,9 @@ def ranked(strategy: str, column: str) -> dict:
     return {"prefer": [{strategy: column}]}
 
 
-def on_scale(column: str, scale: list[str]) -> dict:
-    """Make a column rule that prefers the highest value of ``column`` on ``scale``."""
-    return {"prefer": [{"top_ordinal": {"column": column, "scale": scale}}]}
+def first_of(column: str, *values: str) -> dict:
+    """Make a strategy that prefers the value of ``column`` that is listed first."""
+    return {"first_of": {column: list(values)}}
 
 
 def not_one_of(column: str, *values: object) -> dict:
@@ -377,13 +377,13 @@ class TestMergeStrategies:
         assert case.run({"vals": by_person(rules)}) == 0
         assert sorted(case.output("vals")["value"]) == ["dated", "early"]
 
-    def test_top_ordinal(self, tmp_path: Path) -> None:
-        """Top_ordinal selects the value that is highest on the scale."""
+    def test_first_of(self, tmp_path: Path) -> None:
+        """First_of selects the value that is listed first."""
         case = MergeCase(tmp_path).link(*ONE_PERSON)
         case.table("measures", "site_a", study_id="p1", status="not_met")
         case.table("measures", "site_b", study_id="p2", status="met")
-        scale = ["missing", "not_met", "met"]
-        rules = {"status": on_scale("status", scale)}
+        best_first = first_of("status", "met", "not_met", "missing")
+        rules = {"status": {"prefer": [best_first]}}
         assert case.run({"measures": by_person(rules)}) == 0
         assert case.output("measures")["status"].iloc[0] == "met"
 
@@ -445,7 +445,7 @@ class TestPrefer:
 
     LATEST_THEN_VALUE: ClassVar = [
         {"latest": "date"},
-        {"top_ordinal": {"column": "status", "scale": ["-1", "0", "1"]}},
+        first_of("status", "1", "0", "-1"),
     ]
 
     def test_later_strategy_breaks_ties(self, tmp_path: Path) -> None:
@@ -564,7 +564,7 @@ class TestPrefer:
                 "2024-01-01",
             ),
             (
-                [NOT_LISTED, on_scale("status", ["low", "high"])["prefer"][0]],
+                [NOT_LISTED, first_of("status", "high", "low")],
                 [("a", "Unknown", ""), ("b", "low", ""), ("c", "high", "")],
                 "high",
             ),
@@ -602,7 +602,7 @@ class TestPrefer:
             "listed values tie in a later strategy",
             "highest skips a listed number",
             "earliest skips a listed word",
-            "a scale need not have a listed value",
+            "first_of need not list a value that not_one_of does",
             "two lists add up",
             "one_of ranks its values equally",
             "one_of with no listed value",
@@ -850,26 +850,25 @@ def _said(capsys: pytest.CaptureFixture[str], message: Message | Said) -> bool:
 class TestValidationErrors:
     """Merge refuses rules and data that are wrong."""
 
-    def test_ordinal_scale_violation(self, tmp_path: Path) -> None:
-        """A value that is not on the scale is refused."""
+    def test_first_of_unlisted_value(self, tmp_path: Path) -> None:
+        """A value that first_of does not list is refused."""
         case = _one_site(tmp_path, "demo", status="INVALID")
-        scale = ["Low", "Medium", "High"]
-        rules = {"status": on_scale("status", scale)}
+        rules = {"status": {"prefer": [first_of("status", "High", "Medium", "Low")]}}
         assert case.run({"demo": by_person(rules)}) == 1
 
     @pytest.mark.parametrize(
         ("prefer", "message"),
         [
             ([{"latest": "visit_date"}], msg.STRATEGY_COLUMN_NOT_IN_DATA),
-            ([{"top_ordinal": {"column": "status"}}], msg.STRATEGY_SETTINGS),
+            (
+                [{"top_ordinal": {"column": "status", "scale": ["Low"]}}],
+                msg.STRATEGY_UNKNOWN,
+            ),
             (
                 [{"highest": {"column": "status"}}],
                 msg.STRATEGY_COLUMN,
             ),
-            (
-                [{"top_ordinal": {"column": "status", "scale": []}}],
-                msg.SCALE_MISSING,
-            ),
+            ([first_of("status")], msg.STRATEGY_VALUES),
             ([{"not_one_of": {"status": []}}], msg.STRATEGY_VALUES),
             ([{"one_of": "status"}], msg.STRATEGY_VALUES),
             ([{"one_of": {"status": "Low"}}], msg.STRATEGY_VALUES),
@@ -891,7 +890,7 @@ class TestValidationErrors:
                 [not_one_of("person_id", "Low"), {"lowest": "status"}],
                 msg.VALUES_NOT_NUMBERS,
             ),
-            ([on_scale("status", ["Low", "Low"])["prefer"][0]], msg.VALUES_INVALID),
+            ([first_of("status", "Low", "Low")], msg.VALUES_INVALID),
             (["first_site"], msg.STRATEGY_UNKNOWN),
             ("highest", msg.PREFER_NOT_LIST),
             (["highest"], msg.STRATEGY_COLUMN),
@@ -1593,7 +1592,7 @@ class TestRuns:
         assert not (tmp_path / "output").exists()
 
 
-_SCALE = ["low", "medium", "high"]
+_LEVELS = ["high", "medium", "low"]
 
 
 def _random_prefer(rng: np.random.Generator) -> list:
@@ -1602,7 +1601,7 @@ def _random_prefer(rng: np.random.Generator) -> list:
         {"highest": "score"},
         {"latest": "date"},
         {"earliest": "date"},
-        {"top_ordinal": {"column": "level", "scale": _SCALE}},
+        first_of("level", *_LEVELS),
     ]
     picked = rng.choice(len(choices), size=rng.integers(0, 4), replace=False)
     return [choices[i] for i in picked]
@@ -1646,7 +1645,7 @@ def _random_table(rng: np.random.Generator, sites: list[str]) -> pd.DataFrame:
             "kind": rng.choice(["a", "b", "c"], n),
             "score": sometimes_empty([str(v) for v in rng.integers(0, 4, n)]),
             "date": sometimes_empty(dates),
-            "level": sometimes_empty(rng.choice(_SCALE, n)),
+            "level": sometimes_empty(rng.choice(_LEVELS, n)),
             "note": sometimes_empty([f"n{i}" for i in rng.integers(0, 3, n)]),
             SITE_COLUMN: rng.choice(sites, n),
         }
@@ -1660,6 +1659,10 @@ def _earlier_rules(config: dict) -> dict:
         if isinstance(strategy, str):
             return {f"take_{strategy}": {}}
         ((name, settings),) = strategy.items()
+        if name == "first_of":  # It was top_ordinal, which listed the best value last
+            ((column, values),) = settings.items()
+            scale = values[::-1]
+            return {"take_top_ordinal": {"column": column, "scale": scale}}
         if isinstance(settings, str):
             settings = {"column": settings}
         return {f"take_{name}": settings}

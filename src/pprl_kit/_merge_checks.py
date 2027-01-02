@@ -14,8 +14,8 @@ from ._merge_rules import (
     column_rules,
     comparisons_of,
     has_value,
+    listed_values,
     ranking_problem,
-    scale_of,
     table_columns,
     table_partitions,
 )
@@ -252,9 +252,9 @@ def site_comparisons(config: dict) -> dict:
     compared = {}
     for scope, comparison in _comparisons(config, columns, partition_by):
         strategy, settings, skip = comparison
-        scale = tuple(scale_of(settings)) if "scale" in settings else ()
+        listed = tuple(listed_values(settings)) if strategy.lists_values else ()
         item = compared.setdefault(
-            (scope, strategy.unreadable, comparison.column, scale),
+            (scope, strategy.unreadable, comparison.column, listed),
             {
                 "partition": scope,
                 "compare": strategy.written(settings),

@@ -105,32 +105,30 @@ def has_value(series: pd.Series) -> pd.Series:
     return series.notna() & (series != "")
 
 
-_ONE_COLUMN = ("column",)  # The settings of a strategy that takes only a column
-_LISTED_VALUES = ("column", "values")  # Of one that takes {<column>: [<value>, ...]}
-MOST_SCALE = 100
-MOST_PREFERRED = 100  # Values in a one_of or not_one_of
+MOST_PREFERRED = 100  # Values that a strategy can list
 
 
 class Strategy:
     """A ``prefer`` strategy.
+
+    ``lists_values`` tells whether it takes ``{<column>: [<value>, ...]}``, and not only
+    a column.
 
     ``unreadable`` is the message for values that it cannot compare. ``needs`` describes
     the values that it needs, unless its settings list them.
     """
 
     name: str
-    settings: tuple[str, ...] = _ONE_COLUMN
+    lists_values: bool = False
     unreadable: Message | None = None
     needs: str | None = None
 
-    def written(self, settings: dict) -> str | dict:
+    def written(self, settings: dict) -> dict:
         """Write the strategy as a ``prefer`` item, with listed values as text.
 
         This is the opposite of ``strategy_of``.
         """
-        if self.settings == _ONE_COLUMN:
-            return {self.name: settings["column"]}
-        return {self.name: settings}
+        return {self.name: settings["column"]}
 
     def key(self, settings: dict) -> tuple:
         """Return a key that is the same for items that rank every row the same way."""
@@ -235,42 +233,6 @@ class _Earliest(_Latest):
         return -(dates - dates.min())
 
 
-class _TopOrdinal(Strategy):
-    """``top_ordinal: {column: <column>, scale: [<value>, ...]}``.
-
-    Keep the highest value on the scale, which lists the lowest first.
-    """
-
-    name = "top_ordinal"
-    settings = ("column", "scale")
-    unreadable = msg.VALUES_NOT_IN_SCALE
-
-    @override
-    def problem(self, settings: dict, column: str) -> str | None:
-        scale = settings["scale"]
-        if not isinstance(scale, list) or not scale:
-            return msg.SCALE_MISSING(column=column)
-        place = msg.PLACE_SCALE(column=column)
-        return values_problem(place, scale, MOST_SCALE, empty_allowed=False)
-
-    @override
-    def key(self, settings: dict) -> tuple:
-        return *super().key(settings), tuple(scale_of(settings))
-
-    @override
-    def written(self, settings: dict) -> dict:
-        return {self.name: settings | {"scale": scale_of(settings)}}
-
-    @override
-    def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
-        ranks = {value: place for place, value in enumerate(scale_of(settings))}
-        return values.map(ranks)
-
-    @override
-    def comparable(self, values: pd.Series, settings: dict) -> pd.Series:
-        return values.isin(scale_of(settings))
-
-
 class _OneOf(Strategy):
     """``one_of: {<column>: [<value>, ...]}``.
 
@@ -278,7 +240,7 @@ class _OneOf(Strategy):
     """
 
     name = "one_of"
-    settings = _LISTED_VALUES
+    lists_values = True
 
     @override
     def problem(self, settings: dict, column: str) -> str | None:
@@ -289,15 +251,15 @@ class _OneOf(Strategy):
 
     @override
     def key(self, settings: dict) -> tuple:
-        return *super().key(settings), frozenset(value_texts(settings["values"]))
+        return *super().key(settings), frozenset(listed_values(settings))
 
     @override
     def written(self, settings: dict) -> dict:
-        return {self.name: {settings["column"]: value_texts(settings["values"])}}
+        return {self.name: {settings["column"]: listed_values(settings)}}
 
     @override
     def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
-        listed = values.isin(value_texts(settings["values"]))
+        listed = values.isin(listed_values(settings))
         return listed.astype(float).where(values.notna())
 
 
@@ -311,11 +273,34 @@ class _NotOneOf(_OneOf):
 
     @override
     def skipped_after(self, settings: dict) -> list[str]:
-        return value_texts(settings["values"])
+        return listed_values(settings)
 
     @override
     def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
         return -super().ranked(values, settings)
+
+
+class _FirstOf(_OneOf):
+    """``first_of: {<column>: [<value>, ...]}``.
+
+    Keep the value that is listed first. Every value must be listed.
+    """
+
+    name = "first_of"
+    unreadable = msg.VALUES_NOT_IN_LIST
+
+    @override
+    def key(self, settings: dict) -> tuple:
+        return *super().key(settings), tuple(listed_values(settings))
+
+    @override
+    def ranked(self, values: pd.Series, settings: dict) -> pd.Series:
+        places = enumerate(listed_values(settings))
+        return values.map({value: -place for place, value in places})
+
+    @override
+    def comparable(self, values: pd.Series, settings: dict) -> pd.Series:
+        return values.isin(listed_values(settings))
 
 
 STRATEGIES = {
@@ -325,16 +310,16 @@ STRATEGIES = {
         _Lowest(),
         _Latest(),
         _Earliest(),
-        _TopOrdinal(),
+        _FirstOf(),
         _OneOf(),
         _NotOneOf(),
     )
 }
 
 
-def scale_of(settings: dict) -> list[str]:
-    """Return a top_ordinal's scale as text, which is how every value is read."""
-    return value_texts(settings["scale"])
+def listed_values(settings: dict) -> list[str]:
+    """Return the values that a strategy lists as text, which is how data is read."""
+    return value_texts(settings["values"])
 
 
 def strategy_of(item: dict) -> tuple[Strategy, dict]:
@@ -346,12 +331,10 @@ def strategy_of(item: dict) -> tuple[Strategy, dict]:
     """
     ((name, settings),) = item.items()
     strategy = STRATEGIES[name]
-    if strategy.settings == _ONE_COLUMN:
-        settings = {"column": settings}
-    elif strategy.settings == _LISTED_VALUES:
-        ((column, values),) = settings.items()
-        settings = {"column": column, "values": values}
-    return strategy, settings
+    if not strategy.lists_values:
+        return strategy, {"column": settings}
+    ((column, values),) = settings.items()
+    return strategy, {"column": column, "values": values}
 
 
 class Comparison(NamedTuple):
@@ -405,15 +388,14 @@ def comparisons_of(prefer: Iterable[dict]) -> list[Comparison]:
 
 
 def rules_as_text(config: dict) -> dict:
-    """Return a table's settings with each value of a scale or partition as text.
+    """Return a table's settings with each listed value or partition as text.
 
     So a bundle can hold them. It cannot hold a date.
 
     >>> rules_as_text({"partition_by": "year", "partitions": {2024: {"columns": {
-    ...     "a": {"prefer": [{"top_ordinal": {"column": "a", "scale": [0, 1]}}]},
+    ...     "a": {"prefer": [{"first_of": {"a": [1, 0]}}]},
     ... }}}})["partitions"]
-    {'2024': {'columns': {'a': {'prefer': [{'top_ordinal': \
-{'column': 'a', 'scale': ['0', '1']}}]}}}}
+    {'2024': {'columns': {'a': {'prefer': [{'first_of': {'a': ['1', '0']}}]}}}}
     """
 
     def rule(spec: dict) -> dict:
@@ -470,18 +452,12 @@ def _settings_problem(
 ) -> str | None:
     """Describe what is wrong with a ``strategy``'s settings, as an item gives them."""
     name = strategy.name
-    if strategy.settings == _ONE_COLUMN:
-        if not isinstance(settings, str):
-            return msg.STRATEGY_COLUMN(column=column, strategy=name)
-        settings = {"column": settings}
-    elif strategy.settings == _LISTED_VALUES:
+    if strategy.lists_values:
         if not _lists_values(settings):
             return msg.STRATEGY_VALUES(column=column, strategy=name)
-        _, settings = strategy_of({name: settings})
-    if not isinstance(settings, dict) or set(settings) != set(strategy.settings):
-        return msg.STRATEGY_SETTINGS(
-            column=column, strategy=name, settings=_wording.listed(strategy.settings)
-        )
+    elif not isinstance(settings, str):
+        return msg.STRATEGY_COLUMN(column=column, strategy=name)
+    _, settings = strategy_of({name: settings})
     compared = settings["column"]
     if compared not in columns:
         return msg.STRATEGY_COLUMN_NOT_IN_DATA(

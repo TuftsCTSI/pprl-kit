@@ -22,7 +22,7 @@ from pprl_kit._merge_checks import (
     MOST_PREFER,
     MOST_TABLES,
 )
-from pprl_kit._merge_rules import LARGEST_NUMBER, MOST_PREFERRED, MOST_SCALE
+from pprl_kit._merge_rules import LARGEST_NUMBER, MOST_PREFERRED
 from pprl_kit._people import LONGEST_EMAIL, LONGEST_NAME, MOST_SITES
 from pprl_kit._pprl_file import MAX_JSON
 from pprl_kit._rules import MOST_KEEP, MOST_ONE_OF
@@ -309,15 +309,12 @@ def _many_strategies(count: int) -> dict:
 def _listing(setting: str, values: list[str]) -> dict:
     """Make case arguments: a table whose ``setting`` lists ``values``.
 
-    The setting is `one_of`, `scale`, `not_one_of` or `partitions`.
+    The setting is `one_of`, `first_of`, `not_one_of` or `partitions`.
     """
     if setting == "one_of":
         return {"tables": _scores_rules(keep=[{"one_of": {"score": values}}])}
-    if setting == "scale":
-        ranking = {"top_ordinal": {"column": "score", "scale": values}}
-        return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
-    if setting == "not_one_of":
-        ranking = {"not_one_of": {"score": values}}
+    if setting in ("first_of", "not_one_of"):
+        ranking = {setting: {"score": values}}
         return {"tables": _scores_rules(columns={"score": {"prefer": [ranking]}})}
     rules = {"columns": {"score": {"prefer": []}}}
     return {
@@ -336,7 +333,7 @@ def _listing(setting: str, values: list[str]) -> dict:
 # that it may list.
 LISTINGS = {
     "one_of": ("Rule 1 of the table scores's `keep`", MOST_ONE_OF),
-    "scale": ("`scale` in the rule for score", MOST_SCALE),
+    "first_of": ("first_of in the rule for score", MOST_PREFERRED),
     "not_one_of": ("not_one_of in the rule for score", MOST_PREFERRED),
     "partitions": ("`partitions` of the table scores", MOST_PARTITIONS),
 }
@@ -1126,19 +1123,9 @@ INVITE = [
                         columns={
                             "score": {
                                 "prefer": [
-                                    {
-                                        "top_ordinal": {
-                                            "column": "score",
-                                            "scale": [1, 2],
-                                        }
-                                    },
+                                    {"first_of": {"score": [1, 2]}},
                                     {"highest": "score"},
-                                    {
-                                        "top_ordinal": {
-                                            "column": "score",
-                                            "scale": ["1", "2"],
-                                        }
-                                    },
+                                    {"first_of": {"score": ["1", "2"]}},
                                 ]
                             }
                         }
@@ -1251,8 +1238,8 @@ INVITE = [
                 columns={
                     "score": {
                         "prefer": [
-                            {"top_ordinal": {"column": "score", "scale": ["5", "7"]}},
-                            {"top_ordinal": {"column": "score", "scale": ["7", "5"]}},
+                            {"first_of": {"score": ["5", "7"]}},
+                            {"first_of": {"score": ["7", "5"]}},
                             {"highest": "score"},
                         ]
                     }
@@ -2446,19 +2433,10 @@ MERGE = [
     ),
     Case(
         "merge",
-        "used top_ordinal",
+        "used first_of",
         MERGED,
         bundle=scores_config(
-            {
-                "prefer": [
-                    {
-                        "top_ordinal": {
-                            "column": "score",
-                            "scale": [str(n) for n in range(40)],
-                        }
-                    }
-                ]
-            }
+            {"prefer": [{"first_of": {"score": [str(n) for n in range(40)]}}]}
         ),
         accepted=True,
     ),
@@ -2507,11 +2485,9 @@ MERGE = [
     ),
     Case(
         "merge",
-        "gave top_ordinal a scale that misses some values",
-        (msg.VALUES_NOT_IN_SCALE, "site_a.tables.pprl, table scores"),
-        bundle=scores_config(
-            {"prefer": [{"top_ordinal": {"column": "score", "scale": ["Low", "High"]}}]}
-        ),
+        "gave first_of a list that misses some values",
+        (msg.VALUES_NOT_IN_LIST, "site_a.tables.pprl, table scores"),
+        bundle=scores_config({"prefer": [{"first_of": {"score": ["High", "Low"]}}]}),
     ),
     Case(
         "merge",

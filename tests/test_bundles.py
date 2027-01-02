@@ -781,9 +781,9 @@ tables:
     keep: [{one_of: {kind: [VALUES]}}]
     columns: {score: {prefer: []}}
 """,
-        "scale": """
+        "first_of": """
     keep: []
-    columns: {score: {prefer: [{top_ordinal: {column: score, scale: [VALUES]}}]}}
+    columns: {score: {prefer: [{first_of: {score: [VALUES]}}]}}
 """,
         "not_one_of": """
     keep: []
@@ -827,8 +827,8 @@ tables:
         merge = _read(_bundle_path(tmp_path, "merge.bundle.pprl"))["tables"]["scores"]
         if setting == "one_of":
             assert site["keep"] == [{"one_of": {"kind": expected}}]
-        elif setting == "scale":
-            item = {"top_ordinal": {"column": "score", "scale": expected}}
+        elif setting == "first_of":
+            item = {"first_of": {"score": expected}}
             expected_item = {"partition": None, "compare": item, "skip": []}
             assert site["compared"] == [expected_item]
             assert merge["columns"] == {"score": {"prefer": [item]}}
@@ -860,7 +860,7 @@ tables:
         assert rc == 1, output
         assert shows(msg.VALUE_PROBLEMS[problem], output), output
 
-    @pytest.mark.parametrize("setting", ["one_of", "scale"])
+    @pytest.mark.parametrize("setting", ["one_of", "first_of"])
     @pytest.mark.parametrize("value", ["[1]", "{a: 1}"])
     def test_listed_blocks_refused(
         self, tmp_path: Path, setting: str, value: str
